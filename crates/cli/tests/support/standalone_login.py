@@ -14,10 +14,17 @@ binary = os.path.abspath(sys.argv[1])
 with tempfile.TemporaryDirectory() as tmp:
     home = Path(tmp)
     env = dict(HOME=tmp, TERM='xterm-256color', SAWYER_CREDENTIAL_STORE='file')
-    with Terminal([binary], tmp, env) as term:
-        term.until(b'Choose 1')
-        term.send(b'\r')
-        term.until(b'Setup cancelled')
+    for args in [[], ['-i'], ['--interactive']]:
+        with Terminal([binary, *args], tmp, env) as term:
+            term.until(b'Continue with ChatGPT')
+            term.until(b'sign in with your browser')
+            term.until(b'API providers bill separately')
+            term.until(b'Choose 1')
+            term.send(b'99\r')
+            term.until(b'Enter a number')
+            term.until(b'Choose 1')
+            term.send(b'\r')
+            term.until(b'Setup cancelled')
     index = home / '.sawyer/accounts/accounts.json'
     assert not index.exists()
     with Terminal([binary], tmp, env) as term:

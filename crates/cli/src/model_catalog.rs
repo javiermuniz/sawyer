@@ -54,8 +54,10 @@ impl ModelSource {
         }
         let raw = raw_profile.ok_or(if direct {
             "--direct-provider requires providerProfile in your user settings."
-        } else {
+        } else if crate::accounts::managed() {
             "no model source configured. Set providerProfile in your user settings or pass --model-catalog-url <url>."
+        } else {
+            "no model source configured. Run `sawyer login` in a terminal, set providerProfile in your user settings or pass --model-catalog-url <url>."
         })?;
         let mut raw = raw.clone();
         if let Some(fields) = raw.as_object_mut() {

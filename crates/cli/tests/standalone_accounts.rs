@@ -24,6 +24,54 @@ fn run(dir: &Path, args: &[&str], extra: &[(&str, &str)]) -> Output {
     output
 }
 #[test]
+fn platform_offline_diagnostics_do_not_send_prompts_or_modify_accounts() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let missing = run(dir, &["doctor"], &[]);
+    assert_eq!(missing.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("sawyer login"));
+    for cmd in ["login", "auth", "logout", "doctor"] {
+        let help = run(dir, &[cmd, "--help"], &[]);
+        assert!(help.status.success(), "{help:?}");
+        assert!(String::from_utf8_lossy(&help.stdout).contains("sawyer doctor"));
+    }
+    assert!(!dir.join("user").exists());
+    let key = [("OPENROUTER_API_KEY", "synthetic-private-value")];
+    assert!(run(dir, &["login", "openrouter", "work", "--env"], &key)
+        .status
+        .success());
+    let index = dir.join("user/accounts/accounts.json");
+    let before = std::fs::read(&index).unwrap();
+    let no_key = run(dir, &["doctor"], &[]);
+    assert_eq!(no_key.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&no_key.stderr).contains("missing or empty"));
+    let ready = run(dir, &["doctor"], &key);
+    assert!(ready.status.success(), "{ready:?}");
+    assert!(ready.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&ready.stderr).contains("OpenRouter API credits"));
+    let profile = dir.join("user/settings.json");
+    std::fs::write(&profile, r#"{"providerProfile":{"api":"openai-completions","baseUrl":"http://127.0.0.1:1","model":"synthetic-private-value","contextWindow":8192,"maxTokens":512}}"#).unwrap();
+    let direct = run(dir, &["doctor"], &[]);
+    assert!(direct.status.success(), "{direct:?}");
+    let report = String::from_utf8_lossy(&direct.stderr);
+    assert!(report.contains("providerProfile") && !report.contains("127.0.0.1"));
+    assert!(!report.contains("OpenRouter"));
+    for cmd in ["update", "uninstall"] {
+        let blocked = run(dir, &[cmd], &[]);
+        assert_eq!(blocked.status.code(), Some(2));
+        assert!(blocked.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&blocked.stderr).contains("No files changed"));
+    }
+    let managed = run(dir, &["doctor"], &[("SAWYER_STATE_OSC", "1")]);
+    assert_eq!(managed.status.code(), Some(2));
+    assert!(!String::from_utf8_lossy(&managed.stderr).contains("providerProfile"));
+    std::fs::write(&profile, "{synthetic-private-value").unwrap();
+    assert_eq!(run(dir, &["doctor"], &[]).status.code(), Some(2));
+    assert_eq!(std::fs::read(index).unwrap(), before);
+    assert!(!dir.join("user/sessions").exists());
+}
+
+#[test]
 fn platform_named_accounts_never_store_environment_values_or_overrule_host_or_profile() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
