@@ -29,7 +29,7 @@ def apply(pin=None):
         commit, hashes = release.checked_manifest(tmp, TAG)
         candidate = release.unpack(tmp, TAG, hashes, machine)
         release.gh('attestation', 'verify', str(tmp / release.ASSETS[machine]),
-                   '--repo', 'github.com/' + repo, '--source-ref', 'refs/tags/' + TAG,
+                   '--repo', repo, '--source-ref', 'refs/tags/' + TAG,
                    '--source-digest', commit, '--signer-workflow', repo + '/.github/workflows/release.yml')
         identity = install.identity(candidate)
         release.check_binary(candidate, TAG, machine, pin)
