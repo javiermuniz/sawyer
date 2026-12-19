@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/gitdir", "crates/ai", "crates/agent", "crates/tools", "crates/codemode", "crates/cli", "crates/subagents", "crates/skills", "crates/membench", "crates/codebench"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.2.0-beta.1"
 edition = "2021"
 license = "AGPL-3.0-only"
 authors = ["Sawyer Contributors"]
@@ -14,13 +14,13 @@ homepage = "https://sawyer.build"
 # Property-based tests (dev-dependency only).
 proptest = "1.12"
 # Internal workspace crates (path dependencies).
-sawyer-ai = { version = "0.2.0", path = "crates/ai" }
-sawyer-agent = { version = "0.2.0", path = "crates/agent" }
-sawyer-tools = { version = "0.2.0", path = "crates/tools" }
-sawyer-codemode = { version = "0.2.0", path = "crates/codemode" }
-sawyer-subagents = { version = "0.2.0", path = "crates/subagents" }
-sawyer-skills = { version = "0.2.0", path = "crates/skills" }
-sawyer-gitdir = { version = "0.2.0", path = "crates/gitdir" }
+sawyer-ai = { version = "0.2.0-beta.1", path = "crates/ai" }
+sawyer-agent = { version = "0.2.0-beta.1", path = "crates/agent" }
+sawyer-tools = { version = "0.2.0-beta.1", path = "crates/tools" }
+sawyer-codemode = { version = "0.2.0-beta.1", path = "crates/codemode" }
+sawyer-subagents = { version = "0.2.0-beta.1", path = "crates/subagents" }
+sawyer-skills = { version = "0.2.0-beta.1", path = "crates/skills" }
+sawyer-gitdir = { version = "0.2.0-beta.1", path = "crates/gitdir" }
 
 # Shared agent runtime crates.
 sawyer-runtime = { version = "0.4.1", git = "https://github.com/javiermuniz/sawyer-runtime.git", tag = "v0.4.1" }

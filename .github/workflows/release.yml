@@ -20,7 +20,7 @@ env:
   CARGO_BUILD_JOBS: '2'
   CARGO_NET_GIT_FETCH_WITH_CLI: 'true'
   RUSTUP_TOOLCHAIN: '1.96.1'
-  PUBLIC_STABLE: ${{ github.repository == 'javiermuniz/sawyer' && github.event_name == 'push' }}
+  PUBLIC_TAG: ${{ github.repository == 'javiermuniz/sawyer' && github.event_name == 'push' }}
   GH_REPO: ${{ github.repository }}
 
 jobs:
@@ -38,7 +38,8 @@ jobs:
       commit: ${{ steps.plan.outputs.commit }}
       tag: ${{ steps.plan.outputs.tag }}
       version: ${{ steps.plan.outputs.version }}
-      public: ${{ env.PUBLIC_STABLE }}
+      public: ${{ env.PUBLIC_TAG }}
+      beta: ${{ steps.plan.outputs.beta }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -49,13 +50,18 @@ jobs:
         env:
           REVISION: ${{ inputs.revision }}
           APPROVED: ${{ vars.PUBLIC_RELEASE_COMMIT }}
+          BETA_APPROVED: ${{ vars.PUBLIC_BETA_COMMIT }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
             test "$GITHUB_REF_PROTECTED" = true
           fi
           python3 .github/scripts/binaries.py prepare
-          if [[ "$PUBLIC_STABLE" == true ]]; then
-            test "$APPROVED" = "$(git rev-parse HEAD)"
+          if [[ "$PUBLIC_TAG" == true ]]; then
+            if [[ "$GITHUB_REF_NAME" == v0.2.0-beta.1 ]]; then
+              test "$BETA_APPROVED" = "$(git rev-parse HEAD)"
+            else
+              test "$APPROVED" = "$(git rev-parse HEAD)"
+            fi
           fi
       - name: Require successful main push CI
         if: github.event_name == 'push'
@@ -119,7 +125,7 @@ jobs:
 
   evidence:
     needs: prepare
-    if: needs.prepare.outputs.public == 'true'
+    if: needs.prepare.outputs.public == 'true' || needs.prepare.outputs.version == '0.2.0-beta.1'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -127,18 +133,25 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install 1.96.1 --profile minimal
       - run: python3 .github/scripts/evidence.py
+      - name: Bundle the exact beta source and locked Rust dependencies
+        if: needs.prepare.outputs.version == '0.2.0-beta.1'
+        env:
+          SOURCE_COMMIT: ${{ needs.prepare.outputs.commit }}
+        run: |
+          test "$SOURCE_COMMIT" = "$GITHUB_SHA"
+          python3 .github/scripts/source.py
       - run: cargo install cargo-audit --locked --version 0.23.0
       - run: python3 .github/scripts/audit.py
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: release-evidence
+          name: ${{ needs.prepare.outputs.public == 'true' && 'release-evidence' || 'rehearsal-evidence' }}
           path: dist/*
           if-no-files-found: error
 
   apple:
     needs: [prepare, build, evidence]
     if: needs.prepare.outputs.public == 'true'
-    environment: apple-signing
+    environment: ${{ needs.prepare.outputs.beta == 'true' && 'beta-apple-signing' || 'apple-signing' }}
     strategy:
       fail-fast: false
       matrix:
@@ -176,7 +189,7 @@ jobs:
   windows:
     needs: [prepare, build, evidence]
     if: needs.prepare.outputs.public == 'true'
-    environment: windows-signing
+    environment: ${{ needs.prepare.outputs.beta == 'true' && 'beta-windows-signing' || 'windows-signing' }}
     runs-on: windows-latest
     permissions:
       id-token: write
@@ -216,7 +229,8 @@ jobs:
     needs: [prepare, build, apple, windows, evidence]
     if: >-
       !cancelled() && needs.build.result == 'success' && needs.prepare.result == 'success' &&
-      (needs.prepare.outputs.public == 'false' ||
+      ((needs.prepare.outputs.public == 'false' &&
+        (needs.prepare.outputs.version != '0.2.0-beta.1' || needs.evidence.result == 'success')) ||
        (needs.apple.result == 'success' && needs.windows.result == 'success' && needs.evidence.result == 'success'))
     strategy: *targets
     runs-on: ${{ matrix.os }}
@@ -263,7 +277,7 @@ jobs:
     needs: [prepare, inventory]
     if: needs.prepare.outputs.public == 'true'
     runs-on: ubuntu-24.04
-    environment: provenance
+    environment: ${{ needs.prepare.outputs.beta == 'true' && 'beta-provenance' || 'provenance' }}
     permissions:
       contents: read
       id-token: write
@@ -283,8 +297,9 @@ jobs:
     if: >-
       !cancelled() && needs.inventory.result == 'success' && needs.prepare.result == 'success' &&
       (needs.prepare.outputs.public == 'false' || needs.attest.result == 'success') &&
-      (github.event_name == 'push' || (inputs.publish && github.ref == 'refs/heads/main'))
-    environment: ${{ github.event_name == 'push' && 'stable-release' || 'development-release' }}
+      (github.event_name == 'push' || (inputs.publish && github.ref == 'refs/heads/main' &&
+       !contains(needs.prepare.outputs.version, '-')))
+    environment: ${{ needs.prepare.outputs.beta == 'true' && 'beta-release' || (github.event_name == 'push' && 'stable-release' || 'development-release') }}
     concurrency: publish-${{ needs.prepare.outputs.tag }}
     runs-on: ubuntu-24.04
     permissions:

@@ -12,6 +12,7 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
+import beta
 import install
 import packages
 import release
@@ -72,7 +73,18 @@ class Fixtures(unittest.TestCase):
                 return b'a' * 40
             tag = args[3].split('/')[-1]
             return json.dumps(dict(tag_name=self.latest if tag == 'latest' else tag,
-                                   prerelease=False, draft=False, immutable=self.fault != 'mutable'))
+                                   prerelease=tag == beta.TAG and self.fault != 'stable',
+                                   draft=self.fault == 'draft', immutable=self.fault != 'mutable'))
+        if args[0] == 'attestation':
+            self.assertEqual(args[1], 'verify')
+            self.assertEqual(Path(args[2]).name, release.ASSETS[install.target()])
+            self.assertEqual(args[3:], ('--repo', 'github.com/javiermuniz/sawyer', '--source-ref',
+                                        'refs/tags/' + beta.TAG, '--source-digest', 'a' * 40,
+                                        '--signer-workflow', 'javiermuniz/sawyer/.github/workflows/release.yml'))
+            if self.fault == 'provenance':
+                raise ValueError('Untrusted workflow')
+            self.checked.append('provenance')
+            return b''
         self.assertEqual(args[0], 'release')
         self.assertIn('github.com/javiermuniz/sawyer', args)
         if args[1] == 'verify-asset':
@@ -90,6 +102,28 @@ class Fixtures(unittest.TestCase):
             if self.fault == 'tamper':
                 dest.write_bytes(b'bad')
         return b''
+
+    def test_beta_is_separate_and_never_overwrites(self):
+        self.build(beta.TAG)
+        self.binary.write_bytes(b'other installation')
+        path = beta.apply()
+        self.assertEqual(path, self.binary.with_name('sawyer-beta' + self.binary.suffix))
+        self.assertEqual(self.checked, ['manifest.json', 'SHA256SUMS.txt', release.ASSETS[install.target()],
+                                        'provenance'])
+        self.assertEqual(self.binary.read_bytes(), b'other installation')
+        self.assertFalse(self.receipt.exists())
+        with self.assertRaises(ValueError):
+            beta.apply()
+        with self.assertRaises(ValueError):
+            release.metadata(self.home, beta.TAG)
+
+    def test_beta_refuses_unsafe_downloads(self):
+        for fault in ('stable', 'mutable', 'draft', 'provenance', 'untrusted', 'tamper', 'layout'):
+            self.fault = fault
+            self.build(beta.TAG)
+            with self.subTest(fault=fault), self.assertRaises(ValueError):
+                beta.apply()
+            self.assertFalse(self.binary.with_name('sawyer-beta' + self.binary.suffix).exists())
 
     def test_lifecycle(self):
         session = self.home / 'session'

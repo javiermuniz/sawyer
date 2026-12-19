@@ -70,6 +70,11 @@ def metadata(folder, requested):
     tag = stable(release['tag_name'])
     require(requested in ('stable', tag) and release['immutable'] is True and
             release['draft'] is False and release['prerelease'] is False, 'Not an immutable stable release')
+    _, hashes = checked_manifest(folder, tag)
+    return tag, hashes
+
+
+def checked_manifest(folder, tag):
     manifest = download(folder, tag, 'manifest.json', 65536)
     sums = download(folder, tag, 'SHA256SUMS.txt', 4096)
     data = json.loads(manifest.read_text('utf-8'), object_pairs_hook=unique)
@@ -87,7 +92,7 @@ def metadata(folder, requested):
         require(match and match[2] not in hashes, 'Invalid checksum entry')
         hashes[match[2]] = match[1]
     require(hashes.keys() == set(ASSETS.values()), 'Wrong checksum inventory')
-    return tag, hashes
+    return data['commit'], hashes
 
 
 def unpack(folder, tag, hashes, target):

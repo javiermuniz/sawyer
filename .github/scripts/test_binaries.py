@@ -32,6 +32,24 @@ class Release(unittest.TestCase):
             with self.assertRaises(ValueError):
                 binaries.manifest(SHA, tag, CARGO, LOCK)
 
+    def test_beta_source_and_identity(self):
+        tag = 'v0.2.0-beta.1'
+        cargo = {'workspace': {'package': {'version': tag[1:]}}}
+        data = binaries.manifest(SHA, tag, cargo, LOCK)
+        self.assertEqual(data['version'], tag[1:])
+        for name, package in [('v0.2.0', cargo), (tag, CARGO), (tag + '0', cargo)]:
+            with self.assertRaises(ValueError):
+                binaries.manifest(SHA, name, package, LOCK)
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / 'manifest.json').write_text(json.dumps(data))
+            for name in [*data['assets'].values(), *binaries.EVIDENCE, 'SHA256SUMS.txt']:
+                (folder / name).write_bytes(b'asset')
+            with self.assertRaises(ValueError):
+                binaries.inventory(folder, public=True, final=True)
+            (folder / 'source.tar.gz').write_bytes(b'source')
+            binaries.inventory(folder, public=True, final=True)
+
     def test_missing_or_mixed_runtime(self):
         for packages in [[], [{'name': 'sawyer-runtime'}],
                          [{'name': 'sawyer-runtime', 'source': SOURCE.replace('javiermuniz', 'other')}],
@@ -158,6 +176,23 @@ class PublicRelease(unittest.TestCase):
             binaries.manifest(SHA, 'v0.2.1', CARGO, LOCK)
         corrected = {'workspace': {'package': {'version': '0.2.1'}}}
         binaries.manifest(RUNTIME, 'v0.2.1', corrected, LOCK)
+
+    def test_beta_cannot_become_latest(self):
+        asset = dict(name='a', digest='sha256:a', state='uploaded')
+        draft = dict(id=1, tag_name=binaries.BETA_TAG, draft=True, assets=[asset])
+        published = dict(draft, draft=False, immutable=True, prerelease=True)
+        args = (draft, Path('dist'), binaries.BETA_TAG, SHA, {'a': 'sha256:a'})
+        with patch.object(publish, 'gh') as gh, patch.object(
+                publish, 'api', side_effect=[draft, dict(sha=SHA), published]):
+            publish.resume(*args)
+            self.assertEqual(gh.call_count, 1)
+            self.assertIn('prerelease=true', gh.call_args.args)
+            self.assertIn('make_latest=false', gh.call_args.args)
+        for failure in [dict(immutable=False), dict(prerelease=False), dict(assets=[])]:
+            with patch.object(publish, 'gh'), patch.object(
+                    publish, 'api', side_effect=[draft, dict(sha=SHA), dict(published, **failure)]):
+                with self.assertRaises(ValueError):
+                    publish.resume(*args)
 
     def test_sawyer_license_is_version_three_only(self):
         root = Path(__file__).resolve().parents[2]
