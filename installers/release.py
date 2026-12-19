@@ -151,8 +151,11 @@ $s.SignerCertificate.GetNameInfo('SimpleName', $false)
                                             timeout=60).decode().strip()
         require(publisher and publisher.isprintable(), 'Invalid publisher')
     elif target in MACS:
-        subprocess.run(['/usr/bin/codesign', '--verify', '--strict', str(binary)], check=True)
-        subprocess.run(['/usr/sbin/spctl', '--assess', '--type', 'execute', str(binary)], check=True)
+        # spctl assesses app bundles. Require Apple's Developer ID chain and notarization for this CLI.
+        requirement = ('anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists '
+                       'and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and notarized')
+        subprocess.run(['/usr/bin/codesign', '--verify', '--strict', '--check-notarization',
+                        '-R=' + requirement, str(binary)], check=True)
     actual = subprocess.check_output([str(binary), '--version'], timeout=30).decode().strip()
     require(actual == 'sawyer ' + tag[1:], 'Wrong Sawyer version')
     return publisher

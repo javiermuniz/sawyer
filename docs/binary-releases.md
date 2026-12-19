@@ -83,7 +83,8 @@ Use the full `Developer ID Application: Name (TEAMID)` identity. Record rotation
 Each native runner signs with the hardened runtime and a secure timestamp. It submits a temporary ZIP and requires `Accepted`.
 The workflow deletes its temporary keychain. It does not staple a standalone Mach-O file.
 On clean Apple Silicon and Intel systems, download the candidate through a browser. Preserve quarantine.
-Check `codesign --verify --strict --verbose sawyer`, `codesign -dv --verbose=4 sawyer` and `spctl --assess --type execute --verbose sawyer`.
+Check `codesign --verify --strict --check-notarization -R='notarized' sawyer` and `codesign -dv --verbose=4 sawyer`.
+Use [Apple's standalone code check](https://developer.apple.com/forums/thread/130379) instead of the `spctl` app assessment.
 Check the team, timestamp and runtime flags. Test online Gatekeeper access, terminal startup and embedded JavaScript.
 If Gatekeeper blocks execution, stop promotion. Do not remove quarantine.
 

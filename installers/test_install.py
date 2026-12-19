@@ -20,6 +20,23 @@ import release
 HERE = Path(__file__).resolve().parent
 
 
+class MacSignature(unittest.TestCase):
+    def test_notarization_failure_prevents_execution(self):
+        for target in release.MACS:
+            error = subprocess.CalledProcessError(1, 'codesign')
+            with self.subTest(target=target), patch.object(subprocess, 'run', side_effect=error) as check, \
+                    patch.object(subprocess, 'check_output') as execute:
+                with self.assertRaises(subprocess.CalledProcessError):
+                    release.check_binary(Path('sawyer'), beta.TAG, target, None)
+                check.assert_called_once()
+                self.assertTrue(check.call_args.kwargs['check'])
+                command, = check.call_args.args
+                self.assertEqual(command[:4], ['/usr/bin/codesign', '--verify', '--strict', '--check-notarization'])
+                self.assertIn('anchor apple generic', command[4])
+                self.assertIn('certificate leaf[field.1.2.840.113635.100.6.1.13] exists and notarized', command[4])
+                execute.assert_not_called()
+
+
 class Fixtures(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory(prefix='Sawyer test ')
