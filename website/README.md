@@ -60,7 +60,7 @@ It compares `SHA256SUMS.txt` with GitHub asset digests. It also checks the manif
 It never mirrors archives. This check does not replace signature or provenance checks.
 
 Review the complete `installers/` directory before dispatch. Stable builds check the release tag, manifest revision, and installer source against the checkout.
-They generate the same `/install.sh` with stable pins. They also assemble `/manage.sh` and `/install.ps1` with readable Python helpers. They fail on any source mismatch.
+They generate `/install.sh` and `/setup.ps1` with stable pins. Before promotion, check the Windows certificate against the signing record. Add its SHA-256 under the exact tag in `windowsPublishers` in `scripts/release.mjs`. Never copy a pin from an earlier version. Without a reviewed pin, the stable site build fails. They also assemble `/manage.sh` and `/install.ps1` with readable Python helpers. They fail on any source mismatch.
 
 Before deploying either mode, run `node scripts/check-downloads.mjs` on the reviewed build with an authenticated GitHub CLI. It checks the immutable release, downloaded bytes and workflow provenance. Stop if any check fails. Users of the quick installer need no GitHub account.
 Do not upload a preview as a stable candidate. If validation fails, correct the release or build inputs before another dispatch.

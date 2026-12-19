@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 
 const mode = process.env.SITE_MODE ?? 'public'
 
@@ -97,9 +98,17 @@ test('one-command installation, login and first prompt', async ({ page, context,
   for (const cmd of ['sawyer login chatgpt personal', 'sawyer login openrouter work --browser', 'sawyer --no-tools --no-context-files --no-skills -p']) {
     await expect(unix).toContainText(cmd)
   }
-  if (mode !== 'public') return
   await page.locator('#windows summary').click()
-  await expect(page.locator('#windows pre').first()).toContainText(/--publisher-sha256 [0-9a-f]{64}/)
+  const setup = await request.get('/setup.ps1')
+  expect(setup.status()).toBe(200)
+  expect(await setup.text()).toBe(readFileSync('dist/setup.ps1', 'utf8'))
+  const hash = createHash('sha256').update(await setup.body()).digest('hex')
+  const windows = page.locator('#windows .command').first()
+  await expect(windows).toContainText(hash)
+  await expect(windows).toContainText('Invoke-WebRequest https://sawyer.build/setup.ps1')
+  await windows.getByRole('button', { name: 'Copy' }).click()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(hash)
+  if (mode !== 'public') return
   await page.goto('/download/')
   await expect(page.locator('li a[href*="/releases/download/v0.2.0-beta.1/sawyer-"]')).toHaveCount(6)
   await expect(page.getByRole('link', { name: 'Corresponding Source' })).toHaveAttribute('href', /\/source.tar.gz$/)

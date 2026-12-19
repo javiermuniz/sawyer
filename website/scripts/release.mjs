@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 
+// Add a reviewed certificate fingerprint for each stable tag after signing.
+// Never reuse the beta certificate or infer the pin from the downloaded ZIP.
+const windowsPublishers = new Map()
+
 export const repository = 'javiermuniz/sawyer'
 export const source = `https://github.com/${repository}`
 export const platforms = {
@@ -68,5 +72,5 @@ export async function stable(load = get) {
     check(name, `sha256:${sha}`)
     return { name, label, sha, url: url(name) }
   })
-  return { tag, notes, files, manifest: url(manifest), sums: url(sums), commit: data.commit }
+  return { tag, notes, files, publisher: windowsPublishers.get(tag), manifest: url(manifest), sums: url(sums), commit: data.commit }
 }

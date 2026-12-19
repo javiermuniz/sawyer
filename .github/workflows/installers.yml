@@ -57,6 +57,21 @@ jobs:
         if: runner.os == 'macOS'
         run: python3 -I .github/scripts/app_link.py
 
+  windows-quick:
+    name: Quick install (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Generate the public Windows installer
+        working-directory: website
+        run: node scripts/prepare.mjs
+      - name: Install as a standard user and reject replacement
+        shell: pwsh
+        run: ./.github/scripts/windows-quick.ps1
+
   beta:
     name: Install public beta (${{ matrix.os }})
     if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository

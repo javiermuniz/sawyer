@@ -1,29 +1,36 @@
 ---
-import { beta } from '../scripts/beta.mjs'
-import { source } from '../scripts/release.mjs'
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { release } from '../.generated/site.json'
 import Commands from './Commands.astro'
-const commands = `New-Item -ItemType Directory sawyer-beta-src -ErrorAction Stop | Out-Null
-Set-Location sawyer-beta-src -ErrorAction Stop
-git init -q &&
-git fetch --depth 1 ${source}.git ${beta.installer} &&
-git checkout --detach ${beta.installer} &&
-py -3 -I installers/beta.py --publisher-sha256 ${beta.publisher}`
-const settings = `$env:SAWYER_CONFIG_DIR = "$HOME\\.sawyer-beta"
+const digest = createHash('sha256').update(readFileSync('public/setup.ps1')).digest('hex')
+const commands = `& {
+  $ErrorActionPreference = 'Stop'
+  $dir = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid()))
+  $file = Join-Path $dir.FullName 'setup.ps1'
+  try {
+    Invoke-WebRequest https://sawyer.build/setup.ps1 -OutFile $file
+    if ((Get-FileHash -LiteralPath $file).Hash -ne '${digest}') { throw 'Installer checksum mismatch' }
+    & $file
+  } finally { [IO.File]::Delete($file); $dir.Delete() }
+}`
+const settings = (release.installer ? `$env:SAWYER_CONFIG_DIR = "$HOME\\.sawyer-beta"
 $env:SAWYER_SESSION_DIR = "$env:SAWYER_CONFIG_DIR\\sessions"
-$SAWYER = "$env:LOCALAPPDATA\\Sawyer\\bin\\sawyer-beta.exe"
+` : '') + `$SAWYER = "$env:LOCALAPPDATA\\Sawyer\\bin\\${release.installer ? 'sawyer-beta' : 'sawyer'}.exe"
 & $SAWYER --version`
 ---
 <details id="windows">
   <summary>Windows x64 · PowerShell</summary>
-  <p>Use PowerShell 7.2 or later, Git, Python 3.11 or later, and a current <a href="https://cli.github.com/">GitHub CLI</a>. Sign in with <code>gh auth login --hostname github.com</code> if needed.</p>
-  <p>Start in a trusted directory without a <code>sawyer-beta-src</code> folder. The <a href={beta.review}>Windows installer</a> checks the pinned signer certificate. If a command fails, stop.</p>
+  <p>Open PowerShell 7.2 or later as a standard user. No Git, Python or GitHub login needed.</p>
+  <p>Review the <a href="/setup.ps1">installer</a>. This block checks its SHA-256 before running it. The installer checks the archive, Windows signature, timestamp and <a href="/download/">signer certificate</a>. It does not replace existing files or edit PATH.</p>
   <Commands command={commands} />
-  <p>Repeat this block in each new terminal.</p>
+  <p>If Windows blocks execution, stop. Do not bypass security policy. For manual installation, see <a href="/docs/project/distribution/">distribution checks</a>.</p>
+  <p>Repeat this block in each new terminal. Expect <code>sawyer {release.tag.slice(1)}</code>.</p>
   <Commands command={settings} />
-  <p>Choose one account:</p>
+  <p>Choose ChatGPT with an eligible plan or OpenRouter with separate billing:</p>
   <Commands command="& $SAWYER login chatgpt personal" />
   <Commands command="& $SAWYER login openrouter work --browser" />
-  <p>Check the models and send a prompt:</p>
+  <p>Check the models before sending a prompt. Provider charges can apply.</p>
   <Commands command={'& $SAWYER --list-models\n& $SAWYER --no-tools --no-context-files --no-skills -p "Reply with exactly: Sawyer is ready"'} />
 </details>
 <style>

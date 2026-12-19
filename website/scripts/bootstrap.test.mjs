@@ -5,7 +5,22 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { beta } from './beta.mjs'
-import { bootstrap } from './installers.mjs'
+import { bootstrap, windowsSetup } from './installers.mjs'
+
+test('Windows quick install requires a unique archive and an independent signer pin', () => {
+  const script = windowsSetup(beta)
+  const zip = beta.files.find(file => file.name.endsWith('.zip'))
+  for (const text of [zip.sha, beta.publisher, beta.tag.slice(1), 'sawyer-beta.exe',
+    'Get-AuthenticodeSignature', 'TimeStamperCertificate', 'Get-FileHash']) assert(script.includes(text))
+  assert(!/Invoke-Expression|ExecutionPolicy|Unblock-File|gh auth|git fetch|python/i.test(script))
+  assert.throws(() => windowsSetup({ ...beta }))
+  const stable = { tag: 'v1.2.3', files: beta.files, publisher: '1'.repeat(64) }
+  assert(!windowsSetup(stable).includes('sawyer-beta.exe'))
+  for (const change of [{ publisher: undefined }, { publisher: 'xyz' }, { files: [zip, zip] },
+    { files: [] }, { files: [{ ...zip, sha: 'bad' }] }, { tag: 'dev-test' }]) {
+    assert.throws(() => windowsSetup({ ...stable, ...change }))
+  }
+})
 
 test('bootstrap accepts only the pinned beta or stable versions', () => {
   const script = bootstrap(beta)

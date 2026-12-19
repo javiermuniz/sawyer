@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { load } from 'cheerio'
 import { beta } from './beta.mjs'
-import { bootstrap } from './installers.mjs'
+import { bootstrap, windowsSetup } from './installers.mjs'
 import { source } from './release.mjs'
 
 const pages = new Map()
@@ -37,7 +37,7 @@ if (mode === 'public') {
   for (const file of readdirSync('dist', { recursive: true, withFileTypes: true })) {
     if (file.isDirectory()) continue
     assert(file.isFile(), `Unexpected entry: ${file.name}`)
-    const publicFile = ['notices.txt', 'install.sh'].includes(file.name) && file.parentPath === 'dist'
+    const publicFile = ['notices.txt', 'install.sh', 'setup.ps1'].includes(file.name) && file.parentPath === 'dist'
     assert(publicFile || /^(?:_headers|[\w.-]+\.(?:html|css|js|svg|xml|json|wasm|pagefind|pf_[a-z]+))$/.test(file.name), `Unexpected public asset: ${file.name}`)
     const body = readFileSync(`${file.parentPath}/${file.name}`, 'utf8')
     assert(!/\/testing\/|\/docs\/rehearsal\/|Preview checklist|sawyer:preview:/i.test(body), `Internal content in ${file.name}`)
@@ -45,6 +45,7 @@ if (mode === 'public') {
 }
 const { release } = JSON.parse(readFileSync('.generated/site.json'))
 assert.equal(readFileSync('dist/install.sh', 'utf8'), bootstrap(preview ? beta : release))
+assert.equal(readFileSync('dist/setup.ps1', 'utf8'), windowsSetup(preview ? beta : release))
 for (const script of ['manage.sh', 'install.ps1']) assert.equal(existsSync(`dist/${script}`), !preview)
 for (const [path, $] of pages) {
   if (path !== '/404.html') assert.equal($('link[rel="canonical"]').attr('href'), origin + path)
