@@ -4,7 +4,7 @@ import { platforms, repository, source } from './release.mjs'
 // These digests are from the checked, immutable prerelease. Never select a beta via /latest.
 const tag = 'v0.2.0-beta.1'
 const commit = 'ed1cac6aab20d5b1560b2b5bc678956f3eb8cdfc'
-const installer = '60b57cb8b183ea4fb68603c21fc1ef846349d386'
+const installer = 'd7cc4c638f214a5ac415c140866e0fcd4001d1d7'
 const digests = {
   'sawyer-aarch64-apple-darwin.tar.gz': '22075a23f74dcff3e9e8945d96ae07ce3235cc230c943d2018468594c2052938',
   'sawyer-x86_64-apple-darwin.tar.gz': '91544acfcd7b4835275d382f66d51b7359b09a9a3558041cc16f382f75c6ed9b',

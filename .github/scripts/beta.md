@@ -2,7 +2,7 @@
 
 This is a test release. It does not replace a stable installation. Use a disposable project. Sawyer can run commands and edit files with your permissions.
 
-Use the [corrected installer](https://github.com/javiermuniz/sawyer/blob/60b57cb8b183ea4fb68603c21fc1ef846349d386/installers/beta.py). The installer in the original tag uses a repository format that GitHub CLI rejects. The binaries and their source still come from `v0.2.0-beta.1`.
+Use the [corrected installer](https://github.com/javiermuniz/sawyer/blob/d7cc4c638f214a5ac415c140866e0fcd4001d1d7/installers/beta.py). It uses the GitHub CLI repository format and checks notarization for standalone macOS executables. The binaries and their source still come from `v0.2.0-beta.1`.
 
 Start in a trusted directory without a `sawyer-beta-src` subdirectory. If a command fails, stop.
 
@@ -13,8 +13,8 @@ Use Git, Python 3.11 or later, and a current GitHub CLI with `gh release verify-
 ```sh
 mkdir sawyer-beta-src && cd sawyer-beta-src
 git init -q
-git fetch --depth 1 https://github.com/javiermuniz/sawyer.git 60b57cb8b183ea4fb68603c21fc1ef846349d386
-git checkout --detach 60b57cb8b183ea4fb68603c21fc1ef846349d386
+git fetch --depth 1 https://github.com/javiermuniz/sawyer.git d7cc4c638f214a5ac415c140866e0fcd4001d1d7
+git checkout --detach d7cc4c638f214a5ac415c140866e0fcd4001d1d7
 python3 -I installers/beta.py
 export SAWYER_CONFIG_DIR="$HOME/.sawyer-beta"
 export SAWYER_SESSION_DIR="$SAWYER_CONFIG_DIR/sessions"
@@ -31,8 +31,8 @@ Use Python 3.11 or later, PowerShell 7, Git, and a current GitHub CLI. Sign in t
 New-Item -ItemType Directory sawyer-beta-src -ErrorAction Stop | Out-Null
 Set-Location sawyer-beta-src
 git init -q
-git fetch --depth 1 https://github.com/javiermuniz/sawyer.git 60b57cb8b183ea4fb68603c21fc1ef846349d386
-git checkout --detach 60b57cb8b183ea4fb68603c21fc1ef846349d386
+git fetch --depth 1 https://github.com/javiermuniz/sawyer.git d7cc4c638f214a5ac415c140866e0fcd4001d1d7
+git checkout --detach d7cc4c638f214a5ac415c140866e0fcd4001d1d7
 $env:SAWYER_BETA_PUBLISHER_SHA256 = Read-Host 'Approved certificate SHA-256'
 py -3 -I installers/beta.py --publisher-sha256 $env:SAWYER_BETA_PUBLISHER_SHA256
 $env:SAWYER_CONFIG_DIR = "$HOME\.sawyer-beta"

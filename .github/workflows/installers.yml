@@ -47,8 +47,8 @@ jobs:
         shell: bash
         run: |
           git init -q
-          git fetch --depth 1 https://github.com/javiermuniz/sawyer.git 60b57cb8b183ea4fb68603c21fc1ef846349d386
-          git checkout --detach 60b57cb8b183ea4fb68603c21fc1ef846349d386
+          git fetch --depth 1 https://github.com/javiermuniz/sawyer.git d7cc4c638f214a5ac415c140866e0fcd4001d1d7
+          git checkout --detach d7cc4c638f214a5ac415c140866e0fcd4001d1d7
           gh --version
       - name: Install and check the native release
         if: runner.os != 'Windows'
@@ -62,8 +62,7 @@ jobs:
           test "$("$exe" --version)" = 'sawyer 0.2.0-beta.1'
           if [[ $(uname -s) == Darwin ]]; then
             lipo "$exe" -verify_arch "$(uname -m)"
-            codesign --verify --strict "$exe"
-            spctl --assess --type execute "$exe"
+            codesign --verify --strict --check-notarization -R='notarized' "$exe"
           fi
       - name: Install and check the native Windows release
         if: runner.os == 'Windows'

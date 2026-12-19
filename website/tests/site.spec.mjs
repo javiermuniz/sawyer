@@ -87,7 +87,7 @@ test('beta installation, login and first prompt', async ({ page, context }) => {
   await commands.getByRole('button', { name: 'Copy' }).click()
   await expect(commands.getByRole('button')).toHaveText('Copied')
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await commands.locator('code').textContent())
-  await expect(commands).toContainText('git checkout --detach 60b57cb8b183ea4fb68603c21fc1ef846349d386')
+  await expect(commands).toContainText('git checkout --detach d7cc4c638f214a5ac415c140866e0fcd4001d1d7')
   for (const platform of [unix, page.locator('#windows')]) {
     if (!await platform.evaluate(el => el.open)) await platform.locator('summary').click()
     for (const cmd of ['SAWYER_SESSION_DIR', 'login chatgpt personal', 'login openrouter work --browser', '--list-models', '--no-tools --no-context-files --no-skills -p']) {
