@@ -16,7 +16,9 @@ curl -fsSL https://sawyer.build/install.sh | bash
 This executes code from `sawyer.build`. To inspect it first, save the script and read it before running `bash install.sh`.
 The website pins one release and its checked archive hashes. This can be a labeled beta. The script checks the archive before extraction. On macOS, it also checks the Developer ID signature and notarization.
 
-This installs a manual copy at `~/.local/bin/sawyer` without a receipt. It does not edit PATH or replace existing files. If necessary, run `export PATH="$HOME/.local/bin:$PATH"`. Check `sawyer --version` before you run `sawyer login`.
+This installs a manual copy at `~/.local/bin/sawyer` without a receipt. It does not edit PATH or replace regular files. If necessary, run `export PATH="$HOME/.local/bin:$PATH"`. Check `sawyer --version` before you run `sawyer login`.
+
+If a user-owned macOS link points to an app's `Contents/MacOS/sawyer`, the installer displays the target. Check that the app does not need this link. Type `y` or `yes` in the terminal to replace only the link. The app executable stays in place. Press Enter to cancel. Without a terminal, the installer refuses to replace the link. It also refuses unrelated links and managed installations.
 
 ### Managed stable installations
 

@@ -8,7 +8,7 @@ Sawyer is a Rust coding agent for the terminal, scripts, and ACP editors. It run
 curl -fsSL https://sawyer.build/install.sh | bash
 ```
 
-This runs the [installer script](https://sawyer.build/install.sh) and installs `~/.local/bin/sawyer`. It does not overwrite an existing copy. If needed, follow the printed PATH instruction. Run `sawyer login` and then `sawyer`. See [installation](https://sawyer.build/install/) for the current version, Windows and a first prompt.
+This runs the [installer script](https://sawyer.build/install.sh) and installs `~/.local/bin/sawyer`. It does not overwrite an existing executable. On macOS, it asks before replacing an app link. If needed, follow the printed PATH instruction. Run `sawyer login` and then `sawyer`. See [installation](https://sawyer.build/install/) for the current version, Windows and a first prompt.
 
 ## Build the development preview
 

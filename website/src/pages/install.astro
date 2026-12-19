@@ -12,7 +12,8 @@ import { checklist, release } from '../../.generated/site.json'
     <section id="mac-linux">
       <p class="lead">On macOS or Linux, paste this into your terminal. No GitHub account, Python, or sudo needed.</p>
       <Commands command="curl -fsSL https://sawyer.build/install.sh | bash" />
-      <p>This runs a <a href="/install.sh">script from sawyer.build</a>. You can inspect it first. It checks the <a href="/download/">archive checksum</a> and macOS notarization, then installs <code>~/.local/bin/sawyer</code>. It never replaces an existing copy or edits your shell profile.</p>
+      <p>This runs a <a href="/install.sh">script from sawyer.build</a>. You can inspect it first. It checks the <a href="/download/">archive checksum</a> and macOS notarization, then installs <code>~/.local/bin/sawyer</code>. It does not edit your shell profile.</p>
+      <p>On macOS, if this path links to an app’s Sawyer executable, check the displayed target. Type <code>y</code> to replace only the link. Press Enter to keep it. The app itself stays unchanged. The installer refuses to replace regular files or managed copies.</p>
       <p>If the installer prints a PATH command, run it in this terminal:</p>
       <Commands command={'export PATH="$HOME/.local/bin:$PATH"'} />
       <p>Expect <code>sawyer --version</code> to print <code>sawyer {release.tag.slice(1)}</code>. If you have another installation, check <code>type -a sawyer</code> before signing in.</p>

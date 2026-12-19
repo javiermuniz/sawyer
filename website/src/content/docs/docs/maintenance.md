@@ -5,7 +5,7 @@ description: Upgrade, roll back, uninstall and diagnose Sawyer.
 
 ## Beta installations
 
-The [quick installer](/install/) installs a manual copy at `~/.local/bin/sawyer`. It uses standard settings under `~/.sawyer`. It does not modify PATH, replace an existing installation or manage updates. Back up existing sessions before using a new version.
+The [quick installer](/install/) installs a manual copy at `~/.local/bin/sawyer`. It uses standard settings under `~/.sawyer`. It does not modify PATH or manage updates. On macOS, it can replace a link to an app's Sawyer executable only after you approve the displayed target. It does not change the app. Back up existing sessions before using a new version.
 
 Before removal, check `type -a sawyer`. Sign out with `sawyer logout` on macOS or Linux, or `& $SAWYER logout` in PowerShell. Stop Sawyer. Remove only the executable you installed:
 
