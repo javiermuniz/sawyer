@@ -12,8 +12,17 @@ try {
     $test = Join-Path $work 'check.ps1'
     @'
 $ErrorActionPreference = 'Stop'
+# Start-Process can inherit the administrator's profile variables. Use the loaded user hive instead.
+$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$profile = (Get-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid").ProfileImagePath
+$env:USERPROFILE = $profile
+$env:LOCALAPPDATA = Join-Path $profile 'AppData/Local'
+$env:APPDATA = Join-Path $profile 'AppData/Roaming'
+$env:TEMP = $env:TMP = Join-Path $env:LOCALAPPDATA 'Temp'
+[IO.Directory]::CreateDirectory($env:TEMP) | Out-Null
+if ([Environment]::GetFolderPath('LocalApplicationData') -ne $env:LOCALAPPDATA) { throw 'Unexpected test profile.' }
 $setup = Join-Path $PSScriptRoot 'setup.ps1'
-$bin = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Sawyer/bin'
+$bin = Join-Path $env:LOCALAPPDATA 'Sawyer/bin'
 $installed = Join-Path $bin 'sawyer-beta.exe'
 & $setup
 if ((& $installed --version) -ne 'sawyer 0.2.0-beta.1') { throw 'Unexpected version.' }

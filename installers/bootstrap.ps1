@@ -24,8 +24,9 @@ $dest = Join-Path $bin '@EXECUTABLE@'
 $lock = Join-Path $bin '.sawyer-install.lock'
 function Test-Parents([string] $path) {
     for ($item = [IO.DirectoryInfo]::new($path); $null -ne $item; $item = $item.Parent) {
-        if (!$item.Exists -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-            throw 'The destination must not contain a link or junction.'
+        if (!$item.Exists) { throw "Cannot access directory: $($item.FullName)" }
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw "The destination contains a link or junction: $($item.FullName)"
         }
     }
 }
