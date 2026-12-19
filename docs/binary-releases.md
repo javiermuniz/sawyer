@@ -20,13 +20,13 @@ Each archive contains only `sawyer` or `sawyer.exe` at its root.
 GNU Linux requires at most glibc 2.35. The musl programs must not require a dynamic loader or shared libraries.
 
 Development builds contain `manifest.json`, `SHA256SUMS.txt` and six archives.
-Only public stable releases add `sawyer.cdx.json` and `NOTICES.txt` outside the archives.
-Both checksum lists cover exactly six archives. GitHub attestations cover every final public file, including the manifest, notices, SBOM, and checksum list.
+Public stable and beta releases add `source.tar.gz`, `sawyer.cdx.json` and `NOTICES.txt` outside the executable archives.
+Both checksum lists cover exactly six archives. GitHub attestations cover all eleven public files, including the source archive. Check immutable status, channel and all digests after publication.
 Before changing the manifest format, test both inventories with existing consumers.
 
 ## First signed beta
 
-`v0.2.0-beta.1` is a prerelease. It must never become the latest stable release. It includes `source.tar.gz` in addition to the signed release inventory. The source archive contains the tagged checkout and locked Cargo sources. It has a separate attestation. Only the six executable archives belong in `SHA256SUMS.txt`.
+`v0.2.0-beta.1` is a prerelease. It must never become the latest stable release. It uses the same source requirements as stable releases. The source archive contains the tagged checkout and locked Cargo sources. It has a separate attestation. Only the six executable archives belong in `SHA256SUMS.txt`.
 
 Use the [beta installation instructions](https://github.com/javiermuniz/sawyer/blob/main/.github/scripts/beta.md) only after publication. The stable installers reject the beta. Do not publish a development build as a substitute.
 

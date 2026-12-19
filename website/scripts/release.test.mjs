@@ -26,6 +26,7 @@ function fixture(change = () => {}) {
   const base = `${source}/releases/download/${tag}/`
   const release = {
     tag_name: tag,
+    target_commitish: manifest.commit,
     immutable: true,
     draft: false,
     prerelease: false,
@@ -39,7 +40,7 @@ function fixture(change = () => {}) {
     digest,
     browser_download_url: base + name,
   })
-  release.assets = files.map((name) => asset(name, `sha256:${'a'.repeat(64)}`))
+  release.assets = [...files, 'source.tar.gz', 'NOTICES.txt', 'sawyer.cdx.json'].map((name) => asset(name, `sha256:${'a'.repeat(64)}`))
   change(release, manifest, sums)
   const responses = new Map()
   for (const [name, data] of [
@@ -57,9 +58,16 @@ test('stable public release has six checked downloads', async () => {
   const result = await stable(fixture())
   assert.equal(result.files.length, 6)
   assert.equal(result.tag, 'v1.2.3')
+  assert(result.code.endsWith('/source.tar.gz'))
+  assert(result.sbom.endsWith('/sawyer.cdx.json'))
+  assert(result.notices.endsWith('/NOTICES.txt'))
 })
 for (const [name, change] of Object.entries({
   mutable: (r) => (r.immutable = false),
+  commit: (r) => (r.target_commitish = 'main'),
+  source: (r) => (r.assets = r.assets.filter(file => file.name !== 'source.tar.gz')),
+  sbom: (r) => (r.assets.at(-1).digest = 'bad'),
+  extra: (r) => r.assets.push({ name: 'unreviewed' }),
   draft: (r) => (r.draft = true),
   prerelease: (r) => (r.prerelease = true),
   tag: (r) => (r.tag_name = 'dev-abc'),

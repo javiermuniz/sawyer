@@ -59,6 +59,7 @@ export async function stable(load = get) {
   assert.equal(data.release, tag)
   assert.equal(`v${data.version}`, tag)
   for (const revision of [data.commit, data.runtime_commit]) assert.match(revision, /^[a-f0-9]{40}$/)
+  assert.equal(release.target_commitish, data.commit)
   assert.deepEqual(Object.keys(data.assets).sort(), Object.keys(platforms).sort())
   const text = await load(url(sums), true)
   check(sums, hash(text))
@@ -72,5 +73,13 @@ export async function stable(load = get) {
     check(name, `sha256:${sha}`)
     return { name, label, sha, url: url(name) }
   })
-  return { tag, notes, files, publisher: windowsPublishers.get(tag), manifest: url(manifest), sums: url(sums), commit: data.commit }
+  const evidence = ['source.tar.gz', 'NOTICES.txt', 'sawyer.cdx.json']
+  assert.equal(release.assets.length, files.length + evidence.length + 2)
+  for (const name of evidence) {
+    const digest = release.assets.find(asset => asset.name === name)?.digest
+    assert.match(digest, /^sha256:[a-f0-9]{64}$/)
+    check(name, digest)
+  }
+  return { tag, notes, files, publisher: windowsPublishers.get(tag), manifest: url(manifest), sums: url(sums),
+    code: url('source.tar.gz'), notices: url('NOTICES.txt'), sbom: url('sawyer.cdx.json'), commit: data.commit }
 }

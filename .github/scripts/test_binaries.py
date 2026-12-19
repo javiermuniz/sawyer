@@ -105,6 +105,9 @@ class PublicRelease(unittest.TestCase):
                 binaries.inventory(root, public=True)
             for name in binaries.EVIDENCE:
                 (root / name).write_bytes(b'evidence')
+            with self.assertRaises(ValueError):
+                binaries.inventory(root, public=True)
+            (root / 'source.tar.gz').write_bytes(b'source')
             binaries.inventory(root, public=True)
             with self.assertRaises(ValueError):
                 binaries.inventory(root)
@@ -163,10 +166,19 @@ class PublicRelease(unittest.TestCase):
                 publish.resume(*args)
             self.assertEqual(gh.call_count, 1)
         draft['assets'].append(dict(asset, name='b', digest='sha256:b'))
-        with patch.object(publish, 'gh') as gh, patch.object(publish, 'api', side_effect=[draft, dict(sha=SHA)]):
+        published = dict(draft, immutable=True, draft=False, prerelease=False)
+        with patch.object(publish, 'gh') as gh, patch.object(
+                publish, 'api', side_effect=[draft, dict(sha=SHA), published]):
             publish.resume(*args)
             self.assertEqual(gh.call_count, 1)
             self.assertIn('PATCH', gh.call_args.args)
+            self.assertIn('prerelease=false', gh.call_args.args)
+            self.assertIn('make_latest=true', gh.call_args.args)
+        for change in [dict(immutable=False), dict(prerelease=True), dict(assets=[]), dict(tag_name='v1.0.1')]:
+            with patch.object(publish, 'gh'), patch.object(
+                    publish, 'api', side_effect=[draft, dict(sha=SHA), dict(published, **change)]):
+                with self.assertRaises(ValueError):
+                    publish.resume(*args)
         for changed in [dict(draft, draft=False), dict(draft, tag_name='v1.0.1'),
                         dict(draft, assets=[dict(asset, digest='sha256:altered')])]:
             with patch.object(publish, 'gh') as gh, self.assertRaises(ValueError):
