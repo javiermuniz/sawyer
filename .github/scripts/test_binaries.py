@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import audit
 import binaries
+import configure_beta
 import evidence
 import publish
 
@@ -87,6 +88,21 @@ class Release(unittest.TestCase):
 
 
 class PublicRelease(unittest.TestCase):
+    def test_stable_signing_refuses_other_tags_and_bypass(self):
+        env = dict(name='apple-signing', can_admins_bypass=False,
+                   deployment_branch_policy=dict(protected_branches=False, custom_branch_policies=True),
+                   protection_rules=[dict(type='required_reviewers', reviewers=[
+                       dict(type='User', reviewer=dict(login='javiermuniz'))])])
+        for tag, bypass in [('v0.2.0', False), (binaries.BETA_TAG, False), ('v*', False), ('v0.2.0', True)]:
+            rules = dict(total_count=1, branch_policies=[dict(type='tag', name=tag)])
+            with patch('subprocess.check_output', side_effect=[json.dumps(dict(env, can_admins_bypass=bypass)),
+                                                              json.dumps(rules)]):
+                if tag == 'v0.2.0' and not bypass:
+                    configure_beta.check_environment('apple-signing', 'v0.2.0')
+                else:
+                    with self.assertRaises(SystemExit):
+                        configure_beta.check_environment('apple-signing', 'v0.2.0')
+
     def test_owner_transition_and_evidence(self):
         data = binaries.manifest(SHA, 'v0.2.0', CARGO, LOCK, binaries.PUBLIC)
         private = binaries.manifest(SHA, 'v0.2.0', CARGO, LOCK)

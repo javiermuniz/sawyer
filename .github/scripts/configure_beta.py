@@ -12,7 +12,7 @@ REPO = 'javiermuniz/sawyer'
 TAG = 'v0.2.0-beta.1'
 
 
-def check_environment(name):
+def check_environment(name, tag=TAG):
     def read(suffix):
         return json.loads(subprocess.check_output([
             'gh', 'api', '--hostname', 'github.com', f'repos/{REPO}/environments/{name}{suffix}']))
@@ -25,18 +25,19 @@ def check_environment(name):
             or env['deployment_branch_policy'] != {'protected_branches': False, 'custom_branch_policies': True}
             or [(r['type'], r['reviewer']['login']) for r in reviewers] != [('User', 'javiermuniz')]
             or rules['total_count'] != 1
-            or [(r['type'], r['name']) for r in rules['branch_policies']] != [('tag', TAG)]):
+            or [(r['type'], r['name']) for r in rules['branch_policies']] != [('tag', tag)]):
         sys.exit('Unexpected signing environment. No credentials sent.')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('platform', choices=['apple', 'windows'])
+    parser.add_argument('--stable', choices=['v0.2.0'], help='Use the separate stable signing environment')
     args = parser.parse_args()
     if not sys.stdin.isatty() or os.environ.get('GH_DEBUG'):
         sys.exit('Use a trusted interactive terminal with GitHub CLI debugging disabled.')
-    name = f'beta-{args.platform}-signing'
-    check_environment(name)
+    name = ('' if args.stable else 'beta-') + f'{args.platform}-signing'
+    check_environment(name, args.stable or TAG)
     print(f'Destination: github.com/{REPO} / {name}')
     if args.platform == 'apple':
         variables = ['DEVELOPER_ID', 'APPLE_TEAM_ID', 'NOTARY_KEY_ID', 'NOTARY_ISSUER']

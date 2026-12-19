@@ -76,6 +76,8 @@ Start Apple Developer Program enrollment before scheduling a public release. Com
 Request a Developer ID Application certificate. Export its private key and certificate as a password-protected PKCS#12 file.
 Create an App Store Connect team API key with notarization access. Keep the original files in the approved key store.
 
+For `v0.2.0`, run `python3 -I .github/scripts/configure_beta.py apple --stable v0.2.0` only from a trusted local terminal. The helper checks the exact tag rule before accepting credentials. Without `--stable`, it selects the beta. Do not transfer signing keys through chat or issue trackers.
+
 In `apple-signing`, set `DEVELOPER_ID_P12` and `NOTARY_P8` to single-line base64 secrets.
 Set `P12_PASSWORD` as a secret. Set `APPLE_TEAM_ID`, `DEVELOPER_ID`, `NOTARY_KEY_ID` and `NOTARY_ISSUER` as environment variables.
 Use the full `Developer ID Application: Name (TEAMID)` identity. Record rotation dates and revoke compromised credentials.
