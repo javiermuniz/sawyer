@@ -69,14 +69,34 @@
   done
   lock=$bin/.sawyer-install.lock
   mkdir "$lock" 2>/dev/null || fail "Cannot acquire $lock. Check for another installer."
-  trap 'rm -f "$lock/archive" "$lock/sawyer"; rmdir "$lock"' EXIT
+  trap 'rm -f "$lock/archive" "$lock/sawyer" "$lock/ready"; rmdir "$lock"' EXIT
   trap 'exit 1' HUP INT TERM
-  check_empty() {
-    for path in "$dest" "$receipt"; do
-      [[ ! -e $path && ! -L $path ]] || fail "Will not replace $path. Check the existing installation."
-    done
+  link_id=''
+  check_destination() {
+    [[ ! -e $receipt && ! -L $receipt ]] || fail "Will not replace a managed installation. Check $receipt."
+    if [[ -n $link_id ]]; then
+      [[ -L $dest && $(stat -f '%u:%d:%i:%l' "$dest") == "$link_id" &&
+         $(readlink "$dest") == "$app" && -f $app && -x $app ]] || fail 'The app link changed. Run the installer again.'
+    else
+      [[ ! -e $dest && ! -L $dest ]] || fail "Will not replace $dest. Check the existing installation."
+    fi
   }
-  check_empty
+  if [[ $os == Darwin && -L $dest ]]; then
+    # stat without -L checks the link itself, not the app's executable.
+    link_id=$(stat -f '%u:%d:%i:%l' "$dest")
+    app=$(readlink "$dest")
+    [[ $link_id == "$EUID:"*':1' && $app != *[[:cntrl:]]* &&
+       ${app#"$HOME"} =~ ^/Applications/[^/]+[.]app/Contents/MacOS/sawyer$ ]] || fail "Will not replace this link: $dest"
+    check_destination
+    # Standard input contains the installer. Read consent only from the controlling terminal.
+    { exec 3<>/dev/tty; } 2>/dev/null || fail 'An interactive terminal is required to replace the app link.'
+    printf 'Existing link: %s -> %s\n' "$dest" "$app" >&3
+    printf 'The app will not change. Replace only this link with standalone Sawyer? [y/N] ' >&3
+    IFS= read -r answer <&3 || fail 'Cancelled. The link was not replaced.'
+    exec 3>&-
+    case $answer in [Yy]|[Yy][Ee][Ss]) ;; *) fail 'Cancelled. The link was not replaced.' ;; esac
+  fi
+  check_destination
   archive=$lock/archive
   staged=$lock/sawyer
   printf 'Downloading Sawyer %s for %s...\n' "$version" "$target"
@@ -94,8 +114,15 @@
   digest=$(checksum "$staged")
   reported=$("$staged" --version </dev/null)
   [[ $reported == "sawyer $version" ]] || fail 'Unexpected executable version.'
-  check_empty
-  ln "$staged" "$dest"
+  if [[ -n $link_id ]]; then
+    # Rename on the same filesystem. Never copy through a link or unlink it before validation.
+    ln "$staged" "$lock/ready"
+    check_destination
+    /bin/mv -fh "$lock/ready" "$dest"
+  else
+    check_destination
+    ln "$staged" "$dest"
+  fi
   [[ ! -L $dest && $dest -ef $staged && $(checksum "$dest") == "$digest" ]] || fail 'Installation changed.'
   printf 'Installed %s at %s\n' "$reported" "$dest"
   if [[ $(command -v sawyer || :) != "$dest" ]]; then
