@@ -113,10 +113,8 @@ Test standalone execution and host launch. SmartScreen can warn about a new publ
 
 Run `python3 .github/scripts/evidence.py` in a clean source checkout. Install `cargo-audit` 0.23.0. Run `python3 .github/scripts/audit.py` against the current RustSec database.
 
-[RUSTSEC-2026-0462](https://rustsec.org/advisories/RUSTSEC-2026-0462) affects two optional `rmcp` Streamable HTTP transports. Sawyer uses neither.
-The script checks the all-target dependency graph before it excludes that advisory. It requires exactly one crates.io `rmcp` 1.8.0 and only `client` and `transport-async-rw`.
-Any other version, source, or feature set blocks signing. All other advisories remain enabled.
-Remove this exception when the runtime adopts a fixed release. Run `cargo audit` without the exception for the full report.
+The script runs `cargo audit` without exclusions. It checks the dependency graph for all targets. It requires exactly one crates.io `rmcp` 3.16.0 with only `client` and `transport-async-rw`.
+Any other version, source or feature set blocks signing. Keep the SDK HTTP and OAuth features disabled.
 The CycloneDX inventory covers all Cargo workspace packages and targets, including test dependencies. It is not a linked-code analysis.
 Review the lockfile, git revisions, advisories, license alternatives, nested native libraries, runtime and compiler redistribution terms.
 Check QuickJS notices and continued source availability for MPL packages. Supply missing terms in `.github/scripts/notices/<crate>@<version>.txt`.

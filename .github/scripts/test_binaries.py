@@ -132,17 +132,18 @@ class PublicRelease(unittest.TestCase):
             with self.assertRaises(ValueError):
                 binaries.inventory(root, public=True)
 
-    def test_advisory_exception_requires_reviewed_transports(self):
-        package = dict(name='rmcp', version='1.8.0', source=audit.REGISTRY, id='fixture')
+    def test_mcp_requires_reviewed_transports(self):
+        package = dict(name='rmcp', version='3.16.0', source=audit.REGISTRY, id='fixture')
         node = dict(id='fixture', features=['client', 'transport-async-rw'])
         graph = dict(packages=[package], resolve=dict(nodes=[node]))
         audit.check_transport(graph)
         for feature in ('transport-streamable-http-client-reqwest',
-                        'transport-streamable-http-client-unix-socket', 'unknown'):
+                        'transport-streamable-http-client-unix-socket', 'auth', 'unknown'):
             enabled = dict(node, features=node['features'] + [feature])
             with self.assertRaises(ValueError):
                 audit.check_transport(dict(graph, resolve=dict(nodes=[enabled])))
-        for packages in ([], [package, package], [dict(package, version='1.9.0')],
+        for packages in ([], [package, package], [dict(package, version='1.8.0')],
+                         [dict(package, version='2.2.0')],
                          [dict(package, source='untrusted')]):
             with self.assertRaises(ValueError):
                 audit.check_transport(dict(graph, packages=packages))
