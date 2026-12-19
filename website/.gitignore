@@ -11,3 +11,4 @@ src/content/docs/docs/rehearsal.md
 public/install.sh
 public/manage.sh
 public/install.ps1
+public/setup.ps1

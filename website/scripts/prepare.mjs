@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { mkdir, readFile, writeFile, rm } from 'node:fs/promises'
-import { bootstrap, fromRelease } from './installers.mjs'
+import { bootstrap, fromRelease, windowsSetup } from './installers.mjs'
 import { beta } from './beta.mjs'
 import { stable } from './release.mjs'
 import { generateGuides } from './guides.mjs'
@@ -10,6 +10,7 @@ assert(['public', 'stable'].includes(mode))
 const release = mode === 'stable' ? await stable() : beta
 const installers = mode === 'stable' ? fromRelease(release) : {}
 await writeFile('public/install.sh', bootstrap(release))
+await writeFile('public/setup.ps1', windowsSetup(release))
 for (const name of ['manage.sh', 'install.ps1']) {
   if (mode === 'stable') await writeFile(`public/${name}`, installers[name === 'manage.sh' ? 'install.sh' : name])
   else await rm(`public/${name}`, { force: true })

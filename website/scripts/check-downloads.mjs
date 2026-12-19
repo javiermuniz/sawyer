@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beta, checkBeta } from './beta.mjs'
-import { bootstrap } from './installers.mjs'
+import { bootstrap, windowsSetup } from './installers.mjs'
 import { repository, stable } from './release.mjs'
 
 // Run on a trusted publishing machine, never inside the downloaded script.
@@ -19,6 +19,7 @@ const api = path => JSON.parse(gh('api', '--hostname', 'github.com', `repos/${re
 if (release === beta) checkBeta(api(`releases/tags/${tag}`))
 assert.equal(api(`commits/${tag}`).sha, commit)
 assert.equal(readFileSync('dist/install.sh', 'utf8'), bootstrap(release))
+assert.equal(readFileSync('dist/setup.ps1', 'utf8'), windowsSetup(release))
 const folder = mkdtempSync(join(tmpdir(), 'sawyer-downloads-'))
 try {
   for (const { name, sha } of files) {

@@ -5,6 +5,22 @@ import { readFileSync } from 'node:fs'
 import { platforms } from './release.mjs'
 import { beta } from './beta.mjs'
 
+export function windowsSetup(release) {
+  const preview = release === beta
+  if (!preview) assert.match(release.tag, /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/)
+  assert.match(release.publisher, /^[a-f0-9]{64}$/, 'Review the Windows signing certificate for this release')
+  const files = release.files.filter(file => file.name === 'sawyer-x86_64-pc-windows-msvc.zip')
+  assert.equal(files.length, 1)
+  assert.match(files[0].sha, /^[a-f0-9]{64}$/)
+  const script = readFileSync(new URL('../../installers/bootstrap.ps1', import.meta.url), 'utf8')
+    .replace('@VERSION@', release.tag.slice(1))
+    .replace('@ARCHIVE@', files[0].sha)
+    .replace('@PUBLISHER@', release.publisher)
+    .replace('@EXECUTABLE@', preview ? 'sawyer-beta.exe' : 'sawyer.exe')
+  assert(!/@[A-Z]+@/.test(script))
+  return script
+}
+
 export function bootstrap(release) {
   if (release !== beta) assert.match(release.tag, /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/)
   assert.equal(release.files.length, Object.keys(platforms).length)

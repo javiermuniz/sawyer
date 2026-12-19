@@ -28,6 +28,7 @@ import { checklist, release } from '../../.generated/site.json'
       <Commands command={'sawyer --no-tools --no-context-files --no-skills -p "Reply with exactly: Sawyer is ready"'} />
       <p>Look for <strong>Sawyer is ready</strong>. Run <code>sawyer</code> for an interactive session. Use <code>sawyer logout</code> to sign out.</p>
     </section>
+    <BetaInstall />
     {!release.installer ? <>
       <h2>Manual installation</h2>
       <ol>
@@ -45,7 +46,6 @@ import { checklist, release } from '../../.generated/site.json'
       <h3>Windows x64</h3><p>Use PowerShell 7.2 or later. Set <code>$pin</code> to the independently reviewed publisher certificate digest.</p>
       <pre><code>./installers/install.ps1 install -Version {release.tag} -PublisherSHA256 $pin</code></pre>
     </> : <>
-      <BetaInstall />
       <p><a href="/docs/maintenance/#beta-installations">Remove the beta</a> · <a href={release.notes}>Release notes</a></p>
       <h2 id="source">Build from source instead</h2>
       <p>The <a href={source}>development source</a> uses <a href="/docs/project/license/">AGPL-3.0-only</a>. It can differ from the beta.</p>
