@@ -39,7 +39,7 @@ Run `node scripts/demo.mjs ../target/debug/sawyer` with the candidate path. If y
 This optional check sends the documented task to a loopback fixture in a temporary directory. It checks the file attachment and tool selection.
 The response is a fixed example, not a benchmark. The website workflow does not install Sawyer.
 
-## Public pre-release build
+## Public beta build
 
 Use a clean, reviewed checkout without deployment credentials. Run these commands from `website/`:
 
@@ -48,7 +48,7 @@ SITE_MODE=public npm run build
 SITE_MODE=public npm run ui
 ```
 
-This mode links to the public source and private reporting form. It labels the site as a source preview. It omits the checklist and rehearsal guide before indexing. It uses no release service. It serves no installers or binaries. Check the artifact inventory and scan it for secrets before deployment. Approve the destination separately.
+This mode uses the pinned beta inventory in `scripts/beta.mjs`. Before deployment, run `node scripts/beta.mjs` with Node 24.2 or later to check the immutable GitHub prerelease. The offline build links to GitHub for the binaries and installer. It omits stable installer scripts, the checklist and the rehearsal guide. Check the artifact inventory and scan it for secrets before deployment. Approve the destination separately.
 
 ## Stable candidate
 

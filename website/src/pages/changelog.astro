@@ -1,26 +1,24 @@
 ---
 import Layout from '../Layout.astro'
 import { source } from '../../scripts/release.mjs'
-import { checklist, release } from '../../.generated/site.json'
+import { release } from '../../.generated/site.json'
 ---
 <Layout title="Changelog" description="Sawyer release history and source revisions.">
   <div class="page">
     <p class="eyebrow">Release history</p>
     <h1>Changelog</h1>
-    {release ? <>
       <h2><a href={release.notes}>{release.tag} · Release notes</a></h2>
       <p><a href={`${source}/tree/${release.commit}`}>Source at {release.commit}</a></p>
       <p><a href="/download/">Downloads</a> · <a href={`${source}/releases`}>All releases</a></p>
-    </> : <>
-      <h2>Public source preview</h2>
-      <p>The <a href={source}>Sawyer source</a> is available under <a href="/docs/project/license/">AGPL-3.0-only</a>. This preview does not include a stable binary release.</p>
+    {release.installer && <>
+      <p>The first public beta includes six builds, notarized macOS executables and a signed Windows executable. It installs as <code>sawyer-beta</code>.</p>
       <p>Read the <a href={`${source}/blob/main/CHANGELOG.md`}>project changelog</a> for changes on <code>main</code>.</p>
       <ul>
         <li><a href="/docs/providers/">Standalone accounts</a> for ChatGPT, OpenRouter, API keys and local models.</li>
         <li><a href="/docs/providers/#remote-login">Remote login</a> for ChatGPT and OpenRouter in private terminals.</li>
         <li><a href="/docs/project/governance/">Review policy</a>, <a href="/docs/project/contributing/">contribution guide</a> and <a href="/docs/project/security/">security policy</a>.</li>
       </ul>
-      {checklist ? <a href="/testing/">Test a development build →</a> : <a href="/docs/">Read the quickstart →</a>}
+      <a href="/install/">Install the beta →</a>
     </>}
   </div>
 </Layout>

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { load } from 'cheerio'
+import { beta } from './beta.mjs'
 import { source } from './release.mjs'
 
 const pages = new Map()
@@ -15,6 +16,17 @@ const origin = 'https://sawyer.build'
 const mode = process.env.SITE_MODE ?? 'public'
 const preview = mode !== 'stable'
 const sourceLinks = new Set([source, `${source}/blob/main/CHANGELOG.md`, `${source}/security/advisories/new`])
+if (mode === 'public') {
+  for (const url of [beta.notes, beta.review, beta.sums, beta.manifest, beta.code, beta.notices, beta.sbom,
+    `${source}/tree/${beta.commit}`, `${source}/releases`, ...beta.files.map(file => file.url)]) {
+    sourceLinks.add(url)
+  }
+  const downloads = pages.get('/download/')
+  for (const file of beta.files) {
+    assert(downloads(`a[href="${file.url}"]`).closest('li').text().includes(file.sha))
+  }
+  for (const url of [beta.code, beta.notices, beta.sbom]) assert.equal(downloads(`a[href="${url}"]`).length, 1)
+}
 if (preview) {
   assert(pages.get('/install/')('main').text().includes(`git clone ${source}.git\ncd sawyer`))
   assert.equal(pages.get('/docs/project/security/')(`a[href="${source}/security/advisories/new"]`).length, 1)

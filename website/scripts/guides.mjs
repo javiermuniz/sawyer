@@ -45,9 +45,9 @@ export async function generateGuides(release) {
     if (slug === 'distribution') {
       assert(body.includes('## Before installation'))
       body = body.slice(body.indexOf('## Before installation'))
-      const notice = release
-        ? `Use [downloads](/download/) for ${release.tag}. Replace the example tag with the selected version.`
-        : '**Preview only.** No public binaries or packages are available. Do not run the release commands below. [Build from source](/install/) instead.'
+      const notice = release.installer
+        ? '**Testing the beta?** Use the [beta installer](/install/). The stable commands below reject prereleases.'
+        : `Use [downloads](/download/) for ${release.tag}. Replace the example tag with the selected version.`
       body = notice + '\n\n' + body
     }
     await writeFile(`${dir}/${slug}.md`, `---\ntitle: ${JSON.stringify(title)}\n---\n\n${body}\n`)

@@ -9,7 +9,7 @@ export default defineConfig({
   trailingSlash: 'always',
   integrations: [
     starlight({
-      title: mode === 'public' ? 'Sawyer preview' : 'Sawyer',
+      title: mode === 'public' ? 'Sawyer beta' : 'Sawyer',
       favicon: '/mark.svg',
       customCss: ['./src/docs.css'],
       pagefind: true,

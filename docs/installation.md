@@ -123,7 +123,8 @@ Use `shasum -a 256 ARCHIVE` or `Get-FileHash -Algorithm SHA256 ARCHIVE`.
 
 On Unix, inspect `tar -tvzf ARCHIVE`. Require one regular file named `sawyer`.
 Extract it with `tar -xzf ARCHIVE` in the new directory.
-On macOS, run `codesign --verify --strict ./sawyer` and `spctl --assess --type execute ./sawyer`.
+On macOS, check the standalone executable with `codesign --verify --strict --check-notarization -R='notarized' ./sawyer`.
+The installer also requires the Apple Developer ID Application chain. Do not disable Gatekeeper or remove quarantine.
 On Windows, inspect the ZIP contents. Require only the regular file `sawyer.exe`.
 Use `Expand-Archive -LiteralPath ARCHIVE -DestinationPath .\new` with a new destination.
 Check the Authenticode signature and timestamp before execution:

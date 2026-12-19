@@ -12,7 +12,7 @@ const { title, description } = Astro.props
     <meta name="description" content={description} />
     <link rel="canonical" href={new URL(Astro.url.pathname, Astro.site)} />
     <link rel="icon" href="/mark.svg" />
-    {!release && <meta name="robots" content="noindex,nofollow" />}
+    {release.installer && <meta name="robots" content="noindex,nofollow" />}
     <title>{title} · Sawyer</title>
   </head>
   <body>

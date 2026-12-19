@@ -61,21 +61,43 @@ test('desktop transcript and quickstart agree', async ({ page }) => {
   await expect(page.locator('main')).toContainText(command)
 })
 
-test('public preview excludes internal routes and download assets', async ({ page, request }) => {
+test('public beta excludes internal routes and stable scripts', async ({ page, request }) => {
   test.skip(mode !== 'public')
   for (const route of ['/testing/', '/docs/rehearsal/', '/install.sh', '/install.ps1']) {
     expect((await request.get(route)).status(), route).toBe(404)
   }
   await page.goto('/')
-  await expect(page.getByText(/Open-source preview/)).toBeVisible()
+  await expect(page.getByText(/Open-source beta/)).toBeVisible()
   await expect(page.getByRole('link', { name: /GitHub/ })).toHaveAttribute('href', 'https://github.com/javiermuniz/sawyer')
-  await page.getByRole('link', { name: 'Build from source' }).click()
+  await page.getByRole('link', { name: /Install the beta/ }).click()
   await expect(page.locator('main')).toContainText('git clone https://github.com/javiermuniz/sawyer.git')
   await expect(page.locator('main')).toContainText('AGPL-3.0-only')
   await page.getByRole('link', { name: 'Run the offline demo' }).click()
   await expect(page).toHaveURL(/\/docs\/#offline-demo$/)
   await expect(page.locator('main')).toContainText('node website/scripts/demo.mjs')
   await expect(page.locator('a[href="/testing/"], a[href="/docs/rehearsal/"]')).toHaveCount(0)
+})
+
+test('beta installation, login and first prompt', async ({ page, context }) => {
+  test.skip(mode !== 'public')
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.goto('/install/')
+  const unix = page.locator('#mac-linux')
+  const commands = unix.locator('pre[data-install]')
+  await commands.getByRole('button', { name: 'Copy' }).click()
+  await expect(commands.getByRole('button')).toHaveText('Copied')
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await commands.locator('code').textContent())
+  await expect(commands).toContainText('git checkout --detach d7cc4c638f214a5ac415c140866e0fcd4001d1d7')
+  for (const platform of [unix, page.locator('#windows')]) {
+    if (!await platform.evaluate(el => el.open)) await platform.locator('summary').click()
+    for (const cmd of ['SAWYER_SESSION_DIR', 'login chatgpt personal', 'login openrouter work --browser', '--list-models', '--no-tools --no-context-files --no-skills -p']) {
+      await expect(platform).toContainText(cmd)
+    }
+  }
+  await expect(page.locator('#windows pre[data-install]')).toContainText(/--publisher-sha256 [0-9a-f]{64}/)
+  await page.goto('/download/')
+  await expect(page.locator('li a[href*="/releases/download/v0.2.0-beta.1/sawyer-"]')).toHaveCount(6)
+  await expect(page.getByRole('link', { name: 'Corresponding Source' })).toHaveAttribute('href', /\/source.tar.gz$/)
 })
 
 test('documentation is readable in dark mode', async ({ page }) => {

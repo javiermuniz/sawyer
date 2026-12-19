@@ -1,0 +1,77 @@
+---
+import { beta } from '../scripts/beta.mjs'
+import { source } from '../scripts/release.mjs'
+
+const fetchInstaller = `git init -q &&
+git fetch --depth 1 ${source}.git ${beta.installer} &&
+git checkout --detach ${beta.installer} &&`
+const unix = `export SAWYER_CONFIG_DIR="$HOME/.sawyer-beta"
+export SAWYER_SESSION_DIR="$SAWYER_CONFIG_DIR/sessions"
+SAWYER="$HOME/.local/bin/sawyer-beta"`
+const windows = `$env:SAWYER_CONFIG_DIR = "$HOME\\.sawyer-beta"
+$env:SAWYER_SESSION_DIR = "$env:SAWYER_CONFIG_DIR\\sessions"
+$SAWYER = "$env:LOCALAPPDATA\\Sawyer\\bin\\sawyer-beta.exe"`
+const platforms = [
+  { id: 'mac-linux', label: 'macOS and Linux', exe: '"$SAWYER"', settings: unix,
+    commands: `mkdir sawyer-beta-src && cd sawyer-beta-src &&
+${fetchInstaller}
+python3 -I installers/beta.py` },
+  { id: 'windows', label: 'Windows x64', exe: '& $SAWYER', settings: windows,
+    commands: `New-Item -ItemType Directory sawyer-beta-src -ErrorAction Stop | Out-Null
+Set-Location sawyer-beta-src -ErrorAction Stop
+${fetchInstaller}
+py -3 -I installers/beta.py --publisher-sha256 ${beta.publisher}` },
+]
+---
+<p class="lead">Try the beta alongside your existing installation. The <a href={beta.review}>pinned installer</a> downloads the right <a href="/download/">archive</a> and checks its integrity, provenance and native signatures.</p>
+<p>Use Git, Python 3.11 or later and a current <a href="https://cli.github.com/">GitHub CLI</a> with <code>gh release verify-asset</code> and <code>gh attestation verify</code>. Check <code>gh auth status</code>. If needed, sign in with <code>gh auth login --hostname github.com</code>. This login is for downloads, not AI access.</p>
+<p>Start in a trusted directory without a <code>sawyer-beta-src</code> folder. Run one block at a time. If a command fails, stop. Do not use administrator privileges.</p>
+{platforms.map(({ id, label, exe, settings, commands }, i) => (
+  <details open={i === 0} id={id}>
+    <summary>{label}</summary>
+    {i === 0 ? <p>On Apple silicon, check that <code>uname -m</code> prints <code>arm64</code>. Use a native Terminal window. If Gatekeeper blocks Sawyer, stop. Do not remove quarantine.</p>
+      : <p>Use PowerShell 7.2 or later. The command pins the SHA-256 fingerprint of the Windows signer certificate.</p>}
+    <h3>1. Download and install</h3>
+    <pre data-install><code>{commands}</code></pre>
+    <h3>2. Start a separate beta session</h3>
+    <p>Repeat this block in each new terminal. Expect <code>sawyer {beta.tag.slice(1)}</code>. Keep this terminal open for the next steps.</p>
+    <pre><code>{`${settings}\n${exe} --version`}</code></pre>
+    <h3>3. Sign in to a model provider</h3>
+    <p>Choose one provider. For an eligible ChatGPT subscription, complete the browser prompt and return to this terminal.</p>
+    <pre><code>{`${exe} login chatgpt personal`}</code></pre>
+    <p>Or use OpenRouter with separate API billing. Set a spending limit before approval.</p>
+    <pre><code>{`${exe} login openrouter work --browser`}</code></pre>
+    <p>Over SSH, use the <a href="/docs/providers/#remote-login">remote login instructions</a> instead. Never share a callback URL or key.</p>
+    <h3>4. Check the models and send a prompt</h3>
+    <pre><code>{`${exe} --list-models`}</code></pre>
+    <p>Check the <a href="/docs/providers/">provider and billing rules</a>. The next command sends one prompt using the default model. It disables tools, context files and skills.</p>
+    <pre><code>{`${exe} --no-tools --no-context-files --no-skills -p "Reply with exactly: Sawyer is ready"`}</code></pre>
+    <p>Look for <strong>Sawyer is ready</strong>. The wording can vary. To sign out, run <code>{exe} logout</code>.</p>
+  </details>
+))}
+<p>The installer does not replace an existing beta or edit PATH. <a href="/docs/maintenance/#beta-installations">Remove the beta</a> · <a href={beta.notes}>Release notes</a></p>
+<script>
+  for (const block of document.querySelectorAll('details pre')) {
+    if (!navigator.clipboard) break
+    const button = document.createElement('button')
+    button.textContent = 'Copy'
+    button.setAttribute('aria-live', 'polite')
+    button.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(block.querySelector('code')!.textContent!)
+        button.textContent = 'Copied'
+      } catch {
+        button.textContent = 'Select and copy manually'
+      }
+      setTimeout(() => { button.textContent = 'Copy' }, 2500)
+    })
+    block.prepend(button)
+  }
+</script>
+<style>
+  details { border-block-start: 1px solid var(--line); padding: 1rem 0; }
+  summary { font-size: 1.35rem; font-weight: 650; cursor: pointer; }
+  details h3 { margin-top: 1.8rem; }
+  pre :global(button) { float: right; margin: 0 0 .5rem .8rem; color: var(--paper); background: transparent; border: 1px solid var(--line); border-radius: 5px; padding: .35rem .65rem; cursor: pointer; }
+  pre :global(button:focus-visible) { outline-color: var(--paper); }
+</style>
