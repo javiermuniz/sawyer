@@ -50,7 +50,7 @@ The global-only [provider profile](/docs/providers/) is separate. Never store to
 See [model selection](/docs/providers/#catalog-precedence) and [session storage](/docs/project/privacy/#local-history).
 `)
 
-const args = await readFile('../crates/cli/src/args.rs', 'utf8')
+const args = (await readFile('../crates/cli/src/args.rs', 'utf8')).replaceAll('\r\n', '\n')
 const help = args.match(/const HELP: &str = "\\\n([\s\S]+?)\n";/)?.[1]
 assert(help?.includes('USAGE:') && help.includes('--direct-provider'), 'CLI help format changed')
 await writeFile(

@@ -6,6 +6,7 @@ $script = Join-Path $PSScriptRoot '../../website/public/setup.ps1'
 $root = [Environment]::GetFolderPath('LocalApplicationData')
 $bin = Join-Path $root 'Sawyer/bin'
 $installed = Join-Path $bin 'sawyer-beta.exe'
+$report = Join-Path $PSScriptRoot 'windows-quick-error.txt'
 if (!$Limited) {
     # Hosted Windows jobs start elevated. Exercise the unmodified installer with a limited token.
     $name = 'SawyerQuick-' + [guid]::NewGuid().ToString('N')
@@ -23,6 +24,7 @@ if (!$Limited) {
             if ((Get-Date) -gt $deadline) { throw 'Timed out testing Windows installation.' }
         } while ($task.State -in 'Running','Queued' -or $info.LastTaskResult -eq 267011)
         if ($info.LastTaskResult -ne 0 -or !(Test-Path -LiteralPath $installed)) {
+            if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report }
             throw "Standard-user install test failed: $($info.LastTaskResult)"
         }
     } finally {
@@ -43,6 +45,6 @@ try {
     if ((Get-FileHash -LiteralPath $installed).Hash -ne $digest) { throw 'Executable changed.' }
     if (Test-Path -LiteralPath (Join-Path $bin '.sawyer-install.lock')) { throw 'Installer lock remains.' }
 } catch {
-    Write-Error $_
+    Set-Content -LiteralPath $report -Value $_.Exception.Message
     exit 1
 }
