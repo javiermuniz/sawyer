@@ -1,0 +1,47 @@
+[package]
+name = "sawyer-tools"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Built-in coding-agent tools (read, bash, write, edit, grep, find, ls) and NativeEnv for Sawyer."
+readme = "../../README.md"
+keywords = ["ai", "agent", "coding-agent", "tools", "sawyer"]
+categories = ["development-tools", "asynchronous"]
+
+[features]
+legacy-test-support = ["dep:sawyer-runtime"]
+
+[dependencies]
+sawyer-runtime = { workspace = true, optional = true }
+thiserror.workspace = true
+sawyer-runtime-interfaces = { workspace = true }
+async-stream.workspace = true
+sawyer-runtime-messages = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+async-trait = { workspace = true }
+futures = { workspace = true }
+tokio = { workspace = true }
+# The `.git` name the recursive walks skip.
+sawyer-gitdir = { workspace = true }
+regex = { workspace = true }
+reqwest = { workspace = true }
+uuid.workspace = true
+base64 = { workspace = true }
+dirs = { workspace = true }
+unicode-normalization = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
+
+[dev-dependencies]
+sawyer-agent = { workspace = true, features = ["legacy-test-support"] }
+sawyer-ai = { workspace = true, features = ["test-support"] }
+tempfile = { workspace = true }
+proptest = { workspace = true }
+
+[lints]
+workspace = true

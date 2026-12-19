@@ -1,0 +1,4 @@
+
+
+## Current MEMORY.md
+{index}

@@ -1,0 +1,81 @@
+# Sawyer
+
+Sawyer is a Rust coding agent for the terminal, scripts, and ACP editors. It runs tools locally and sends context to your selected model. Lattis is optional.
+
+## Build the development preview
+
+Install Git, [rustup](https://rustup.rs/) and a native build toolchain. See the [platform prerequisites](https://sawyer.build/install/).
+
+```sh
+git clone https://github.com/javiermuniz/sawyer.git
+cd sawyer
+```
+
+Review the checkout. Build with the pinned toolchain:
+
+```sh
+cargo build --locked --bin sawyer
+./target/debug/sawyer --version
+```
+
+On Windows, use `target\debug\sawyer.exe`. In the examples, replace `sawyer` with the path to the executable you built. This keeps any Lattis installation separate.
+
+For stable versions, see [installation, updates and removal](docs/installation.md). Do not install binaries from pull requests.
+
+## Configure a model provider
+
+Before startup, review [tool permissions](docs/tool-trust.md) and [what Sawyer sends](docs/privacy.md). Project settings and instructions can affect a run even with tools disabled.
+
+Run `sawyer login` in a terminal. Choose ChatGPT, OpenRouter, an API key, or a local model. Check eligibility before using the [ChatGPT plan preview](docs/accounts.md#chatgpt-preview). API providers bill separately.
+
+For SSH or a remote terminal, use [remote login](docs/accounts.md#remote-login) with ChatGPT or OpenRouter.
+
+```sh
+sawyer auth status
+sawyer --list-models
+sawyer auth model MODEL_ID
+```
+
+Replace `MODEL_ID` with a listed ID. Existing [custom profiles and hosted catalogs](docs/reference.md#configure-a-model-provider) take precedence over standalone accounts. A failed catalog never selects a personal account.
+
+## Review a file
+
+In a trusted directory, save this function as `total.js`:
+
+```js
+const total = items =>
+  items.reduce((a, b) => a + b)
+```
+
+Ask for a patch without allowing tool calls:
+
+```sh
+sawyer --no-tools -p @total.js "Fix the empty cart. Show only the diff."
+```
+
+Example response:
+
+```diff
+ const total = items =>
+-  items.reduce((a, b) => a + b)
++  items.reduce((a, b) => a + b, 0)
+```
+
+The model receives the file. Sawyer does not apply the patch. To inspect a project interactively, run `sawyer -i --tools read,grep,find,ls`.
+
+To test this example without signing in, run `node website/scripts/demo.mjs ./target/debug/sawyer` with Node.js 24. The demo uses a loopback server and a fixed response.
+
+## Learn more
+
+- [Accounts and billing](docs/accounts.md) · [Privacy](docs/privacy.md) · [Tool permissions](docs/tool-trust.md)
+- [CLI, sessions, skills and subagents](docs/reference.md) · [ACP and MCP](docs/ACP.md)
+- [Architecture and formal specifications](specs/agent-runtime/README.md) · [Public runtime](https://github.com/javiermuniz/sawyer-runtime)
+- [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [Binary releases](docs/binary-releases.md)
+
+## License
+
+Copyright (c) 2026 Sawyer Contributors.
+
+Sawyer is free software under the [GNU Affero General Public License, version 3 only](LICENSE) (`AGPL-3.0-only`). It comes without warranty. See section 13 for the source requirements when users interact with a modified version over a network.
+
+The separate [Sawyer runtime](https://github.com/javiermuniz/sawyer-runtime) retains its MIT license. Other dependencies retain their own licenses.

@@ -1,0 +1,1 @@
+Use write only for new files or complete rewrites.

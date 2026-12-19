@@ -1,0 +1,51 @@
+[package]
+name = "sawyer-agent"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Sawyer session composition and native tools for the shared agent runtime."
+readme = "../../README.md"
+keywords = ["ai", "agent", "coding-agent", "llm", "sawyer"]
+categories = ["development-tools", "asynchronous"]
+
+[features]
+legacy-test-support = ["dep:sawyer-tools", "sawyer-tools/legacy-test-support"]
+# Fixtures for the tests of a crate that uses the policies of this crate.
+test-support = ["dep:quint-connect", "tokio/test-util"]
+
+[dependencies]
+sawyer-tools = { workspace = true, optional = true }
+sawyer-runtime-session = { workspace = true }
+sawyer-runtime-host = { workspace = true }
+sawyer-runtime-interfaces = { workspace = true }
+sawyer-runtime = { workspace = true }
+sawyer-ai = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+futures = { workspace = true }
+async-stream = { workspace = true }
+async-trait = { workspace = true }
+thiserror = { workspace = true }
+tokio = { version = "1", default-features = false, features = ["rt", "time"] }
+uuid = { workspace = true }
+# The fixtures replay the traces of a model for the tests of two crates.
+quint-connect = { version = "0.1.2", optional = true }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+sawyer-ai = { workspace = true, features = ["test-support"] }
+sawyer-tools = { workspace = true, features = ["legacy-test-support"] }
+tempfile.workspace = true
+anyhow.workspace = true
+quint-connect = "0.1.2"
+# The fixtures for a replay pause the clock of the runtime.
+tokio = { version = "1", default-features = false, features = ["rt", "time", "test-util"] }
+proptest.workspace = true
+sawyer-runtime = { workspace = true, features = ["trace-support"] }
+# The archive code of the session crate as the host of the edit model.
+sawyer-runtime-session-traces = { workspace = true }

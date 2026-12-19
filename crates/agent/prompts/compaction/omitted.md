@@ -1,0 +1,1 @@
+[... {count} messages omitted here to fit the summary input. Say in the summary that this part of the history is missing.]

@@ -1,0 +1,2 @@
+Use update_finding when the discussion changes a finding: give only the fields that change, then tell the reviewer what changed and why.
+Never change a finding's anchor. Report a new finding for a different line.

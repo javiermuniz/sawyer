@@ -1,0 +1,60 @@
+[package]
+name = "sawyer-subagents"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Foreground, background, and worktree subagent orchestration for Sawyer."
+readme = "../../README.md"
+keywords = ["ai", "agent", "coding-agent", "subagents", "sawyer"]
+categories = ["development-tools", "asynchronous"]
+
+[dependencies]
+# The agent loop, tool trait, context/config, env, and message types.
+sawyer-agent = { workspace = true }
+# ThinkingLevel, Model, AbortSignal, message/content types.
+sawyer-ai = { workspace = true }
+# Built-in tool factory + the read-only bash variant, for child tool scoping.
+sawyer-tools = { workspace = true }
+# Preloads named skills (full SKILL.md content) into a child prompt.
+sawyer-skills = { workspace = true }
+# Compiling `enabledModels` allow-set globs to anchored regexes (model scope).
+regex = { workspace = true }
+# Consuming the agent event stream.
+futures = { workspace = true }
+# Async trait for the `Agent` tool's AgentTool impl.
+async-trait = { workspace = true }
+# Tool-call arguments + structured progress details.
+serde_json = { workspace = true }
+# Deserializing Agent tool arguments.
+serde = { workspace = true }
+# Sub-agent ids.
+uuid = { workspace = true }
+# Library diagnostics — NEVER stderr (this crate runs inside the TUI, where
+# stderr shares the pty with the alt-screen). With no subscriber installed these
+# are no-ops; an app can route them to a file in non-TUI modes.
+tracing = { workspace = true }
+# YAML frontmatter for `.sawyer/agents/*.md`.
+serde_yaml_ng = { workspace = true }
+# Structured error types for manager, runner, memory, and worktree failures.
+thiserror = { workspace = true }
+# Background sub-agent runs execute on `tokio::spawn` tasks.
+# Waiters use `tokio::sync::Notify`, and blocking filesystem walks use `spawn_blocking`.
+tokio = { workspace = true }
+# The branch name and the `.git` check of the environment block.
+sawyer-gitdir = { workspace = true }
+# Match the locked checkout marker to its current directory entry across platforms.
+same-file = { workspace = true }
+
+[dev-dependencies]
+sawyer-ai = { workspace = true, features = ["test-support"] }
+# Real repositories for the worktree tests.
+sawyer-gitdir = { workspace = true, features = ["test-support"] }
+tempfile = { workspace = true }
+# `tokio::time::pause`/auto-advance for deterministic group-join timer tests.
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

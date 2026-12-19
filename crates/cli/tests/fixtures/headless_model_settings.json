@@ -1,0 +1,189 @@
+{
+  "anthropic-messages": {
+    "ephemeral": {
+      "path": "/v1/messages",
+      "body": {
+        "max_tokens": 149,
+        "messages": [
+          {
+            "content": [
+              {
+                "cache_control": {
+                  "type": "ephemeral"
+                },
+                "text": "SYNTHETIC INPUT",
+                "type": "text"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "model": "fixture",
+        "stream": true,
+        "system": [
+          {
+            "cache_control": {
+              "type": "ephemeral"
+            },
+            "text": "SYNTHETIC SYSTEM",
+            "type": "text"
+          }
+        ],
+        "temperature": 0.375
+      },
+      "identity": {}
+    },
+    "child": {
+      "path": "/v1/messages",
+      "body": {
+        "max_tokens": 149,
+        "messages": [
+          {
+            "content": [
+              {
+                "cache_control": {
+                  "type": "ephemeral"
+                },
+                "text": "SYNTHETIC INPUT",
+                "type": "text"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "model": "fixture",
+        "stream": true,
+        "system": [
+          {
+            "cache_control": {
+              "type": "ephemeral"
+            },
+            "text": "SYNTHETIC SYSTEM",
+            "type": "text"
+          }
+        ],
+        "temperature": 0.75
+      },
+      "identity": {
+        "x-sawyer-session-id": "selected-child",
+        "x-session-affinity": "selected-child"
+      }
+    }
+  },
+  "openai-completions": {
+    "ephemeral": {
+      "path": "/v1/chat/completions",
+      "body": {
+        "max_tokens": 149,
+        "messages": [
+          {
+            "content": "SYNTHETIC SYSTEM",
+            "role": "system"
+          },
+          {
+            "content": "SYNTHETIC INPUT",
+            "role": "user"
+          }
+        ],
+        "model": "fixture",
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "temperature": 0.375
+      },
+      "identity": {}
+    },
+    "child": {
+      "path": "/v1/chat/completions",
+      "body": {
+        "max_tokens": 149,
+        "messages": [
+          {
+            "content": "SYNTHETIC SYSTEM",
+            "role": "system"
+          },
+          {
+            "content": "SYNTHETIC INPUT",
+            "role": "user"
+          }
+        ],
+        "model": "fixture",
+        "prompt_cache_key": "selected-child",
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "temperature": 0.75
+      },
+      "identity": {
+        "x-sawyer-session-id": "selected-child",
+        "x-session-affinity": "selected-child"
+      }
+    }
+  },
+  "openai-responses": {
+    "ephemeral": {
+      "path": "/v1/responses",
+      "body": {
+        "include": [
+          "reasoning.encrypted_content"
+        ],
+        "input": [
+          {
+            "content": "SYNTHETIC SYSTEM",
+            "role": "developer"
+          },
+          {
+            "content": [
+              {
+                "text": "SYNTHETIC INPUT",
+                "type": "input_text"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "max_output_tokens": 149,
+        "model": "fixture",
+        "store": false,
+        "stream": true,
+        "temperature": 0.375
+      },
+      "identity": {}
+    },
+    "child": {
+      "path": "/v1/responses",
+      "body": {
+        "include": [
+          "reasoning.encrypted_content"
+        ],
+        "input": [
+          {
+            "content": "SYNTHETIC SYSTEM",
+            "role": "developer"
+          },
+          {
+            "content": [
+              {
+                "text": "SYNTHETIC INPUT",
+                "type": "input_text"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "max_output_tokens": 149,
+        "model": "fixture",
+        "prompt_cache_key": "selected-child",
+        "store": false,
+        "stream": true,
+        "temperature": 0.75
+      },
+      "identity": {
+        "x-sawyer-session-id": "selected-child",
+        "x-session-affinity": "selected-child"
+      }
+    }
+  }
+}

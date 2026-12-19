@@ -1,0 +1,806 @@
+{
+  "expected": {
+    "models": [
+      {
+        "api": "openai-completions",
+        "baseUrl": "http://127.0.0.1:5288",
+        "compat": {
+          "sendSessionAffinityHeaders": true,
+          "sendSessionIdHeader": true
+        },
+        "contextWindow": 0,
+        "cost": {
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "input": 0.0,
+          "output": 0.0
+        },
+        "id": "plain",
+        "input": [
+          "text"
+        ],
+        "maxTokens": 8192,
+        "name": "plain",
+        "provider": "lattis",
+        "reasoning": false
+      },
+      {
+        "api": "openai-completions",
+        "baseUrl": "http://127.0.0.1:5288",
+        "compat": {
+          "sendSessionAffinityHeaders": true,
+          "sendSessionIdHeader": true
+        },
+        "contextWindow": 0,
+        "cost": {
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "input": 0.0,
+          "output": 0.0
+        },
+        "id": "",
+        "input": [
+          "text"
+        ],
+        "maxTokens": 8192,
+        "name": "",
+        "provider": "lattis",
+        "reasoning": false
+      },
+      {
+        "api": "openai-completions",
+        "baseUrl": "http://127.0.0.1:5288",
+        "compat": {
+          "sendSessionAffinityHeaders": true,
+          "sendSessionIdHeader": true
+        },
+        "contextWindow": 123,
+        "cost": {
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "input": 0.0,
+          "output": 0.0
+        },
+        "id": "named",
+        "input": [
+          "text"
+        ],
+        "maxTokens": 321,
+        "name": "Name",
+        "provider": "owner",
+        "reasoning": false
+      },
+      {
+        "api": "openai-completions",
+        "baseUrl": "http://127.0.0.1:5288",
+        "compat": {
+          "sendSessionAffinityHeaders": true,
+          "sendSessionIdHeader": true
+        },
+        "contextWindow": 0,
+        "cost": {
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "input": 0.0,
+          "output": 0.0
+        },
+        "id": "fallback",
+        "input": [
+          "text"
+        ],
+        "maxTokens": 8192,
+        "name": "fallback",
+        "provider": "lattis",
+        "reasoning": false
+      },
+      {
+        "api": "openai-completions",
+        "baseUrl": "http://127.0.0.1:5288",
+        "compat": {
+          "sendSessionAffinityHeaders": true,
+          "sendSessionIdHeader": true
+        },
+        "contextWindow": 0,
+        "cost": {
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "input": 0.0,
+          "output": 0.0
+        },
+        "id": "malformed",
+        "input": [
+          "text"
+        ],
+        "maxTokens": 8192,
+        "name": "malformed",
+        "provider": "lattis",
+        "reasoning": false
+      },
+      {
+        "api": "anthropic-messages",
+        "baseUrl": "http://127.0.0.1:5288",
+        "compat": {
+          "sendSessionAffinityHeaders": true,
+          "sendSessionIdHeader": true
+        },
+        "contextWindow": 0,
+        "cost": {
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "input": 0.0,
+          "output": 0.0
+        },
+        "id": "anthropic",
+        "input": [
+          "text"
+        ],
+        "maxTokens": 8192,
+        "name": "anthropic",
+        "provider": "lattis",
+        "reasoning": false
+      },
+      {
+        "api": "openai-responses",
+        "baseUrl": "http://127.0.0.1:5288",
+        "compat": {
+          "sendSessionAffinityHeaders": true,
+          "sendSessionIdHeader": true,
+          "supportsReasoningEffort": false
+        },
+        "contextWindow": 0,
+        "cost": {
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "input": 0.0,
+          "output": 0.0
+        },
+        "id": "unknown-response",
+        "input": [
+          "text"
+        ],
+        "maxTokens": 8192,
+        "name": "unknown-response",
+        "provider": "lattis",
+        "reasoning": false
+      },
+      {
+        "api": "openai-completions",
+        "baseUrl": "http://127.0.0.1:5288",
+        "compat": {
+          "sendSessionAffinityHeaders": true,
+          "sendSessionIdHeader": true
+        },
+        "contextWindow": 0,
+        "cost": {
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "input": 0.0,
+          "output": 0.0
+        },
+        "id": "gpt-6-astra",
+        "input": [
+          "text"
+        ],
+        "maxTokens": 8192,
+        "name": "gpt-6-astra",
+        "provider": "lattis",
+        "reasoning": false
+      },
+      {
+        "api": "openai-completions",
+        "baseUrl": "http://127.0.0.1:5288",
+        "compat": {
+          "sendSessionAffinityHeaders": true,
+          "sendSessionIdHeader": true
+        },
+        "contextWindow": 0,
+        "cost": {
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "input": 0.0,
+          "output": 0.0
+        },
+        "id": "gpt-6-astra-preview",
+        "input": [
+          "text"
+        ],
+        "maxTokens": 8192,
+        "name": "gpt-6-astra-preview",
+        "provider": "lattis",
+        "reasoning": false
+      },
+      {
+        "api": "openai-completions",
+        "baseUrl": "http://127.0.0.1:5288",
+        "compat": {
+          "sendSessionAffinityHeaders": true,
+          "sendSessionIdHeader": true
+        },
+        "contextWindow": 0,
+        "cost": {
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "input": 0.0,
+          "output": 0.0
+        },
+        "id": "gpt-6-sol",
+        "input": [
+          "text"
+        ],
+        "maxTokens": 8192,
+        "name": "gpt-6-sol",
+        "provider": "lattis",
+        "reasoning": false
+      },
+      {
+        "api": "openai-responses",
+        "baseUrl": "http://127.0.0.1:5288",
+        "compat": {
+          "sendSessionAffinityHeaders": true,
+          "sendSessionIdHeader": true,
+          "supportsReasoningEffort": true,
+          "supportsResponsesWebsocket": true
+        },
+        "contextWindow": 0,
+        "cost": {
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "input": 0.0,
+          "output": 0.0
+        },
+        "id": "gpt-5.5",
+        "input": [
+          "text"
+        ],
+        "maxTokens": 8192,
+        "name": "gpt-5.5",
+        "provider": "lattis",
+        "reasoning": true
+      },
+      {
+        "api": "openai-responses",
+        "baseUrl": "http://127.0.0.1:5288",
+        "compat": {
+          "sendSessionAffinityHeaders": true,
+          "sendSessionIdHeader": true,
+          "supportsReasoningEffort": true
+        },
+        "contextWindow": 0,
+        "cost": {
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "input": 0.0,
+          "output": 0.0
+        },
+        "id": "gpt-5.5",
+        "input": [
+          "text"
+        ],
+        "maxTokens": 8192,
+        "name": "gpt-5.5",
+        "provider": "lattis",
+        "reasoning": true
+      },
+      {
+        "api": "openai-responses",
+        "baseUrl": "http://127.0.0.1:5288",
+        "compat": {
+          "sendSessionAffinityHeaders": true,
+          "sendSessionIdHeader": true,
+          "supportsReasoningEffort": true,
+          "supportsResponsesWebsocket": true
+        },
+        "contextWindow": 0,
+        "cost": {
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "input": 0.0,
+          "output": 0.0
+        },
+        "id": "gpt-5.6-sol",
+        "input": [
+          "text"
+        ],
+        "maxTokens": 8192,
+        "name": "gpt-5.6-sol",
+        "provider": "lattis",
+        "reasoning": true
+      },
+      {
+        "api": "openai-responses",
+        "baseUrl": "http://127.0.0.1:5288",
+        "compat": {
+          "sendSessionAffinityHeaders": true,
+          "sendSessionIdHeader": true,
+          "supportsReasoningEffort": true
+        },
+        "contextWindow": 0,
+        "cost": {
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "input": 0.0,
+          "output": 0.0
+        },
+        "id": "gpt-5.6-sol",
+        "input": [
+          "text"
+        ],
+        "maxTokens": 8192,
+        "name": "gpt-5.6-sol",
+        "provider": "lattis",
+        "reasoning": true
+      },
+      {
+        "api": "openai-responses",
+        "baseUrl": "http://127.0.0.1:5288",
+        "compat": {
+          "sendSessionAffinityHeaders": true,
+          "sendSessionIdHeader": true,
+          "supportsReasoningEffort": true,
+          "supportsResponsesWebsocket": true,
+          "supportsTemperature": false
+        },
+        "contextWindow": 0,
+        "cost": {
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "input": 0.0,
+          "output": 0.0
+        },
+        "id": "gpt-6-astra",
+        "input": [
+          "text"
+        ],
+        "maxTokens": 8192,
+        "name": "gpt-6-astra",
+        "provider": "lattis",
+        "reasoning": true
+      },
+      {
+        "api": "openai-responses",
+        "baseUrl": "http://127.0.0.1:5288",
+        "compat": {
+          "sendSessionAffinityHeaders": true,
+          "sendSessionIdHeader": true,
+          "supportsReasoningEffort": true,
+          "supportsTemperature": false
+        },
+        "contextWindow": 0,
+        "cost": {
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "input": 0.0,
+          "output": 0.0
+        },
+        "id": "gpt-6-astra",
+        "input": [
+          "text"
+        ],
+        "maxTokens": 8192,
+        "name": "gpt-6-astra",
+        "provider": "lattis",
+        "reasoning": true
+      },
+      {
+        "api": "openai-responses",
+        "baseUrl": "http://127.0.0.1:5288",
+        "compat": {
+          "sendSessionAffinityHeaders": true,
+          "sendSessionIdHeader": true,
+          "supportsReasoningEffort": true,
+          "supportsResponsesWebsocket": true
+        },
+        "contextWindow": 0,
+        "cost": {
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "input": 0.0,
+          "output": 0.0
+        },
+        "id": "gpt-6-sol",
+        "input": [
+          "text"
+        ],
+        "maxTokens": 8192,
+        "name": "gpt-6-sol",
+        "provider": "lattis",
+        "reasoning": true
+      },
+      {
+        "api": "openai-responses",
+        "baseUrl": "http://127.0.0.1:5288",
+        "compat": {
+          "sendSessionAffinityHeaders": true,
+          "sendSessionIdHeader": true,
+          "supportsReasoningEffort": true
+        },
+        "contextWindow": 0,
+        "cost": {
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "input": 0.0,
+          "output": 0.0
+        },
+        "id": "gpt-6-sol",
+        "input": [
+          "text"
+        ],
+        "maxTokens": 8192,
+        "name": "gpt-6-sol",
+        "provider": "lattis",
+        "reasoning": true
+      },
+      {
+        "api": "openai-responses",
+        "baseUrl": "http://127.0.0.1:5288",
+        "compat": {
+          "sendSessionAffinityHeaders": true,
+          "sendSessionIdHeader": true,
+          "supportsReasoningEffort": true,
+          "supportsResponsesWebsocket": true
+        },
+        "contextWindow": 0,
+        "cost": {
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "input": 0.0,
+          "output": 0.0
+        },
+        "id": "gpt-6-luna",
+        "input": [
+          "text"
+        ],
+        "maxTokens": 8192,
+        "name": "gpt-6-luna",
+        "provider": "lattis",
+        "reasoning": true
+      },
+      {
+        "api": "openai-responses",
+        "baseUrl": "http://127.0.0.1:5288",
+        "compat": {
+          "sendSessionAffinityHeaders": true,
+          "sendSessionIdHeader": true,
+          "supportsReasoningEffort": true
+        },
+        "contextWindow": 0,
+        "cost": {
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "input": 0.0,
+          "output": 0.0
+        },
+        "id": "gpt-6-luna",
+        "input": [
+          "text"
+        ],
+        "maxTokens": 8192,
+        "name": "gpt-6-luna",
+        "provider": "lattis",
+        "reasoning": true
+      },
+      {
+        "api": "openai-responses",
+        "baseUrl": "http://127.0.0.1:5288",
+        "compat": {
+          "sendSessionAffinityHeaders": true,
+          "sendSessionIdHeader": true,
+          "supportsReasoningEffort": true,
+          "supportsResponsesWebsocket": true,
+          "supportsTemperature": false
+        },
+        "contextWindow": 0,
+        "cost": {
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "input": 0.0,
+          "output": 0.0
+        },
+        "id": "gpt-6.1-sol",
+        "input": [
+          "text"
+        ],
+        "maxTokens": 8192,
+        "name": "gpt-6.1-sol",
+        "provider": "lattis",
+        "reasoning": true
+      },
+      {
+        "api": "openai-responses",
+        "baseUrl": "http://127.0.0.1:5288",
+        "compat": {
+          "sendSessionAffinityHeaders": true,
+          "sendSessionIdHeader": true,
+          "supportsReasoningEffort": true,
+          "supportsTemperature": false
+        },
+        "contextWindow": 0,
+        "cost": {
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "input": 0.0,
+          "output": 0.0
+        },
+        "id": "gpt-6.1-sol",
+        "input": [
+          "text"
+        ],
+        "maxTokens": 8192,
+        "name": "gpt-6.1-sol",
+        "provider": "lattis",
+        "reasoning": true
+      },
+      {
+        "api": "openai-responses",
+        "baseUrl": "http://127.0.0.1:5288",
+        "compat": {
+          "sendSessionAffinityHeaders": true,
+          "sendSessionIdHeader": true,
+          "supportsReasoningEffort": true,
+          "supportsResponsesWebsocket": true,
+          "supportsTemperature": false
+        },
+        "contextWindow": 0,
+        "cost": {
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "input": 0.0,
+          "output": 0.0
+        },
+        "id": "gpt-6.2-astra",
+        "input": [
+          "text"
+        ],
+        "maxTokens": 8192,
+        "name": "gpt-6.2-astra",
+        "provider": "lattis",
+        "reasoning": true
+      },
+      {
+        "api": "openai-responses",
+        "baseUrl": "http://127.0.0.1:5288",
+        "compat": {
+          "sendSessionAffinityHeaders": true,
+          "sendSessionIdHeader": true,
+          "supportsReasoningEffort": true,
+          "supportsTemperature": false
+        },
+        "contextWindow": 0,
+        "cost": {
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "input": 0.0,
+          "output": 0.0
+        },
+        "id": "gpt-6.2-astra",
+        "input": [
+          "text"
+        ],
+        "maxTokens": 8192,
+        "name": "gpt-6.2-astra",
+        "provider": "lattis",
+        "reasoning": true
+      },
+      {
+        "api": "openai-responses",
+        "baseUrl": "http://127.0.0.1:5288",
+        "compat": {
+          "sendSessionAffinityHeaders": true,
+          "sendSessionIdHeader": true,
+          "supportsReasoningEffort": true
+        },
+        "contextWindow": 0,
+        "cost": {
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "input": 0.0,
+          "output": 0.0
+        },
+        "id": "gpt-6-sol",
+        "input": [
+          "text"
+        ],
+        "maxTokens": 8192,
+        "name": "gpt-6-sol",
+        "provider": "lattis",
+        "reasoning": true
+      }
+    ],
+    "version": 1
+  },
+  "input": {
+    "data": [
+      {},
+      {
+        "id": 7
+      },
+      {
+        "id": "plain"
+      },
+      {
+        "id": "",
+        "name": ""
+      },
+      {
+        "id": "named",
+        "meta": {
+          "max_out": 321,
+          "n_ctx": 123
+        },
+        "name": "Name",
+        "owned_by": "owner"
+      },
+      {
+        "id": "fallback",
+        "meta": {
+          "max_out": 0,
+          "n_ctx": -1
+        },
+        "name": "",
+        "owned_by": 0
+      },
+      {
+        "id": "malformed",
+        "meta": {
+          "max_out": "321",
+          "n_ctx": "123"
+        }
+      },
+      {
+        "id": "anthropic",
+        "meta": {
+          "api": "anthropic-messages",
+          "responses_websocket": true
+        }
+      },
+      {
+        "id": "unknown-response",
+        "meta": {
+          "api": "openai-responses",
+          "lattis_provider": "openai"
+        }
+      },
+      {
+        "id": "gpt-6-astra",
+        "meta": {
+          "api": "openai-responses",
+          "lattis_provider": "other"
+        }
+      },
+      {
+        "id": "gpt-6-astra-preview",
+        "meta": {
+          "api": "openai-completions",
+          "lattis_provider": "openai"
+        }
+      },
+      {
+        "id": "gpt-6-sol",
+        "meta": {
+          "api": "other",
+          "lattis_provider": "openai"
+        }
+      },
+      {
+        "id": "gpt-5.5",
+        "meta": {
+          "api": "openai-responses",
+          "lattis_provider": "openai",
+          "responses_websocket": true
+        }
+      },
+      {
+        "id": "gpt-5.5",
+        "meta": {
+          "api": "openai-completions",
+          "lattis_provider": "openai",
+          "responses_websocket": false
+        }
+      },
+      {
+        "id": "gpt-5.6-sol",
+        "meta": {
+          "api": "openai-responses",
+          "lattis_provider": "openai",
+          "responses_websocket": true
+        }
+      },
+      {
+        "id": "gpt-5.6-sol",
+        "meta": {
+          "api": "openai-completions",
+          "lattis_provider": "openai",
+          "responses_websocket": false
+        }
+      },
+      {
+        "id": "gpt-6-astra",
+        "meta": {
+          "api": "openai-responses",
+          "lattis_provider": "openai",
+          "responses_websocket": true
+        }
+      },
+      {
+        "id": "gpt-6-astra",
+        "meta": {
+          "api": "openai-completions",
+          "lattis_provider": "openai",
+          "responses_websocket": false
+        }
+      },
+      {
+        "id": "gpt-6-sol",
+        "meta": {
+          "api": "openai-responses",
+          "lattis_provider": "openai",
+          "responses_websocket": true
+        }
+      },
+      {
+        "id": "gpt-6-sol",
+        "meta": {
+          "api": "openai-completions",
+          "lattis_provider": "openai",
+          "responses_websocket": false
+        }
+      },
+      {
+        "id": "gpt-6-luna",
+        "meta": {
+          "api": "openai-responses",
+          "lattis_provider": "openai",
+          "responses_websocket": true
+        }
+      },
+      {
+        "id": "gpt-6-luna",
+        "meta": {
+          "api": "openai-completions",
+          "lattis_provider": "openai",
+          "responses_websocket": false
+        }
+      },
+      {
+        "id": "gpt-6.1-sol",
+        "meta": {
+          "api": "openai-responses",
+          "lattis_provider": "openai",
+          "responses_websocket": true
+        }
+      },
+      {
+        "id": "gpt-6.1-sol",
+        "meta": {
+          "api": "openai-completions",
+          "lattis_provider": "openai",
+          "responses_websocket": false
+        }
+      },
+      {
+        "id": "gpt-6.2-astra",
+        "meta": {
+          "api": "openai-responses",
+          "lattis_provider": "openai",
+          "responses_websocket": true
+        }
+      },
+      {
+        "id": "gpt-6.2-astra",
+        "meta": {
+          "api": "openai-completions",
+          "lattis_provider": "openai",
+          "responses_websocket": false
+        }
+      },
+      {
+        "id": "gpt-6-sol",
+        "meta": {
+          "api": "openai-responses",
+          "lattis_provider": "openai",
+          "responses_websocket": "true"
+        }
+      }
+    ]
+  }
+}

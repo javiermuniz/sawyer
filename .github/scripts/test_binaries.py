@@ -1,0 +1,226 @@
+import hashlib
+import json
+import tomllib
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import audit
+import binaries
+import evidence
+import publish
+
+
+SHA = 'a' * 40
+RUNTIME = 'b' * 40
+CARGO = {'workspace': {'package': {'version': '0.2.0'}}}
+SOURCE = 'git+https://github.com/javiermuniz/sawyer-runtime.git?tag=v0.4.1#' + RUNTIME
+LOCK = {'package': [{'name': 'sawyer-runtime', 'source': SOURCE}]}
+
+
+class Release(unittest.TestCase):
+    def test_release_identity(self):
+        for tag in ['dev-' + SHA, 'v0.2.0']:
+            data = binaries.manifest(SHA, tag, CARGO, LOCK)
+            self.assertEqual(data['release'], tag)
+            self.assertEqual(data['commit'], SHA)
+            self.assertEqual(data['runtime_commit'], RUNTIME)
+            self.assertEqual(data['assets']['x86_64-pc-windows-msvc'], 'sawyer-x86_64-pc-windows-msvc.zip')
+            self.assertEqual(len(data['assets']), 6)
+        for tag in ['latest', 'v0.2.1', 'dev-' + RUNTIME]:
+            with self.assertRaises(ValueError):
+                binaries.manifest(SHA, tag, CARGO, LOCK)
+
+    def test_missing_or_mixed_runtime(self):
+        for packages in [[], [{'name': 'sawyer-runtime'}],
+                         [{'name': 'sawyer-runtime', 'source': SOURCE.replace('javiermuniz', 'other')}],
+                         [*LOCK['package'], {'name': 'sawyer-runtime-host', 'source': SOURCE.replace('javiermuniz', 'untrusted')}],
+                         [*LOCK['package'], {'name': 'sawyer-runtime-host', 'source': SOURCE[:-1] + '1'}]]:
+            with self.assertRaises(ValueError):
+                binaries.manifest(SHA, 'v0.2.0', CARGO, {'package': packages})
+
+    def test_inventory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            data = binaries.manifest(SHA, 'v0.2.0', CARGO, LOCK)
+            (directory / 'manifest.json').write_text(json.dumps(data))
+            for name in data['assets'].values():
+                (directory / name).write_bytes(b'archive')
+            binaries.inventory(directory)
+            guest = directory / data['assets']['aarch64-unknown-linux-musl']
+            guest.write_bytes(b'')
+            with self.assertRaises(ValueError):
+                binaries.inventory(directory)
+            guest.unlink()
+            with self.assertRaises(ValueError):
+                binaries.inventory(directory)
+
+    def test_handshake(self):
+        for protocol, version, accepted in [(1, '0.2.0', True), (2, '0.2.0', False), (1, '0.1.0', False)]:
+            result = dict(protocolVersion=protocol, agentInfo=dict(name='sawyer', version=version))
+            reply = json.dumps(dict(jsonrpc='2.0', id=1, result=result))
+            with patch('subprocess.check_output', side_effect=['sawyer 0.2.0\n', reply]):
+                if accepted:
+                    binaries.smoke(Path('sawyer'), '0.2.0')
+                else:
+                    with self.assertRaises(ValueError):
+                        binaries.smoke(Path('sawyer'), '0.2.0')
+
+
+class PublicRelease(unittest.TestCase):
+    def test_owner_transition_and_evidence(self):
+        data = binaries.manifest(SHA, 'v0.2.0', CARGO, LOCK, binaries.PUBLIC)
+        private = binaries.manifest(SHA, 'v0.2.0', CARGO, LOCK)
+        self.assertEqual(data, dict(private, repository=binaries.PUBLIC))
+        with self.assertRaises(ValueError):
+            binaries.manifest(SHA, 'v0.2.0', CARGO, LOCK, 'fork/sawyer')
+        legacy = dict(package=[dict(name='sawyer-runtime', source=SOURCE.replace('javiermuniz', 'untrusted'))])
+        with self.assertRaises(ValueError):
+            binaries.manifest(SHA, 'v0.2.0', CARGO, legacy, binaries.PUBLIC)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'manifest.json').write_text(json.dumps(data))
+            for name in data['assets'].values():
+                (root / name).write_bytes(b'archive')
+            with self.assertRaises(ValueError):
+                binaries.inventory(root, public=True)
+            for name in binaries.EVIDENCE:
+                (root / name).write_bytes(b'evidence')
+            binaries.inventory(root, public=True)
+            with self.assertRaises(ValueError):
+                binaries.inventory(root)
+            data['assets'][binaries.TARGETS[0]] = data['assets'][binaries.TARGETS[1]]
+            (root / 'manifest.json').write_text(json.dumps(data))
+            with self.assertRaises(ValueError):
+                binaries.inventory(root, public=True)
+
+    def test_advisory_exception_requires_reviewed_transports(self):
+        package = dict(name='rmcp', version='1.8.0', source=audit.REGISTRY, id='fixture')
+        node = dict(id='fixture', features=['client', 'transport-async-rw'])
+        graph = dict(packages=[package], resolve=dict(nodes=[node]))
+        audit.check_transport(graph)
+        for feature in ('transport-streamable-http-client-reqwest',
+                        'transport-streamable-http-client-unix-socket', 'unknown'):
+            enabled = dict(node, features=node['features'] + [feature])
+            with self.assertRaises(ValueError):
+                audit.check_transport(dict(graph, resolve=dict(nodes=[enabled])))
+        for packages in ([], [package, package], [dict(package, version='1.9.0')],
+                         [dict(package, source='untrusted')]):
+            with self.assertRaises(ValueError):
+                audit.check_transport(dict(graph, packages=packages))
+        with self.assertRaises(ValueError):
+            audit.check_transport(dict(graph, resolve=dict(nodes=[])))
+
+    def test_exact_trusted_ci(self):
+        run = dict(head_sha=SHA, event='push', head_branch='main', status='completed', conclusion='success',
+                   head_repository=dict(full_name=binaries.PUBLIC), path='.github/workflows/ci.yml',
+                   id=123, run_attempt=2)
+        jobs = [dict(name=n, conclusion='success') for n in
+                ('ubuntu-latest', 'windows-latest', 'macos-latest', 'Replay the model traces on the real code')]
+        with patch.object(publish, 'api', side_effect=[dict(workflow_runs=[run]), dict(jobs=jobs)]):
+            publish.qualify(SHA, binaries.PUBLIC)
+        for changes in [dict(head_sha=RUNTIME), dict(event='pull_request'), dict(head_branch='other'),
+                        dict(conclusion='failure'), dict(status='queued'), dict(path='fake.yml'),
+                        dict(head_repository=dict(full_name='fork/sawyer'))]:
+            with patch.object(publish, 'api', return_value=dict(workflow_runs=[dict(run, **changes)])):
+                with self.assertRaises(ValueError):
+                    publish.qualify(SHA, binaries.PUBLIC)
+        jobs[0]['conclusion'] = 'skipped'
+        with patch.object(publish, 'api', side_effect=[dict(workflow_runs=[run]), dict(jobs=jobs)]):
+            with self.assertRaises(ValueError):
+                publish.qualify(SHA, binaries.PUBLIC)
+
+    def test_interrupted_upload_and_retry(self):
+        asset = dict(name='a', digest='sha256:a', state='uploaded')
+        draft = dict(id=1, tag_name='v1.0.0', draft=True, assets=[asset])
+        digests = {'a': 'sha256:a', 'b': 'sha256:b'}
+        args = (draft, Path('dist'), 'v1.0.0', SHA, digests)
+        with patch.object(publish, 'gh', side_effect=OSError) as gh:
+            with self.assertRaises(OSError):
+                publish.resume(*args)
+            gh.assert_called_once_with('release', 'upload', 'v1.0.0', str(Path('dist/b')))
+        with patch.object(publish, 'gh') as gh, patch.object(publish, 'api', return_value=draft):
+            with self.assertRaises(ValueError):
+                publish.resume(*args)
+            self.assertEqual(gh.call_count, 1)
+        draft['assets'].append(dict(asset, name='b', digest='sha256:b'))
+        with patch.object(publish, 'gh') as gh, patch.object(publish, 'api', side_effect=[draft, dict(sha=SHA)]):
+            publish.resume(*args)
+            self.assertEqual(gh.call_count, 1)
+            self.assertIn('PATCH', gh.call_args.args)
+        for changed in [dict(draft, draft=False), dict(draft, tag_name='v1.0.1'),
+                        dict(draft, assets=[dict(asset, digest='sha256:altered')])]:
+            with patch.object(publish, 'gh') as gh, self.assertRaises(ValueError):
+                publish.resume(changed, *args[1:])
+            gh.assert_not_called()
+        with self.assertRaises(ValueError):
+            binaries.manifest(SHA, 'v0.2.1', CARGO, LOCK)
+        corrected = {'workspace': {'package': {'version': '0.2.1'}}}
+        binaries.manifest(RUNTIME, 'v0.2.1', corrected, LOCK)
+
+    def test_sawyer_license_is_version_three_only(self):
+        root = Path(__file__).resolve().parents[2]
+        workspace = tomllib.loads((root / 'Cargo.toml').read_text())['workspace']
+        self.assertEqual(evidence.license_expression(workspace['package']['license'], workspace=True),
+                         'AGPL-3.0-only')
+        self.assertEqual(hashlib.sha256((root / 'LICENSE').read_bytes()).hexdigest(),
+                         '0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0')
+        for member in workspace['members']:
+            package = tomllib.loads((root / member / 'Cargo.toml').read_text())['package']
+            self.assertEqual(package['license'], {'workspace': True})
+        for other in ['MIT', 'AGPL-3.0-or-later', None]:
+            with self.assertRaises(ValueError):
+                evidence.license_expression(other, workspace=True)
+        with self.assertRaises(ValueError):
+            evidence.license_expression('AGPL-3.0-only')
+
+    def test_runtime_license_stops_at_nearest_checkout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            outer = Path(tmp)
+            checkout = outer / 'cache' / 'runtime'
+            package = checkout / 'crates' / 'host'
+            package.mkdir(parents=True)
+            (outer / '.git').mkdir()
+            (outer / 'LICENSE').write_text('Unrelated notice')
+            (checkout / '.git').mkdir()
+            runtime = dict(id='fixture', name='sawyer-runtime-host', version='1', license='MIT',
+                           manifest_path=str(package / 'Cargo.toml'), source=SOURCE)
+            lock = dict(package=[runtime])
+            dist = outer / 'dist'
+            with self.assertRaisesRegex(ValueError, 'Missing runtime license'):
+                evidence.evidence([runtime], lock, dist)
+            (checkout / 'LICENSE').write_text('Runtime notice')
+            evidence.evidence([runtime], lock, dist)
+            text = (dist / 'NOTICES.txt').read_text()
+            self.assertEqual(text.count('Runtime notice'), 1)
+            self.assertNotIn('Unrelated notice', text)
+
+    def test_evidence_requires_licenses_and_notices(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dist = root / 'dist'
+            root = root / 'package'
+            root.mkdir()
+            package = dict(id='fixture', name='fixture', version='1', license='MIT/Apache-2.0',
+                           manifest_path=str(root / 'Cargo.toml'), source='registry+https://github.com/rust-lang/crates.io-index')
+            lock = dict(package=[dict(package, checksum=SHA)])
+            nested = root / 'vendor' / 'LICENSE'
+            nested.parent.mkdir()
+            nested.write_text('Nested copyright')
+            with self.assertRaises(ValueError):
+                evidence.evidence([package], lock, dist)
+            (root / 'LICENSE').write_text('Fixture copyright')
+            evidence.evidence([package], lock, dist)
+            component = json.loads((dist / 'sawyer.cdx.json').read_text())['components'][0]
+            self.assertEqual(component['hashes'][0]['content'], SHA)
+            self.assertEqual(component['licenses'][0]['expression'], 'MIT OR Apache-2.0')
+            self.assertIn('Fixture copyright', (dist / 'NOTICES.txt').read_text())
+            self.assertIn('vendor/LICENSE\n\nNested copyright', (dist / 'NOTICES.txt').read_text())
+            for license in [None, 'MIT AND UNKNOWN', 'Proprietary', 'MIT OR (UNKNOWN AND ISC)', 'MIT OR UNKNOWN']:
+                with self.assertRaises(ValueError):
+                    evidence.evidence([dict(package, license=license)], lock, dist)
+
+
+if __name__ == '__main__':
+    unittest.main()

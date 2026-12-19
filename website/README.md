@@ -1,0 +1,79 @@
+# Sawyer website
+
+This directory builds static HTML for `https://sawyer.build`. The site has no account, backend, analytics or remote fonts.
+Starlight indexes the built pages with Pagefind. Search requires JavaScript. Installation and the terminal example do not.
+
+## Website notices
+
+The build generates `/notices.txt` from the installed packages in `src/pages/notices.txt.js`. It checks the versions against `package-lock.json`. When website dependencies change, review the list and check nested attribution requirements. The file does not cover the Sawyer executable.
+
+## Local checks
+
+Use Node.js 24 and npm from `website/`. Install dependencies before you go offline.
+
+```sh
+npm ci --ignore-scripts
+npm test
+ASTRO_TELEMETRY_DISABLED=1 npm run build
+npm run preview -- --host 127.0.0.1 --port 4321
+```
+
+Open `http://127.0.0.1:4321/` for the homepage and `/docs/` for search. For a remote terminal, forward port 4321 over a private connection. Keep the server bound to loopback.
+
+The default `SITE_MODE=public` uses no release service. It lists platforms, but omits download URLs and installer scripts.
+The build generates the CLI reference from `../crates/cli/src/args.rs` without compiling Rust.
+Edit Markdown in `src/content/docs/docs/`. The build generates `cli.md`, `settings.md` and `project/`. Edit the original files listed in `scripts/guides.mjs` instead.
+The build checks local links, anchors, canonical URLs and assets. Check external links separately before deployment.
+
+Stop the preview before the browser tests. These tests start a separate server on loopback.
+
+```sh
+npx playwright install --with-deps chromium --only-shell
+npm run ui
+```
+
+To use an existing Chromium executable, set `CHROMIUM_PATH`. Check the layout at desktop size and at 320 pixels.
+Use Tab and Enter to follow the installation link without JavaScript. Check search, focus, contrast and the terminal transcript with a screen reader.
+
+Run `node scripts/demo.mjs ../target/debug/sawyer` with the candidate path. If you omit the path, the script uses `sawyer` on PATH.
+This optional check sends the documented task to a loopback fixture in a temporary directory. It checks the file attachment and tool selection.
+The response is a fixed example, not a benchmark. The website workflow does not install Sawyer.
+
+## Public pre-release build
+
+Use a clean, reviewed checkout without deployment credentials. Run these commands from `website/`:
+
+```sh
+SITE_MODE=public npm run build
+SITE_MODE=public npm run ui
+```
+
+This mode links to the public source and private reporting form. It labels the site as a source preview. It omits the checklist and rehearsal guide before indexing. It uses no release service. It serves no installers or binaries. Check the artifact inventory and scan it for secrets before deployment. Approve the destination separately.
+
+## Stable candidate
+
+After publication, dispatch **Website checks** on a reviewed main revision with `mode: stable`.
+Alternatively, run `SITE_MODE=stable npm run build` from this directory.
+The build requests the latest published release from the public GitHub API without credentials.
+It accepts only a stable version, schema 1, protocol 1, the public repository and six known targets.
+It compares `SHA256SUMS.txt` with GitHub asset digests. It also checks the manifest and checksum file digests.
+It never mirrors archives. This check does not replace signature or provenance checks.
+
+Review the complete `installers/` directory before dispatch. Stable builds check the release tag, manifest revision, and installer source against the checkout.
+They link the source directory and assemble `/install.sh` and `/install.ps1` with readable Python helpers. They fail on any source mismatch.
+Do not upload a preview as a stable candidate. If validation fails, correct the release or build inputs before another dispatch.
+No workflow here has deployment access. Never deploy artifacts from pull requests.
+Fork checks use no production secrets. Inspect untrusted artifacts in isolated browser origins, never on the production domain.
+
+## Launch checklist for a separate deployment review
+
+1. Check ownership of `sawyer.build` and its DNS zone. Prefer Cloudflare Workers Static Assets if the owner permits it.
+2. Otherwise check domain ownership for GitHub Pages. Arrange equivalent headers separately because Pages does not apply `_headers`.
+3. Test the exact `dist/` artifact on an isolated origin. Check `_headers`, Pagefind, script content types and cache settings.
+4. Check the certificate, HTTP to HTTPS redirects and the `www` redirect to the apex. Preserve paths and queries.
+5. Check public source links, version links, checksums and installer bytes against the reviewed revision.
+6. Save the previous good artifact and revision before promotion. If checks fail after promotion, restore that artifact and repeat the checks.
+
+The staging workflow does not manage DNS or change a Lattis installation. It has no deployment credentials.
+For Cloudflare, use `wrangler.jsonc` as a static assets template only. Disable the public development subdomain. Provision the approved zone separately.
+Deploy only the exact reviewed artifact for the approved mode and domain. Keep the previous deployment active if any check fails.

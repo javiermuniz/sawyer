@@ -1,0 +1,45 @@
+:root {
+  --sl-font: system-ui;
+  --sl-color-accent-low: #472313;
+  --sl-color-accent: #ff9669;
+  --sl-color-accent-high: #ffbd9f;
+  --sl-color-bg: #14241f;
+  --sl-color-bg-nav: #192d26;
+  --sl-color-bg-sidebar: #192d26;
+  --sl-color-hairline-light: #415149;
+  --sl-color-hairline: #364a40;
+  --sl-color-text: #dfebe2;
+}
+:root[data-theme='light'] {
+  --sl-color-accent-low: #ffe3d7;
+  --sl-color-accent: #ac330f;
+  --sl-color-accent-high: #922807;
+  --sl-color-text-accent: #a6310c;
+  --sl-color-bg: #fffef9;
+  --sl-color-bg-nav: #f8f7ef;
+  --sl-color-bg-sidebar: #f8f7ef;
+  --sl-color-hairline-light: #d9dcd1;
+  --sl-color-hairline: #c9cdc0;
+  --sl-color-text: #2e3e34;
+  --sl-color-white: #18231e;
+}
+.site-title {
+  color: var(--sl-color-white);
+  font-weight: 800;
+  letter-spacing: -.05em;
+  gap: .55rem;
+}
+.site-title::before {
+  content: '';
+  width: 1.9rem;
+  height: 1.9rem;
+  flex-shrink: 0;
+  background: url('/mark.svg') center / contain no-repeat;
+}
+.sl-markdown-content table :is(th, td, code) {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+main :is(h1, h2, h3) {
+  letter-spacing: -.035em;
+}

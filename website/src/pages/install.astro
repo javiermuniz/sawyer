@@ -1,0 +1,45 @@
+---
+import Layout from '../Layout.astro'
+import { source } from '../../scripts/release.mjs'
+import { checklist, release } from '../../.generated/site.json'
+---
+<Layout title="Install" description="Choose a Sawyer build for macOS, Linux or Windows.">
+  <div class="page">
+    <p class="eyebrow">Setup / {release?.tag ?? 'Pre-release'}</p>
+    <h1>Install Sawyer</h1>
+    {release ? <>
+      <h2>Manual installation</h2>
+      <ol>
+        <li>Choose your system on the <a href="/download/">downloads page</a>.</li>
+        <li>Check the SHA-256 digest before you extract the archive.</li>
+        <li>Put <code>sawyer</code> or <code>sawyer.exe</code> in a user directory on PATH.</li>
+        <li>Check that <code>sawyer --version</code> reports {release.tag.slice(1)}.</li>
+      </ol>
+      <h2>Installer scripts</h2>
+      <p>Save and inspect the <a href="/install.sh" download>shell installer</a> or <a href="/install.ps1" download>PowerShell installer</a>. Each download includes the Python source. Never pipe a network response to a shell.</p>
+      <p>For a downloaded script, use the local script path instead of the repository path below.</p>
+      <p>Use the <a href={`${source}/tree/${release.commit}/installers`}>complete installer directory</a> from this exact revision. Keep its Python files with both scripts. Review the <a href={`${source}/blob/${release.commit}/docs/installation.md`}>signature and publisher checks</a> before installation.</p>
+      <p>Use Python 3.11 or later and GitHub CLI with <code>gh release verify-asset</code>. Run from the repository root without administrator privileges.</p>
+      <h3>macOS and Linux</h3><pre><code>sh installers/install.sh install --version {release.tag}</code></pre>
+      <h3>Windows x64</h3><p>Use PowerShell 7.2 or later. Set <code>$pin</code> to the independently reviewed publisher certificate digest.</p>
+      <pre><code>./installers/install.ps1 install -Version {release.tag} -PublisherSHA256 $pin</code></pre>
+    </> : <>
+      <p class="lead">Sawyer is available as <a href={source}>source on GitHub</a> under <a href="/docs/project/license/">AGPL-3.0-only</a>. No stable binaries or packages are available yet.</p>
+      <h2>Get the source</h2>
+      <p>Install Git, <a href="https://rustup.rs/">rustup</a> and a native build toolchain. Use Xcode Command Line Tools on macOS, a C compiler and linker on Linux, or Visual Studio C++ Build Tools on Windows.</p>
+      <pre><code>{`git clone ${source}.git\ncd sawyer`}</code></pre>
+      <h2>Build from source</h2>
+      <p>Review the checkout before building. Rustup selects the toolchain in <code>rust-toolchain.toml</code>. Cargo needs network access for the first build.</p>
+      <pre><code>cargo build --locked --bin sawyer</code></pre>
+      <h2>Check the development build</h2>
+      <p>On macOS or Linux:</p>
+      <pre><code>./target/debug/sawyer --version</code></pre>
+      <p>On Windows, use PowerShell:</p>
+      <pre><code>.\target\debug\sawyer.exe --version</code></pre>
+      <p>Use that path instead of <code>sawyer</code> in the guides. Never replace a Lattis-managed executable.</p>
+      <p><a href="/docs/#offline-demo">Run the offline demo</a> before connecting a provider. No account or credits required.</p>
+      <p>{checklist && <><a href="/testing/">Preview checklist</a> · </>}<a href="/download/">Planned platforms</a></p>
+    </>}
+    <div class="actions"><a class="button" href="/docs/">Run your first task →</a><a href="/docs/maintenance/">Upgrade or remove</a></div>
+  </div>
+</Layout>

@@ -1,0 +1,138 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  # Required checks must run on every pull request.
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - macos-latest
+          - windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: "1.96.1"
+          components: rustfmt, clippy
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+      - name: Check release metadata and binary compatibility
+        if: runner.os == 'Linux'
+        run: |
+          python3 -m unittest discover -s .github/scripts -p 'test_binaries.py'
+          cargo metadata --locked --format-version 1 | PYTHONPATH=.github/scripts python3 -c 'import audit,json,sys; audit.check_transport(json.load(sys.stdin))'
+
+      - name: Fetch dependencies
+        run: cargo fetch --locked
+
+      - name: Check formatting
+        run: cargo fmt --all --check
+
+      - name: Run Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Build workspace
+        run: cargo build --workspace --all-targets --locked
+
+      - name: Run tests
+        run: cargo test --workspace --locked
+
+  # Replay the traces of the Quint models on the real code. These tests need
+  # the Quint CLI, so `cargo test` does not run them: each one has the
+  # attribute `ignore`. This job runs each of them, in each package. The
+  # other tests with `ignore` are manual measurements and one test that
+  # needs a local service. They are not trace tests, and the job leaves
+  # them out.
+  #
+  # A trace test reads a model of sawyer-runtime through the path
+  # `../shared/agent-runtime` beside this repository. The job puts this
+  # repository in `sawyer`, and the commit of sawyer-runtime that Cargo.lock
+  # names in `shared/agent-runtime`.
+  model-replay:
+    name: Replay the model traces on the real code
+    runs-on: ubuntu-latest
+    # A slow runner needed 59 minutes for a replay that usually takes 36 minutes.
+    timeout-minutes: 90
+    env:
+      QUINT_VERSION: "0.33.1"
+      # Seed 1 selects the fixed corpus of each test, and no random pass.
+      QUINT_SEED: "1"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: sawyer
+          persist-credentials: false
+
+      - name: Check out the models of sawyer-runtime
+        run: |
+          ref=$(sed -nE 's|^source = "git\+https://github\.com/javiermuniz/sawyer-runtime\.git\?[^#]+#([a-f0-9]{40})"$|\1|p' sawyer/Cargo.lock | sort -u)
+          [[ "$ref" =~ ^[a-f0-9]{40}$ ]]
+          git clone --quiet https://github.com/javiermuniz/sawyer-runtime.git shared/agent-runtime
+          git -C shared/agent-runtime checkout --quiet --detach "$ref"
+          git -C shared/agent-runtime log -1 --format='sawyer-runtime %H'
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: "1.96.1"
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: sawyer
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - name: Install the Quint CLI
+        run: npm install --global "@informalsystems/quint@${QUINT_VERSION}"
+
+      # The first run of the Quint simulator gets its evaluator. Two trace
+      # tests that start at the same time on a new runner both try to get
+      # it, and one of them fails. Thus one run comes before the tests.
+      - name: Get the Quint evaluator
+        working-directory: sawyer
+        run: |
+          quint run specs/agent-runtime/steering.qnt --main=steering --max-samples=1 --max-steps=1
+          quint test specs/agent-runtime/steering.qnt --main=steering --max-samples=1
+
+      - name: Replay each model trace
+        working-directory: sawyer
+        run: >
+          cargo test --workspace --exclude sawyer-membench --locked
+          --lib --bins --tests --
+          --ignored --skip platform_compact_session_live

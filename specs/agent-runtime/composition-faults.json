@@ -1,0 +1,157 @@
+[
+  {
+    "fault": "SECOND_OWNER",
+    "initial": "initStreamUnpolled",
+    "predicate": "OneOwnerAndTicket"
+  },
+  {
+    "fault": "EARLY_CLEAR",
+    "initial": "initStreamUnpolled",
+    "predicate": "OneOwnerAndTicket"
+  },
+  {
+    "fault": "STALE_CLEAR",
+    "initial": "initFinishedObserved",
+    "predicate": "OneOwnerAndTicket"
+  },
+  {
+    "fault": "SKIP_SETTLE",
+    "initial": "initInterrupted",
+    "predicate": "SettleBeforeAdmission"
+  },
+  {
+    "fault": "REAL_SETTLE_CAPABILITY",
+    "initial": "initInterrupted",
+    "predicate": "SettleBeforeAdmission"
+  },
+  {
+    "fault": "EARLY_RECEIPT",
+    "initial": "initOpenClean",
+    "predicate": "ReceiptBeforeClaim"
+  },
+  {
+    "fault": "REMINT_LOST_RECEIPT",
+    "initial": "initAdmissionCommitted",
+    "predicate": "ReceiptBeforeClaim"
+  },
+  {
+    "fault": "DROP_LATE_INPUT",
+    "initial": "initOpenHeld",
+    "predicate": "CapturedHeldOnly"
+  },
+  {
+    "fault": "DEFER_RELEASED_FOLLOW",
+    "initial": "initOpenMixed",
+    "predicate": "ReleasedAtFirstIntent"
+  },
+  {
+    "fault": "PARTIAL_DROP",
+    "initial": "initOpenHeld",
+    "predicate": "CapturedHeldOnly"
+  },
+  {
+    "fault": "CLAIM_RELEASES_HELD",
+    "initial": "initAdmissionCommitted",
+    "predicate": "NoImplicitRelease"
+  },
+  {
+    "fault": "USE_STORED_LIMITS",
+    "initial": "initAdmissionCommitted",
+    "predicate": "LocalLimitsBeforeEffect"
+  },
+  {
+    "fault": "SKIP_COMPATIBILITY",
+    "initial": "initForeignPolicy",
+    "predicate": "CompatibleExecutionOnly"
+  },
+  {
+    "fault": "LATE_CONFIGURATION",
+    "initial": "initStreamUnpolled",
+    "predicate": "CapturedConfiguration"
+  },
+  {
+    "fault": "IGNORE_FENCE",
+    "initial": "initOpenHeld",
+    "predicate": "FenceStops"
+  },
+  {
+    "fault": "REEXECUTE_UNKNOWN",
+    "initial": "initReadyUnknown",
+    "predicate": "UnknownDoesNotRepeat"
+  },
+  {
+    "fault": "OMIT_OPEN_REPORT",
+    "initial": "initInterrupted",
+    "predicate": "UnknownDoesNotRepeat"
+  },
+  {
+    "fault": "DROP_SURFACE_RELEASES_LEASE",
+    "initial": "initStreamUnpolled",
+    "predicate": "LeaseOutlivesStream"
+  },
+  {
+    "fault": "EARLY_SUCCESS",
+    "initial": "initFinishedObserved",
+    "predicate": "CompletionAfterRelease"
+  },
+  {
+    "fault": "IGNORE_RELEASE_FAILURE",
+    "initial": "initFinishedObserved",
+    "predicate": "CompletionAfterRelease"
+  },
+  {
+    "fault": "NONE_ADMITS",
+    "initial": "initOpenHeld",
+    "predicate": "CapturedHeldOnly"
+  },
+  {
+    "fault": "SKIP_REVISION_INSTALL",
+    "initial": "initInterrupted",
+    "predicate": "LocalRevisionBeforeBind"
+  },
+  {
+    "fault": "START_WITHOUT_REOPEN",
+    "initial": "initAdmissionCommitted",
+    "predicate": "ReopenBeforeDistinctStart"
+  },
+  {
+    "fault": "SIGNAL_WITHOUT_CANCEL",
+    "initial": "initStreamUnpolled",
+    "predicate": "CancelBeforeMatchingSignal"
+  },
+  {
+    "fault": "SIGNAL_WRONG_TICKET",
+    "initial": "initStreamUnpolled",
+    "predicate": "CancelBeforeMatchingSignal"
+  },
+  {
+    "fault": "SETTLE_FAILURE_READY",
+    "initial": "initInterrupted",
+    "predicate": "SettleBeforeAdmission"
+  },
+  {
+    "fault": "SIGNAL_AFTER_FAILED_CANCEL",
+    "initial": "initStreamUnpolled",
+    "predicate": "CancelBeforeMatchingSignal"
+  },
+  {
+    "fault": "INHERIT_SIBLING",
+    "initial": "initReadyAfterSibling",
+    "predicate": "FreshSuccessorHasNoSibling"
+  },
+  {
+    "fault": "NAME_OUTSIDE_READY",
+    "initial": "initStreamUnpolled",
+    "predicate": "NameReadyOnly"
+  },
+  {
+    "fault": "NAME_FAILURE_READY",
+    "initial": "initReadyUnknown",
+    "predicate": "NameFailureFences"
+  },
+  {
+    "fault": "NAME_REFUSAL_MUTATES",
+    "initial": "initReadyUnknown",
+    "predicate": "NameProjectionPreserved"
+  }
+]

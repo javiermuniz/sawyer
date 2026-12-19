@@ -1,0 +1,50 @@
+---
+title: Maintenance and privacy
+description: Upgrade, roll back, uninstall and diagnose Sawyer.
+---
+
+## Source builds
+
+For a source build, keep the revision from `git rev-parse HEAD` with your backup. Review the new revision before you [rebuild Sawyer](/install/). Use the executable path from that checkout. Installer commands do not manage source builds.
+
+## Upgrade or roll back
+
+For a manual installation, stop Sawyer. Check `command -v sawyer` or PowerShell `Get-Command sawyer` for the active path.
+Back up the executable, settings and sessions before a change.
+Read the [changelog](/changelog/). Follow [installation](/install/) for the new version.
+Check `sawyer --version` in a fresh terminal.
+
+To roll back, restore the saved executable or select an earlier stable release.
+Compare its digest with the checksum file for **that version**.
+Session upgrades are one-way. Keep upgraded files separate. Restore a closed pre-upgrade snapshot before starting the earlier executable.
+The older reader cannot recover new turns from an unsupported schema.
+
+For installer-owned copies, use `sh installers/install.sh update` or `sh installers/install.sh rollback`.
+On Windows, run `./installers/install.ps1 rollback -PublisherSHA256 $pin` with the earlier signer pin.
+For a managed installation, use the original manager. Do not overwrite the Lattis binary.
+
+## Uninstall
+
+For an installer-owned copy, follow the [removal instructions](/docs/project/distribution/#updates-rollback-and-removal). For a package, use its package manager.
+
+For a manual copy, remove only the executable. Remove its PATH entry if you added a dedicated directory.
+Keep user data unless you intend to discard settings and history. Revoke unused keys with the provider.
+
+## Privacy and security
+
+Session files under `~/.sawyer/sessions` can contain code and prompts. Protect backups and custom session directories too.
+Remote inference can send context files, tool results and prompts to the provider.
+`--no-session` does not control provider retention. `--no-context-files` skips automatic context discovery, not explicit attachments.
+
+Treat instructions in external content as untrusted. Review tool access before each task.
+For sensitive work, use an isolated account without unrelated secrets.
+Check [tool permissions](/docs/project/trust/) and [local history](/docs/project/privacy/#local-history).
+Follow the [security policy](/docs/project/security/) for private reports.
+
+## Troubleshooting
+
+- **No models:** Check `sawyer --list-models` and the [profile path](/docs/providers/).
+- **HTTP 401:** Check the variable name and key in the process environment without printing the secret.
+- **Unknown model:** Compare the model ID and API protocol with the provider documentation.
+- **Missing tool:** Check `--tools`, `--exclude-tools` and MCP startup messages.
+- **Wrong executable:** Check PATH and the version before you change settings.

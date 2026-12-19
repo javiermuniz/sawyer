@@ -1,0 +1,194 @@
+{
+  "anthropic-messages": {
+    "first": {
+      "max_tokens": 512,
+      "messages": [
+        {
+          "content": [
+            {
+              "cache_control": {
+                "type": "ephemeral"
+              },
+              "text": "SYNTHETIC INPUT",
+              "type": "text"
+            }
+          ],
+          "role": "user"
+        }
+      ],
+      "model": "fixture",
+      "stream": true,
+      "system": [
+        {
+          "cache_control": {
+            "type": "ephemeral"
+          },
+          "text": "SYNTHETIC SYSTEM",
+          "type": "text"
+        }
+      ]
+    },
+    "successor": {
+      "max_tokens": 512,
+      "messages": [
+        {
+          "content": [
+            {
+              "text": "SYNTHETIC INPUT",
+              "type": "text"
+            }
+          ],
+          "role": "user"
+        },
+        {
+          "content": [
+            {
+              "text": "visible partial",
+              "type": "text"
+            }
+          ],
+          "role": "assistant"
+        },
+        {
+          "content": [
+            {
+              "cache_control": {
+                "type": "ephemeral"
+              },
+              "text": "NEW USER PROMPT",
+              "type": "text"
+            }
+          ],
+          "role": "user"
+        }
+      ],
+      "model": "fixture",
+      "stream": true,
+      "system": [
+        {
+          "cache_control": {
+            "type": "ephemeral"
+          },
+          "text": "SYNTHETIC SYSTEM",
+          "type": "text"
+        }
+      ]
+    }
+  },
+  "openai-completions": {
+    "first": {
+      "max_tokens": 512,
+      "messages": [
+        {
+          "content": "SYNTHETIC SYSTEM",
+          "role": "system"
+        },
+        {
+          "content": "SYNTHETIC INPUT",
+          "role": "user"
+        }
+      ],
+      "model": "fixture",
+      "prompt_cache_key": "composition",
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      }
+    },
+    "successor": {
+      "max_tokens": 512,
+      "messages": [
+        {
+          "content": "SYNTHETIC SYSTEM",
+          "role": "system"
+        },
+        {
+          "content": "SYNTHETIC INPUT",
+          "role": "user"
+        },
+        {
+          "content": "visible partial",
+          "role": "assistant"
+        },
+        {
+          "content": "NEW USER PROMPT",
+          "role": "user"
+        }
+      ],
+      "model": "fixture",
+      "prompt_cache_key": "composition",
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      }
+    }
+  },
+  "openai-responses": {
+    "first": {
+      "include": [
+        "reasoning.encrypted_content"
+      ],
+      "input": [
+        {
+          "content": "SYNTHETIC SYSTEM",
+          "role": "developer"
+        },
+        {
+          "content": [
+            {
+              "text": "SYNTHETIC INPUT",
+              "type": "input_text"
+            }
+          ],
+          "role": "user"
+        }
+      ],
+      "model": "fixture",
+      "prompt_cache_key": "composition",
+      "store": false,
+      "stream": true
+    },
+    "successor": {
+      "include": [
+        "reasoning.encrypted_content"
+      ],
+      "input": [
+        {
+          "content": "SYNTHETIC SYSTEM",
+          "role": "developer"
+        },
+        {
+          "content": [
+            {
+              "text": "SYNTHETIC INPUT",
+              "type": "input_text"
+            }
+          ],
+          "role": "user"
+        },
+        {
+          "content": [
+            {
+              "text": "visible partial",
+              "type": "output_text"
+            }
+          ],
+          "role": "assistant"
+        },
+        {
+          "content": [
+            {
+              "text": "NEW USER PROMPT",
+              "type": "input_text"
+            }
+          ],
+          "role": "user"
+        }
+      ],
+      "model": "fixture",
+      "prompt_cache_key": "composition",
+      "store": false,
+      "stream": true
+    }
+  }
+}

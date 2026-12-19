@@ -1,0 +1,27 @@
+---
+import Layout from '../Layout.astro'
+import { release } from '../../.generated/site.json'
+import { source, platforms } from '../../scripts/release.mjs'
+---
+<Layout title="Downloads" description="Sawyer stable builds and SHA-256 checksums.">
+  <div class="page">
+    <p class="eyebrow">{release?.tag ?? 'Pre-release'}</p>
+    <h1>Downloads</h1>
+    {release ? <>
+      <p>Use <code>uname -m</code> on Unix to check your CPU. For Alpine Linux, choose musl.</p>
+      <ul>{release.files.map(file => <li><a href={file.url}>{file.label}</a> · {file.name}<code>{file.sha}</code></li>)}</ul>
+      <h2>Check your file</h2>
+      <p>Replace <code>FILE</code> with the archive name.</p>
+      <ul><li>macOS <code>shasum -a 256 FILE</code></li><li>Linux <code>sha256sum FILE</code></li><li>PowerShell <code>Get-FileHash FILE -Algorithm SHA256</code></li></ul>
+      <p>Compare all 64 digits with the value above or in <a href={release.sums}>SHA256SUMS.txt</a>. If they differ, stop.</p>
+      <p>This check detects file changes. It does not authenticate the publisher.</p>
+      <p><a href={release.manifest}>Release manifest</a> · <a href={release.notes}>Release notes</a> · <a href={`${source}/releases`}>Older releases</a></p>
+    </> : <>
+      <p class="lead">You can <a href="/install/">build Sawyer from source</a> now. Signed binaries and installers are not yet available.</p>
+      <h2>Planned platforms</h2>
+      <ul>{Object.values(platforms).map(label => <li>{label}</li>)}</ul>
+      <p>Check the <a href="/docs/project/distribution/#manual-download">archive names and signature requirements</a>. Treat these instructions as a review guide until a signed build is available.</p>
+    </>}
+    <div class="actions"><a class="button" href="/install/">Installation options →</a></div>
+  </div>
+</Layout>
