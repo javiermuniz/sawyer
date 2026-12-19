@@ -1,6 +1,7 @@
 ---
 import Layout from '../Layout.astro'
 import BetaInstall from '../BetaInstall.astro'
+import Commands from '../Commands.astro'
 import { source } from '../../scripts/release.mjs'
 import { checklist, release } from '../../.generated/site.json'
 ---
@@ -8,6 +9,24 @@ import { checklist, release } from '../../.generated/site.json'
   <div class="page">
     <p class="eyebrow">Setup / {release?.tag ?? 'Pre-release'}</p>
     <h1>Install Sawyer</h1>
+    <section id="mac-linux">
+      <p class="lead">On macOS or Linux, paste this into your terminal. No GitHub account, Python, or sudo needed.</p>
+      <Commands command="curl -fsSL https://sawyer.build/install.sh | bash" />
+      <p>This runs a <a href="/install.sh">script from sawyer.build</a>. You can inspect it first. It checks the <a href="/download/">archive checksum</a> and macOS notarization, then installs <code>~/.local/bin/sawyer</code>. It never replaces an existing copy or edits your shell profile.</p>
+      <p>If the installer prints a PATH command, run it in this terminal:</p>
+      <Commands command={'export PATH="$HOME/.local/bin:$PATH"'} />
+      <p>Expect <code>sawyer --version</code> to print <code>sawyer {release.tag.slice(1)}</code>. If you have another installation, check <code>type -a sawyer</code> before signing in.</p>
+      <h2>Sign in</h2>
+      <p>Choose one provider. For an eligible ChatGPT subscription, finish signing in through your browser.</p>
+      <Commands command="sawyer login chatgpt personal" />
+      <p>Or use OpenRouter with separate API billing. Set a spending limit before approval.</p>
+      <Commands command="sawyer login openrouter work --browser" />
+      <p>Over SSH, use <a href="/docs/providers/#remote-login">remote sign-in</a> instead. Never share a callback URL or key.</p>
+      <h2>Send your first prompt</h2>
+      <p>Use an empty, trusted directory. This sends one prompt to your default model. <a href="/docs/providers/">Provider charges</a> can apply.</p>
+      <Commands command={'sawyer --no-tools --no-context-files --no-skills -p "Reply with exactly: Sawyer is ready"'} />
+      <p>Look for <strong>Sawyer is ready</strong>. Run <code>sawyer</code> for an interactive session. Use <code>sawyer logout</code> to sign out.</p>
+    </section>
     {!release.installer ? <>
       <h2>Manual installation</h2>
       <ol>
@@ -17,7 +36,7 @@ import { checklist, release } from '../../.generated/site.json'
         <li>Check that <code>sawyer --version</code> reports {release.tag.slice(1)}.</li>
       </ol>
       <h2>Installer scripts</h2>
-      <p>Save and inspect the <a href="/install.sh" download>shell installer</a> or <a href="/install.ps1" download>PowerShell installer</a>. Each download includes the Python source. Never pipe a network response to a shell.</p>
+      <p>For managed updates and rollback, use the <a href="/manage.sh" download>managed shell installer</a> or <a href="/install.ps1" download>PowerShell installer</a> instead of the quick install. Save and inspect the script first.</p>
       <p>For a downloaded script, use the local script path instead of the repository path below.</p>
       <p>Use the <a href={`${source}/tree/${release.commit}/installers`}>complete installer directory</a> from this exact revision. Keep its Python files with both scripts. Review the <a href={`${source}/blob/${release.commit}/docs/installation.md`}>signature and publisher checks</a> before installation.</p>
       <p>Use Python 3.11 or later and GitHub CLI with <code>gh release verify-asset</code>. Run from the repository root without administrator privileges.</p>
@@ -26,6 +45,7 @@ import { checklist, release } from '../../.generated/site.json'
       <pre><code>./installers/install.ps1 install -Version {release.tag} -PublisherSHA256 $pin</code></pre>
     </> : <>
       <BetaInstall />
+      <p><a href="/docs/maintenance/#beta-installations">Remove the beta</a> · <a href={release.notes}>Release notes</a></p>
       <h2 id="source">Build from source instead</h2>
       <p>The <a href={source}>development source</a> uses <a href="/docs/project/license/">AGPL-3.0-only</a>. It can differ from the beta.</p>
       <p>Install Git, <a href="https://rustup.rs/">rustup</a> and a native build toolchain. Use Xcode Command Line Tools on macOS, a C compiler and linker on Linux, or Visual Studio C++ Build Tools on Windows.</p>

@@ -46,7 +46,7 @@ export async function generateGuides(release) {
       assert(body.includes('## Before installation'))
       body = body.slice(body.indexOf('## Before installation'))
       const notice = release.installer
-        ? '**Testing the beta?** Use the [beta installer](/install/). The stable commands below reject prereleases.'
+        ? 'Use the [one-command installer](/install/) for the beta. The managed installer commands below reject prereleases.'
         : `Use [downloads](/download/) for ${release.tag}. Replace the example tag with the selected version.`
       body = notice + '\n\n' + body
     }

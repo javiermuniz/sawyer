@@ -54,7 +54,7 @@ test('mobile layout and accessibility', async ({ page }) => {
 
 test('desktop transcript and quickstart agree', async ({ page }) => {
   await page.goto('/')
-  const transcript = await page.locator('pre').innerText()
+  const transcript = await page.locator('.terminal pre').innerText()
   const command = transcript.split('$ ')[2].split('\n')[0]
   expect(command).toContain('sawyer --no-tools -p @total.js')
   await page.getByText('Try this task').click()
@@ -63,7 +63,7 @@ test('desktop transcript and quickstart agree', async ({ page }) => {
 
 test('public beta excludes internal routes and stable scripts', async ({ page, request }) => {
   test.skip(mode !== 'public')
-  for (const route of ['/testing/', '/docs/rehearsal/', '/install.sh', '/install.ps1']) {
+  for (const route of ['/testing/', '/docs/rehearsal/', '/manage.sh', '/install.ps1']) {
     expect((await request.get(route)).status(), route).toBe(404)
   }
   await page.goto('/')
@@ -78,23 +78,28 @@ test('public beta excludes internal routes and stable scripts', async ({ page, r
   await expect(page.locator('a[href="/testing/"], a[href="/docs/rehearsal/"]')).toHaveCount(0)
 })
 
-test('beta installation, login and first prompt', async ({ page, context }) => {
-  test.skip(mode !== 'public')
+test('one-command installation, login and first prompt', async ({ page, context, request }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
-  await page.goto('/install/')
-  const unix = page.locator('#mac-linux')
-  const commands = unix.locator('pre[data-install]')
-  await commands.getByRole('button', { name: 'Copy' }).click()
-  await expect(commands.getByRole('button')).toHaveText('Copied')
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await commands.locator('code').textContent())
-  await expect(commands).toContainText('git checkout --detach d7cc4c638f214a5ac415c140866e0fcd4001d1d7')
-  for (const platform of [unix, page.locator('#windows')]) {
-    if (!await platform.evaluate(el => el.open)) await platform.locator('summary').click()
-    for (const cmd of ['SAWYER_SESSION_DIR', 'login chatgpt personal', 'login openrouter work --browser', '--list-models', '--no-tools --no-context-files --no-skills -p']) {
-      await expect(platform).toContainText(cmd)
-    }
+  const line = 'curl -fsSL https://sawyer.build/install.sh | bash'
+  const script = await request.get('/install.sh')
+  expect(script.status()).toBe(200)
+  expect(await script.text()).toBe(readFileSync('dist/install.sh', 'utf8'))
+  for (const route of ['/', '/install/']) {
+    await page.goto(route)
+    const commands = page.locator('.command').first()
+    await expect(commands.locator('code')).toHaveText(line)
+    await commands.getByRole('button', { name: 'Copy' }).click()
+    await expect(commands.getByRole('button')).toHaveText('Copied')
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(line)
   }
-  await expect(page.locator('#windows pre[data-install]')).toContainText(/--publisher-sha256 [0-9a-f]{64}/)
+  const unix = page.locator('#mac-linux')
+  await expect(unix).not.toContainText(/git (fetch|checkout)|gh auth|SAWYER_CONFIG_DIR/)
+  for (const cmd of ['sawyer login chatgpt personal', 'sawyer login openrouter work --browser', 'sawyer --no-tools --no-context-files --no-skills -p']) {
+    await expect(unix).toContainText(cmd)
+  }
+  if (mode !== 'public') return
+  await page.locator('#windows summary').click()
+  await expect(page.locator('#windows pre').first()).toContainText(/--publisher-sha256 [0-9a-f]{64}/)
   await page.goto('/download/')
   await expect(page.locator('li a[href*="/releases/download/v0.2.0-beta.1/sawyer-"]')).toHaveCount(6)
   await expect(page.getByRole('link', { name: 'Corresponding Source' })).toHaveAttribute('href', /\/source.tar.gz$/)

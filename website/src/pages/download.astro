@@ -7,7 +7,7 @@ import { source } from '../../scripts/release.mjs'
   <div class="page">
     <p class="eyebrow">{release?.tag ?? 'Pre-release'}</p>
     <h1>Downloads</h1>
-    {release.installer && <p class="lead">For the beta, use the <a href="/install/">checked installer</a>. It downloads one of these archives and checks provenance before installation.</p>}
+    {release.installer && <p class="lead">Use the <a href="/install/">one-command installer</a> for macOS or Linux. We check release provenance before publishing the script. It checks your archive against the pinned SHA-256.</p>}
       <p>Use <code>uname -m</code> on Unix to check your CPU. For Alpine Linux, choose musl.</p>
       <ul>{release.files.map(file => <li><a href={file.url}>{file.label}</a> · {file.name}<code>{file.sha}</code></li>)}</ul>
       <h2>Check your file</h2>

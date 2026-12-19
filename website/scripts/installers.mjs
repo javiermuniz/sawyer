@@ -2,6 +2,27 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 
+import { platforms } from './release.mjs'
+import { beta } from './beta.mjs'
+
+export function bootstrap(release) {
+  if (release !== beta) assert.match(release.tag, /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/)
+  assert.equal(release.files.length, Object.keys(platforms).length)
+  let script = readFileSync(new URL('../../installers/bootstrap.sh', import.meta.url), 'utf8')
+  script = script.replace('@VERSION@', release.tag.slice(1))
+  for (const target of Object.keys(platforms)) {
+    if (target.includes('windows')) continue
+    const matches = release.files.filter(file => file.name === `sawyer-${target}.tar.gz`)
+    assert.equal(matches.length, 1, `Missing or duplicate ${target}`)
+    assert.match(matches[0].sha, /^[a-f0-9]{64}$/)
+    const marker = `@${target}@`
+    assert.equal(script.split(marker).length, 2)
+    script = script.replace(marker, matches[0].sha)
+  }
+  assert(!/@[a-zA-Z0-9_-]+@/.test(script))
+  return script
+}
+
 // Keep Python readable in both wrappers. No remote imports or encoded payloads.
 export function bundle(load) {
   const logic = load('install.py')

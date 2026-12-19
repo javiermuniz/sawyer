@@ -1,14 +1,27 @@
 # Install Sawyer
 
 For the development preview, [build from source](../README.md#build-the-development-preview).
-The installers accept only immutable stable releases from `javiermuniz/sawyer` on GitHub.
+The managed installers accept only immutable stable releases from `javiermuniz/sawyer` on GitHub.
 Windows also needs an independently reviewed signer certificate fingerprint.
 Do not use a fingerprint from the downloaded program as the expected value.
 
 ## Before installation
 
-Use a trusted checkout of the selected revision. Inspect the entire `installers/` directory.
-Keep the scripts and Python files together. Do not pipe a download into a shell.
+For a first installation on macOS or Linux, run:
+
+```sh
+curl -fsSL https://sawyer.build/install.sh | bash
+```
+
+This executes code from `sawyer.build`. To inspect it first, save the script and read it before running `bash install.sh`.
+The website pins one release and its checked archive hashes. This can be a labeled beta. The script checks the archive before extraction. On macOS, it also checks the Developer ID signature and notarization.
+
+This installs a manual copy at `~/.local/bin/sawyer` without a receipt. It does not edit PATH or replace existing files. If necessary, run `export PATH="$HOME/.local/bin:$PATH"`. Check `sawyer --version` before you run `sawyer login`.
+
+### Managed stable installations
+
+For managed updates and rollback, use a trusted checkout of a stable revision instead. Inspect the entire `installers/` directory.
+Keep the scripts and Python files together.
 Use Python 3.11 or later and a GitHub CLI with `gh release verify-asset`.
 Check GitHub access with `gh auth status --hostname github.com`.
 Use trusted tools on `PATH` and a private local profile with hard link support.

@@ -25,7 +25,34 @@ jobs:
       - run: python -B installers/test_install.py -v
       - if: runner.os == 'Linux'
         run: |
-          shellcheck installers/install.sh
+          shellcheck installers/install.sh installers/bootstrap.sh
+
+  quick:
+    name: Pipe install (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Check the public installer without provider or GitHub credentials
+        shell: bash
+        working-directory: website
+        run: |
+          node scripts/prepare.mjs
+          curl -fsSL "file://$PWD/public/install.sh" | env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin /bin/bash
+          exe="$HOME/.local/bin/sawyer"
+          test "$("$exe" --version)" = 'sawyer 0.2.0-beta.1'
+          if [[ $(uname -s) == Darwin ]]; then
+            lipo "$exe" -verify_arch "$(uname -m)"
+            codesign --verify --strict --check-notarization -R='notarized' "$exe"
+          fi
+          if bash public/install.sh; then exit 1; fi
+          test "$("$exe" --version)" = 'sawyer 0.2.0-beta.1'
 
   beta:
     name: Install public beta (${{ matrix.os }})

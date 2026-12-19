@@ -20,7 +20,7 @@ npm run preview -- --host 127.0.0.1 --port 4321
 
 Open `http://127.0.0.1:4321/` for the homepage and `/docs/` for search. For a remote terminal, forward port 4321 over a private connection. Keep the server bound to loopback.
 
-The default `SITE_MODE=public` uses no release service. It lists platforms, but omits download URLs and installer scripts.
+The default `SITE_MODE=public` uses no release service. It uses a pinned inventory to generate the links and `/install.sh`.
 The build generates the CLI reference from `../crates/cli/src/args.rs` without compiling Rust.
 Edit Markdown in `src/content/docs/docs/`. The build generates `cli.md`, `settings.md` and `project/`. Edit the original files listed in `scripts/guides.mjs` instead.
 The build checks local links, anchors, canonical URLs and assets. Check external links separately before deployment.
@@ -48,7 +48,7 @@ SITE_MODE=public npm run build
 SITE_MODE=public npm run ui
 ```
 
-This mode uses the pinned beta inventory in `scripts/beta.mjs`. Before deployment, run `node scripts/beta.mjs` with Node 24.2 or later to check the immutable GitHub prerelease. The offline build links to GitHub for the binaries and installer. It omits stable installer scripts, the checklist and the rehearsal guide. Check the artifact inventory and scan it for secrets before deployment. Approve the destination separately.
+This mode uses the pinned beta inventory in `scripts/beta.mjs`. Before deployment, run `node scripts/beta.mjs` with Node 24.2 or later to check the immutable GitHub prerelease. The offline build links to GitHub for binaries. It generates a first-install script from `installers/bootstrap.sh` with pinned SHA-256 values. It omits managed stable scripts, the checklist and the rehearsal guide. Check the artifact inventory and scan it for secrets before deployment. Approve the destination separately.
 
 ## Stable candidate
 
@@ -60,7 +60,9 @@ It compares `SHA256SUMS.txt` with GitHub asset digests. It also checks the manif
 It never mirrors archives. This check does not replace signature or provenance checks.
 
 Review the complete `installers/` directory before dispatch. Stable builds check the release tag, manifest revision, and installer source against the checkout.
-They link the source directory and assemble `/install.sh` and `/install.ps1` with readable Python helpers. They fail on any source mismatch.
+They generate the same `/install.sh` with stable pins. They also assemble `/manage.sh` and `/install.ps1` with readable Python helpers. They fail on any source mismatch.
+
+Before deploying either mode, run `node scripts/check-downloads.mjs` on the reviewed build with an authenticated GitHub CLI. It checks the immutable release, downloaded bytes and workflow provenance. Stop if any check fails. Users of the quick installer need no GitHub account.
 Do not upload a preview as a stable candidate. If validation fails, correct the release or build inputs before another dispatch.
 No workflow here has deployment access. Never deploy artifacts from pull requests.
 Fork checks use no production secrets. Inspect untrusted artifacts in isolated browser origins, never on the production domain.
