@@ -2763,7 +2763,7 @@ dependencies = [
 [[package]]
 name = "sawyer-runtime"
 version = "0.4.1"
-source = "git+https://github.com/javiermuniz/sawyer-runtime.git?tag=v0.4.1#e43b3e6bb124ca29fc38862e8732424e296ac243"
+source = "git+https://github.com/javiermuniz/sawyer-runtime.git?rev=75572a17304205823bee498c390e1a30719e08c8#75572a17304205823bee498c390e1a30719e08c8"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -2781,7 +2781,7 @@ dependencies = [
 [[package]]
 name = "sawyer-runtime-host"
 version = "0.4.1"
-source = "git+https://github.com/javiermuniz/sawyer-runtime.git?tag=v0.4.1#e43b3e6bb124ca29fc38862e8732424e296ac243"
+source = "git+https://github.com/javiermuniz/sawyer-runtime.git?rev=75572a17304205823bee498c390e1a30719e08c8#75572a17304205823bee498c390e1a30719e08c8"
 dependencies = [
  "async-stream",
  "futures",
@@ -2797,7 +2797,7 @@ dependencies = [
 [[package]]
 name = "sawyer-runtime-interfaces"
 version = "0.4.1"
-source = "git+https://github.com/javiermuniz/sawyer-runtime.git?tag=v0.4.1#e43b3e6bb124ca29fc38862e8732424e296ac243"
+source = "git+https://github.com/javiermuniz/sawyer-runtime.git?rev=75572a17304205823bee498c390e1a30719e08c8#75572a17304205823bee498c390e1a30719e08c8"
 dependencies = [
  "futures",
  "sawyer-runtime-messages",
@@ -2809,7 +2809,7 @@ dependencies = [
 [[package]]
 name = "sawyer-runtime-mcp"
 version = "0.4.1"
-source = "git+https://github.com/javiermuniz/sawyer-runtime.git?tag=v0.4.1#e43b3e6bb124ca29fc38862e8732424e296ac243"
+source = "git+https://github.com/javiermuniz/sawyer-runtime.git?rev=75572a17304205823bee498c390e1a30719e08c8#75572a17304205823bee498c390e1a30719e08c8"
 dependencies = [
  "futures",
  "reqwest",
@@ -2826,7 +2826,7 @@ dependencies = [
 [[package]]
 name = "sawyer-runtime-messages"
 version = "0.4.1"
-source = "git+https://github.com/javiermuniz/sawyer-runtime.git?tag=v0.4.1#e43b3e6bb124ca29fc38862e8732424e296ac243"
+source = "git+https://github.com/javiermuniz/sawyer-runtime.git?rev=75572a17304205823bee498c390e1a30719e08c8#75572a17304205823bee498c390e1a30719e08c8"
 dependencies = [
  "futures",
  "serde",
@@ -2836,7 +2836,7 @@ dependencies = [
 [[package]]
 name = "sawyer-runtime-providers"
 version = "0.4.1"
-source = "git+https://github.com/javiermuniz/sawyer-runtime.git?tag=v0.4.1#e43b3e6bb124ca29fc38862e8732424e296ac243"
+source = "git+https://github.com/javiermuniz/sawyer-runtime.git?rev=75572a17304205823bee498c390e1a30719e08c8#75572a17304205823bee498c390e1a30719e08c8"
 dependencies = [
  "async-stream",
  "futures",
@@ -2853,7 +2853,7 @@ dependencies = [
 [[package]]
 name = "sawyer-runtime-session"
 version = "0.4.1"
-source = "git+https://github.com/javiermuniz/sawyer-runtime.git?tag=v0.4.1#e43b3e6bb124ca29fc38862e8732424e296ac243"
+source = "git+https://github.com/javiermuniz/sawyer-runtime.git?rev=75572a17304205823bee498c390e1a30719e08c8#75572a17304205823bee498c390e1a30719e08c8"
 dependencies = [
  "sawyer-runtime",
  "sawyer-runtime-host",
@@ -2867,7 +2867,7 @@ dependencies = [
 [[package]]
 name = "sawyer-runtime-session-traces"
 version = "0.4.1"
-source = "git+https://github.com/javiermuniz/sawyer-runtime.git?tag=v0.4.1#e43b3e6bb124ca29fc38862e8732424e296ac243"
+source = "git+https://github.com/javiermuniz/sawyer-runtime.git?rev=75572a17304205823bee498c390e1a30719e08c8#75572a17304205823bee498c390e1a30719e08c8"
 dependencies = [
  "sawyer-runtime",
  "sawyer-runtime-session",
@@ -2877,7 +2877,7 @@ dependencies = [
 [[package]]
 name = "sawyer-runtime-skills"
 version = "0.4.1"
-source = "git+https://github.com/javiermuniz/sawyer-runtime.git?tag=v0.4.1#e43b3e6bb124ca29fc38862e8732424e296ac243"
+source = "git+https://github.com/javiermuniz/sawyer-runtime.git?rev=75572a17304205823bee498c390e1a30719e08c8#75572a17304205823bee498c390e1a30719e08c8"
 dependencies = [
  "sawyer-runtime-interfaces",
  "serde_yaml_ng",
@@ -2886,7 +2886,7 @@ dependencies = [
 [[package]]
 name = "sawyer-runtime-skills-fs"
 version = "0.4.1"
-source = "git+https://github.com/javiermuniz/sawyer-runtime.git?tag=v0.4.1#e43b3e6bb124ca29fc38862e8732424e296ac243"
+source = "git+https://github.com/javiermuniz/sawyer-runtime.git?rev=75572a17304205823bee498c390e1a30719e08c8#75572a17304205823bee498c390e1a30719e08c8"
 dependencies = [
  "futures",
  "sawyer-runtime-interfaces",

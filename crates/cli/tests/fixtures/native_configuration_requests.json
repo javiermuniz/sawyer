@@ -761,7 +761,7 @@
       [
         "/v1/messages",
         {
-          "max_tokens": 17408,
+          "max_tokens": 102,
           "messages": [
             {
               "content": [
@@ -786,12 +786,7 @@
               "text": "Summarize the provided coding conversation into a structured handoff note using the requested sections.\n\nDo not continue the conversation or answer questions from it. Output only the summary.",
               "type": "text"
             }
-          ],
-          "thinking": {
-            "budget_tokens": 16384,
-            "display": "summarized",
-            "type": "enabled"
-          }
+          ]
         },
         [
           [

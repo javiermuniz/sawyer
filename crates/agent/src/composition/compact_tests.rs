@@ -175,6 +175,51 @@ fn manual_summary_keeps_unpaired_tools_and_stopped_partials_across_reopen() {
 }
 
 #[test]
+fn manual_cutoff_retry_commits_only_a_complete_summary() {
+    for stop in [StopReason::Stop, StopReason::Length] {
+        let cp = with_kept_partial(true);
+        let limits = cp.limits.clone();
+        let (session, _) =
+            block_on(Composition::ephemeral(cp, limits, Arc::from("local"))).unwrap();
+        let before = session.held_inputs().unwrap().checkpoint;
+        let provider = register_faux_provider(RegisterFauxProviderOptions::default());
+        provider.set_responses(vec![
+            faux_assistant_message(vec![faux_text("partial draft")], StopReason::Length).into(),
+            sawyer_ai::providers::faux::FauxResponseStep::Factory(Box::new(move |_, context| {
+                let sent = serde_json::to_string(&context.messages).unwrap();
+                assert!(sent.contains("Use at most 250 words"));
+                assert!(!sent.contains("partial draft"));
+                faux_assistant_message(vec![faux_text("second draft")], stop)
+            })),
+        ]);
+        let result = block_on(session.compact_idle(
+            provider.get_model(),
+            &CompactionSettings {
+                keep_recent_tokens: 1,
+                ..Default::default()
+            },
+            None,
+        ));
+        assert_eq!(provider.call_count(), 2);
+        let after = session.held_inputs().unwrap().checkpoint;
+        if stop == StopReason::Stop {
+            let result = result.unwrap().unwrap();
+            assert!(result.summary.contains("second draft"));
+            assert!(!result.summary.contains("partial draft"));
+            assert_eq!(after.context.as_ref().unwrap().durable.summary.len(), 1);
+            assert_eq!(before.messages, after.messages);
+        } else {
+            assert!(result
+                .unwrap_err()
+                .to_string()
+                .contains("output limit after one retry"));
+            assert_eq!(before, after);
+        }
+        provider.unregister();
+    }
+}
+
+#[test]
 fn manual_summary_cannot_replace_a_checkpoint_changed_during_its_request() {
     for clear in [false, true] {
         let cp = with_kept_partial(true);

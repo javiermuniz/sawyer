@@ -161,6 +161,9 @@ async fn no_calls_escape_failed_interrupted_or_invalid_batches() {
             json!({"type":"error","code":"subscription_sharing_usage_unavailable","message":"private"}),
         ),
         Some(json!({"type":"response.incomplete"})),
+        Some(
+            json!({"type":"response.incomplete","response":{"incomplete_details":{"reason":"max_output_tokens"}}}),
+        ),
         Some(complete(json!([call(), call()]))),
     ] {
         let mut frames =
@@ -183,7 +186,11 @@ async fn no_calls_escape_failed_interrupted_or_invalid_batches() {
         if let Some(end) = end {
             assert_eq!(
                 error.failure.as_ref().unwrap().class,
-                FailureClass::Permanent
+                if end["response"]["incomplete_details"]["reason"] == "max_output_tokens" {
+                    FailureClass::OutputLimit
+                } else {
+                    FailureClass::Permanent
+                }
             );
             if end["type"] == "response.failed" {
                 assert_eq!(

@@ -82,18 +82,13 @@ impl Composition {
         for message in replaced {
             compaction::extract_file_ops_from_message(message, &mut file_ops);
         }
-        let (header, stored) = decode_metadata(&image)?;
-        let reasoning = stored
-            .thinking_level
-            .as_deref()
-            .and_then(compaction::parse_thinking_level);
+        let (header, _) = decode_metadata(&image)?;
         let generated = compaction::generate_summary(compaction::SummaryRequest {
             messages: replaced,
             model,
             reserve_tokens: settings.reserve_tokens,
             previous_summary: previous,
             custom_instructions: instructions,
-            thinking_level: reasoning,
             signal: None,
             headers: None,
             session: crate::SessionIds {

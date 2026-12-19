@@ -108,6 +108,14 @@ impl Response {
             "response.failed" | "response.cancelled" => {
                 return Err(Failure::provider(response, None))
             }
+            "response.incomplete"
+                if response["incomplete_details"]["reason"] == "max_output_tokens" =>
+            {
+                return Err(Failure {
+                    class: super::FailureClass::OutputLimit,
+                    ..Failure::permanent("ChatGPT response reached the output token limit")
+                })
+            }
             "response.incomplete" => return Err(Failure::permanent("Incomplete ChatGPT response")),
             "error" => return Err(Failure::provider(&event, None)),
             "response.completed" => return self.complete(response),

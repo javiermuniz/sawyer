@@ -61,6 +61,101 @@ fn snapshot(server: &server::Server) -> Vec<CapturedRequest> {
 }
 
 #[tokio::test]
+async fn platform_responses_cutoff_retries_only_the_summary() {
+    const WIRE: &str = "openai-responses";
+    let server = server::Server::with_sse(WIRE, "gpt-5.5", |round| {
+        Some(if round == 1 {
+            let cutoff = json!({"type":"response.incomplete","response":{"incomplete_details":{"reason":"max_output_tokens"}}});
+            format!("data: {cutoff}\n\n")
+        } else {
+            server::response(WIRE, true)
+        })
+    });
+    let catalog: Value = reqwest::get(format!("{}/agent/model-catalog", server.url()))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let model = serde_json::from_value(catalog["models"][0].clone()).unwrap();
+    let settings = NativeRunSettings::new(10, 0).unwrap();
+    let doc =
+        sawyer_runtime_session::session::legacy::LegacyDocument::decode(&history(true), "fixture")
+            .unwrap();
+    let cp = sawyer_runtime_session::runtime_import::convert(&doc, "fixture", settings.limits())
+        .unwrap();
+    let config = configuration(
+        NativeControllerInputs {
+            provider: Arc::new(
+                sawyer_ai::providers::openai_responses::OpenAiResponsesProvider::new(server.url())
+                    .unwrap(),
+            ),
+            model: NativeModelSettings {
+                model,
+                reasoning: Some(sawyer_ai::ThinkingLevel::High),
+                temperature: None,
+                max_tokens: Some(137),
+                session: SessionIds::default(),
+                subagent_tag: None,
+            },
+            system: Arc::from("main system"),
+            tools: sawyer_agent::native_configuration::NativeTools::none(),
+            tool_mode: ToolExecutionMode::Parallel,
+            compaction: Some(CompactionSettings {
+                threshold_percent: 1,
+                reserve_tokens: 128,
+                keep_recent_tokens: 64,
+                ..Default::default()
+            }),
+            skills: None,
+        },
+        Arc::new(|| 71),
+        Arc::new(|_| future::ready(()).boxed()),
+    );
+    let session = Composition::ephemeral(cp, settings.limits(), config.tools.lists.revision())
+        .await
+        .unwrap()
+        .0;
+    let prompt = UserMessage {
+        content: UserContent::Text("new question".into()),
+        timestamp: 71,
+    };
+    let StartOutcome::Started {
+        stream, completion, ..
+    } = start_native(&session, prompt, HeldAction::Refuse, config).unwrap()
+    else {
+        panic!("not started")
+    };
+    let events = stream.collect::<Vec<_>>().await;
+    assert_eq!(completion.read(), Completion::CompletedVolatile);
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| matches!(e, AgentEvent::Compaction { .. }))
+            .count(),
+        1
+    );
+    assert!(!events.iter().any(|e| matches!(
+        e,
+        AgentEvent::CompactionFailed { .. } | AgentEvent::Retry { .. }
+    )));
+    let requests = snapshot(&server);
+    assert_eq!(requests.len(), 3);
+    for ((_, body, _), (cap, effort)) in
+        requests
+            .iter()
+            .zip([(102, "low"), (128, "low"), (137, "high")])
+    {
+        assert_eq!(body["max_output_tokens"], cap);
+        assert_eq!(body["reasoning"]["effort"], effort);
+    }
+    assert!(requests[1].1["input"]
+        .to_string()
+        .contains("Use at most 25 words"));
+    assert!(!requests[2].1["input"].to_string().contains("old context"));
+}
+
+#[tokio::test]
 async fn platform_native_configuration_matches_three_wires_main_summary_identity_and_empty_system()
 {
     // One test owns registration of the real API names in this binary.

@@ -150,6 +150,7 @@ fn captured_main_options_preserve_identity_and_summary_options_are_independent()
             let provider = Capture::new();
             let mut selected = inputs(provider.clone());
             selected.system = Arc::from(system);
+            selected.compaction = Some(CompactionSettings::default());
             if !tagged {
                 selected.model.session = SessionIds::default();
                 selected.model.subagent_tag = None;
@@ -164,7 +165,7 @@ fn captured_main_options_preserve_identity_and_summary_options_are_independent()
             expected_summary["max_tokens"] = Value::Null;
             assert_eq!(options(&config.context.options), expected_summary);
             assert!(config.model.options.thinking_budgets.is_none());
-            assert_eq!(config.context.reasoning, Some(ThinkingLevel::High));
+            assert_eq!(config.context.reasoning, Some(ThinkingLevel::Low));
             let expected_options = options(&StreamOptions {
                 session_id: tagged.then(|| "session".into()),
                 parent_session_id: tagged.then(|| "parent".into()),
