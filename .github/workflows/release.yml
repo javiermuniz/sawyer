@@ -133,8 +133,7 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install 1.96.1 --profile minimal
       - run: python3 .github/scripts/evidence.py
-      - name: Bundle the exact beta source and locked Rust dependencies
-        if: needs.prepare.outputs.version == '0.2.0-beta.1'
+      - name: Bundle the exact source and locked Rust dependencies
         env:
           SOURCE_COMMIT: ${{ needs.prepare.outputs.commit }}
         run: |

@@ -8,6 +8,7 @@ const guides = new Map([
   ['docs/privacy.md', 'privacy'],
   ['docs/tool-trust.md', 'trust'],
   ['SECURITY.md', 'security'],
+  ['ROADMAP.md', 'roadmap'],
   ['CONTRIBUTING.md', 'contributing'],
   ['CODE_OF_CONDUCT.md', 'conduct'],
   ['GOVERNANCE.md', 'governance'],
@@ -16,6 +17,7 @@ const guides = new Map([
 const links = new Map([
   ...Array.from(guides, ([file, slug]) => [file, `/docs/project/${slug}/`]),
   ['README.md#build-the-development-preview', '/install/'],
+  ['CHANGELOG.md', '/changelog/'],
   ['docs/ACP.md', '/docs/integrations/#acp-editors'],
   ['specs/agent-runtime/README.md', '/docs/architecture/#formal-specifications'],
 ])

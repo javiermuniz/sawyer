@@ -33,7 +33,7 @@ def license_expression(expression, *, workspace=False):
 # These packages omit a standalone license file. Use unchanged standard terms
 # or the license from the same source tree. Review each new version.
 APACHE = {'dashu-base@0.4.3', 'dashu-int@0.4.3', 'quint-connect-macros@0.1.2', 'quint-connect@0.1.2',
-          'r-efi@5.3.0', 'r-efi@6.0.0', 'rmcp@1.8.0', 'winapi-i686-pc-windows-gnu@0.4.0',
+          'r-efi@5.3.0', 'r-efi@6.0.0', 'winapi-i686-pc-windows-gnu@0.4.0',
           'winapi-x86_64-pc-windows-gnu@0.4.0'}
 
 

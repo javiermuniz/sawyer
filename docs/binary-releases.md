@@ -20,13 +20,13 @@ Each archive contains only `sawyer` or `sawyer.exe` at its root.
 GNU Linux requires at most glibc 2.35. The musl programs must not require a dynamic loader or shared libraries.
 
 Development builds contain `manifest.json`, `SHA256SUMS.txt` and six archives.
-Only public stable releases add `sawyer.cdx.json` and `NOTICES.txt` outside the archives.
-Both checksum lists cover exactly six archives. GitHub attestations cover every final public file, including the manifest, notices, SBOM, and checksum list.
+Public stable and beta releases add `source.tar.gz`, `sawyer.cdx.json` and `NOTICES.txt` outside the executable archives.
+Both checksum lists cover exactly six archives. GitHub attestations cover all eleven public files, including the source archive. Check immutable status, channel and all digests after publication.
 Before changing the manifest format, test both inventories with existing consumers.
 
 ## First signed beta
 
-`v0.2.0-beta.1` is a prerelease. It must never become the latest stable release. It includes `source.tar.gz` in addition to the signed release inventory. The source archive contains the tagged checkout and locked Cargo sources. It has a separate attestation. Only the six executable archives belong in `SHA256SUMS.txt`.
+`v0.2.0-beta.1` is a prerelease. It must never become the latest stable release. It uses the same source requirements as stable releases. The source archive contains the tagged checkout and locked Cargo sources. It has a separate attestation. Only the six executable archives belong in `SHA256SUMS.txt`.
 
 Use the [beta installation instructions](https://github.com/javiermuniz/sawyer/blob/main/.github/scripts/beta.md) only after publication. The stable installers reject the beta. Do not publish a development build as a substitute.
 
@@ -76,6 +76,8 @@ Start Apple Developer Program enrollment before scheduling a public release. Com
 Request a Developer ID Application certificate. Export its private key and certificate as a password-protected PKCS#12 file.
 Create an App Store Connect team API key with notarization access. Keep the original files in the approved key store.
 
+For `v0.2.0`, run `python3 -I .github/scripts/configure_beta.py apple --stable v0.2.0` only from a trusted local terminal. The helper checks the exact tag rule before accepting credentials. Without `--stable`, it selects the beta. Do not transfer signing keys through chat or issue trackers.
+
 In `apple-signing`, set `DEVELOPER_ID_P12` and `NOTARY_P8` to single-line base64 secrets.
 Set `P12_PASSWORD` as a secret. Set `APPLE_TEAM_ID`, `DEVELOPER_ID`, `NOTARY_KEY_ID` and `NOTARY_ISSUER` as environment variables.
 Use the full `Developer ID Application: Name (TEAMID)` identity. Record rotation dates and revoke compromised credentials.
@@ -111,10 +113,8 @@ Test standalone execution and host launch. SmartScreen can warn about a new publ
 
 Run `python3 .github/scripts/evidence.py` in a clean source checkout. Install `cargo-audit` 0.23.0. Run `python3 .github/scripts/audit.py` against the current RustSec database.
 
-[RUSTSEC-2026-0462](https://rustsec.org/advisories/RUSTSEC-2026-0462) affects two optional `rmcp` Streamable HTTP transports. Sawyer uses neither.
-The script checks the all-target dependency graph before it excludes that advisory. It requires exactly one crates.io `rmcp` 1.8.0 and only `client` and `transport-async-rw`.
-Any other version, source, or feature set blocks signing. All other advisories remain enabled.
-Remove this exception when the runtime adopts a fixed release. Run `cargo audit` without the exception for the full report.
+The script runs `cargo audit` without exclusions. It checks the dependency graph for all targets. It requires exactly one crates.io `rmcp` 3.16.0 with only `client` and `transport-async-rw`.
+Any other version, source or feature set blocks signing. Keep the SDK HTTP and OAuth features disabled.
 The CycloneDX inventory covers all Cargo workspace packages and targets, including test dependencies. It is not a linked-code analysis.
 Review the lockfile, git revisions, advisories, license alternatives, nested native libraries, runtime and compiler redistribution terms.
 Check QuickJS notices and continued source availability for MPL packages. Supply missing terms in `.github/scripts/notices/<crate>@<version>.txt`.

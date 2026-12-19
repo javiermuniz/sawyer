@@ -10,6 +10,7 @@ on:
       - 'crates/cli/src/args.rs'
       - 'crates/cli/src/config/settings.rs'
       - 'README.md'
+      - 'ROADMAP.md'
       - 'Cargo.toml'
       - 'docs/installation.md'
       - 'docs/privacy.md'

@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import audit
 import binaries
+import configure_beta
 import evidence
 import publish
 
@@ -87,6 +88,21 @@ class Release(unittest.TestCase):
 
 
 class PublicRelease(unittest.TestCase):
+    def test_stable_signing_refuses_other_tags_and_bypass(self):
+        env = dict(name='apple-signing', can_admins_bypass=False,
+                   deployment_branch_policy=dict(protected_branches=False, custom_branch_policies=True),
+                   protection_rules=[dict(type='required_reviewers', reviewers=[
+                       dict(type='User', reviewer=dict(login='javiermuniz'))])])
+        for tag, bypass in [('v0.2.0', False), (binaries.BETA_TAG, False), ('v*', False), ('v0.2.0', True)]:
+            rules = dict(total_count=1, branch_policies=[dict(type='tag', name=tag)])
+            with patch('subprocess.check_output', side_effect=[json.dumps(dict(env, can_admins_bypass=bypass)),
+                                                              json.dumps(rules)]):
+                if tag == 'v0.2.0' and not bypass:
+                    configure_beta.check_environment('apple-signing', 'v0.2.0')
+                else:
+                    with self.assertRaises(SystemExit):
+                        configure_beta.check_environment('apple-signing', 'v0.2.0')
+
     def test_owner_transition_and_evidence(self):
         data = binaries.manifest(SHA, 'v0.2.0', CARGO, LOCK, binaries.PUBLIC)
         private = binaries.manifest(SHA, 'v0.2.0', CARGO, LOCK)
@@ -105,6 +121,9 @@ class PublicRelease(unittest.TestCase):
                 binaries.inventory(root, public=True)
             for name in binaries.EVIDENCE:
                 (root / name).write_bytes(b'evidence')
+            with self.assertRaises(ValueError):
+                binaries.inventory(root, public=True)
+            (root / 'source.tar.gz').write_bytes(b'source')
             binaries.inventory(root, public=True)
             with self.assertRaises(ValueError):
                 binaries.inventory(root)
@@ -113,17 +132,18 @@ class PublicRelease(unittest.TestCase):
             with self.assertRaises(ValueError):
                 binaries.inventory(root, public=True)
 
-    def test_advisory_exception_requires_reviewed_transports(self):
-        package = dict(name='rmcp', version='1.8.0', source=audit.REGISTRY, id='fixture')
+    def test_mcp_requires_reviewed_transports(self):
+        package = dict(name='rmcp', version='3.16.0', source=audit.REGISTRY, id='fixture')
         node = dict(id='fixture', features=['client', 'transport-async-rw'])
         graph = dict(packages=[package], resolve=dict(nodes=[node]))
         audit.check_transport(graph)
         for feature in ('transport-streamable-http-client-reqwest',
-                        'transport-streamable-http-client-unix-socket', 'unknown'):
+                        'transport-streamable-http-client-unix-socket', 'auth', 'unknown'):
             enabled = dict(node, features=node['features'] + [feature])
             with self.assertRaises(ValueError):
                 audit.check_transport(dict(graph, resolve=dict(nodes=[enabled])))
-        for packages in ([], [package, package], [dict(package, version='1.9.0')],
+        for packages in ([], [package, package], [dict(package, version='1.8.0')],
+                         [dict(package, version='2.2.0')],
                          [dict(package, source='untrusted')]):
             with self.assertRaises(ValueError):
                 audit.check_transport(dict(graph, packages=packages))
@@ -163,10 +183,19 @@ class PublicRelease(unittest.TestCase):
                 publish.resume(*args)
             self.assertEqual(gh.call_count, 1)
         draft['assets'].append(dict(asset, name='b', digest='sha256:b'))
-        with patch.object(publish, 'gh') as gh, patch.object(publish, 'api', side_effect=[draft, dict(sha=SHA)]):
+        published = dict(draft, immutable=True, draft=False, prerelease=False)
+        with patch.object(publish, 'gh') as gh, patch.object(
+                publish, 'api', side_effect=[draft, dict(sha=SHA), published]):
             publish.resume(*args)
             self.assertEqual(gh.call_count, 1)
             self.assertIn('PATCH', gh.call_args.args)
+            self.assertIn('prerelease=false', gh.call_args.args)
+            self.assertIn('make_latest=true', gh.call_args.args)
+        for change in [dict(immutable=False), dict(prerelease=True), dict(assets=[]), dict(tag_name='v1.0.1')]:
+            with patch.object(publish, 'gh'), patch.object(
+                    publish, 'api', side_effect=[draft, dict(sha=SHA), dict(published, **change)]):
+                with self.assertRaises(ValueError):
+                    publish.resume(*args)
         for changed in [dict(draft, draft=False), dict(draft, tag_name='v1.0.1'),
                         dict(draft, assets=[dict(asset, digest='sha256:altered')])]:
             with patch.object(publish, 'gh') as gh, self.assertRaises(ValueError):

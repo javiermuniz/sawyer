@@ -144,7 +144,7 @@ def inventory(directory, public=False, final=False):
         expected.update(EVIDENCE)
         if data['release'] == BETA_TAG:
             require(data['version'] == BETA_TAG[1:], 'Beta version mismatch')
-            expected.add('source.tar.gz')
+        expected.add('source.tar.gz')
     if final:
         expected.add('SHA256SUMS.txt')
     require({p.name for p in directory.iterdir()} == expected and

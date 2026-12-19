@@ -24,7 +24,8 @@ test('keyboard route to installation without JavaScript', async ({ browser }) =>
 test('mobile layout and accessibility', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 720 })
   const docs = [
-    'providers', 'terminal', 'integrations', 'maintenance', 'architecture', 'cli', 'settings',
+    'providers', 'faq', 'terminal', 'integrations', 'maintenance', 'architecture', 'cli', 'settings',
+    'project/roadmap',
     'project/distribution', 'project/trust', 'project/privacy', 'project/security',
     'project/contributing', 'project/conduct', 'project/governance', 'project/license',
   ]

@@ -16,7 +16,7 @@ name = "sawyer"
 path = "src/main.rs"
 
 [dependencies]
-rmcp = { version = "=1.8.0", default-features = false, features = ["client", "transport-async-rw"] }
+rmcp = { version = "=3.16.0", default-features = false, features = ["client", "transport-async-rw"] }
 sawyer-runtime-interfaces = { workspace = true }
 sawyer-runtime-mcp = { workspace = true }
 sawyer-runtime-host = { workspace = true }
