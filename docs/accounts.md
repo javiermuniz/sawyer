@@ -45,6 +45,8 @@ Keep links, callback URLs and codes out of chat, commands, logs and shared clipb
 
 ## Inspect and change accounts
 
+In the development checkout, run `sawyer doctor` to check local settings and the selected source. It does not open the keyring, contact a provider or start tools. It checks for required environment variables without printing their values. It cannot establish that a stored credential is valid. The published `v0.2.0-beta.1` does not have this command. Use `sawyer auth status` on that version instead.
+
 ```sh
 sawyer auth status
 sawyer auth use work
@@ -54,7 +56,7 @@ sawyer auth model MODEL_ID
 sawyer --no-tools -p "Reply with OK"
 ```
 
-`doctor` checks configuration and model discovery, not inference. The last command can incur charges. Replace `MODEL_ID` with an exact ID. To discard an unavailable selection, run `sawyer auth model --clear`. OpenRouter lists tool-capable routes with advertised prices per million tokens. Actual prices and tool availability depend on routing. Sawyer sends a versioned User-Agent, not attribution or referral headers.
+`sawyer auth doctor` checks the active standalone account and can contact the provider for model discovery. It does not send an inference request. The last command can incur charges. Replace `MODEL_ID` with an exact ID. To discard an unavailable selection, run `sawyer auth model --clear`. OpenRouter lists tool-capable routes with advertised prices per million tokens. Actual prices and tool availability depend on routing. Sawyer sends a versioned User-Agent, not attribution or referral headers.
 
 Use `/account`, `/model`, `/doctor`, `/login` and `/logout` in a standalone account session. Start a new session after you change accounts. A resumed session can send prior messages and tool results to your selected provider. Do not switch providers on private history without permission.
 

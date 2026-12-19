@@ -1,5 +1,6 @@
 //! Standalone accounts are never a fallback from a host or a direct profile.
 mod catalog;
+mod doctor;
 mod oauth;
 mod remote;
 mod store;
@@ -36,6 +37,15 @@ impl Kind {
             Self::Openai => "openai",
             Self::Anthropic => "anthropic",
             Self::Local => "local",
+        }
+    }
+    fn billing(self) -> &'static str {
+        match self {
+            Self::Chatgpt => "ChatGPT plan · Manage usage: https://chatgpt.com/settings/usage",
+            Self::Openrouter => "OpenRouter API credits, separate from a ChatGPT subscription",
+            Self::Openai => "OpenAI API billing, separate from a ChatGPT subscription",
+            Self::Anthropic => "Anthropic API billing",
+            Self::Local => "depends on your custom endpoint",
         }
     }
     fn parse(s: &str) -> Result<Self> {
@@ -301,12 +311,38 @@ fn local() -> Result<Value> {
         .map_err(|_| "Invalid output limit.")?;
     Ok(json!({"api":protocol,"baseUrl":base,"model":model,"contextWindow":context,"maxTokens":max}))
 }
+fn choose_provider() -> Result<(Kind, &'static str)> {
+    eprintln!(
+        "Welcome to Sawyer. Choose how to connect.\n\
+        Tools run with your permissions. Work only in trusted directories.\n\n\
+        1  Continue with ChatGPT · eligible personal plan, local open-source preview\n\
+        2  OpenRouter · enter an API key\n\
+        3  OpenAI · enter an API key\n\
+        4  Anthropic · enter an API key\n\
+        5  Custom endpoint · no authentication\n\
+        6  OpenRouter · sign in with your browser\n\n\
+        API providers bill separately. On SSH, use `sawyer login --help` for remote sign-in.\n\
+        Press Enter to cancel."
+    );
+    loop {
+        match prompt("Choose 1–6:")?.as_str() {
+            "1" => return Ok((Kind::Chatgpt, "")),
+            "2" => return Ok((Kind::Openrouter, "")),
+            "3" => return Ok((Kind::Openai, "")),
+            "4" => return Ok((Kind::Anthropic, "")),
+            "5" => return Ok((Kind::Local, "")),
+            "6" => return Ok((Kind::Openrouter, "--browser")),
+            _ => eprintln!("Enter a number from 1 to 6, or press Enter to cancel."),
+        }
+    }
+}
+
 async fn login(args: &[&str]) -> Result<()> {
     let (args, flag) = match args.split_last() {
         Some((f @ (&"--env" | &"--browser" | &"--remote"), rest)) => (rest, *f),
         _ => (args, ""),
     };
-    if args.is_empty() && flag == "--remote" {
+    if args.is_empty() && !flag.is_empty() {
         return Err(USAGE.into());
     }
     if args.is_empty() && !terminal() {
@@ -314,19 +350,9 @@ async fn login(args: &[&str]) -> Result<()> {
             "Sign-in requires a terminal. Specify a provider with --env for headless use.".into(),
         );
     }
-    let kind = match args {
-        [] => {
-            eprintln!("Sawyer runs tools with your user permissions. Only work in trusted directories.\n1  Continue with ChatGPT (local open-source preview)\n2  OpenRouter API key\n3  OpenAI API key\n4  Anthropic API key\n5  Custom endpoint without authentication\nPress Enter to cancel.");
-            match prompt("Choose 1–5:")?.as_str() {
-                "1" => Kind::Chatgpt,
-                "2" => Kind::Openrouter,
-                "3" => Kind::Openai,
-                "4" => Kind::Anthropic,
-                "5" => Kind::Local,
-                _ => return Err(USAGE.into()),
-            }
-        }
-        [k] | [k, _] => Kind::parse(k)?,
+    let (kind, flag) = match args {
+        [] => choose_provider()?,
+        [k] | [k, _] => (Kind::parse(k)?, flag),
         _ => return Err(USAGE.into()),
     };
     let name = args.get(1).copied().unwrap_or(kind.label());
@@ -342,6 +368,10 @@ async fn login(args: &[&str]) -> Result<()> {
             "Sign-in requires a terminal. Use `sawyer login openrouter --env` for headless use."
                 .into(),
         );
+    }
+    eprintln!("Billing: {}.", kind.billing());
+    if kind == Kind::Openrouter && matches!(flag, "--browser" | "--remote") {
+        eprintln!("Set a spending limit and expiry before approval.");
     }
     let mut store = Store::lock().await?;
     let old = store.data.entries.get(name).cloned();
@@ -412,7 +442,14 @@ async fn login(args: &[&str]) -> Result<()> {
     if let Some(old) = old {
         store.remove(&old)?;
     }
-    eprintln!("Selected {name}. Run `sawyer --list-models` or `sawyer auth doctor`. A custom providerProfile still takes precedence.");
+    eprintln!("Selected {name}. Run `sawyer` to start or `sawyer --list-models` to see models.");
+    if std::env::current_dir().is_ok_and(|cwd| {
+        crate::config::SettingsManager::load(&cwd)
+            .provider_profile
+            .is_some()
+    }) {
+        eprintln!("Your user providerProfile takes precedence over this account. Run `sawyer doctor` to check the source.");
+    }
     Ok(())
 }
 async fn logout(name: Option<&str>, forget: bool) -> Result<()> {
@@ -449,10 +486,19 @@ async fn logout(name: Option<&str>, forget: bool) -> Result<()> {
 }
 
 pub(crate) async fn command(args: &[&str]) -> Result<()> {
+    if matches!(
+        args,
+        ["login" | "logout" | "auth" | "doctor", "--help" | "-h"]
+    ) {
+        println!("{USAGE}\n\nRun `sawyer login` to choose a provider. Use `sawyer login chatgpt --remote` over SSH.\nUse `sawyer doctor` for offline diagnostics. `sawyer auth doctor` checks model discovery and can contact your provider.");
+        return Ok(());
+    }
     if managed() {
         return Err("Manage provider accounts outside the host session.".into());
     }
     match args {
+        ["doctor"] => doctor::check(),
+        ["update" | "uninstall", ..] => Err("Use the original installer or package manager. See https://sawyer.build/docs/maintenance/. No files changed.".into()),
         ["login", rest @ ..] => login(rest).await,
         ["logout"] => logout(None, false).await,
         ["logout", name] => logout(Some(name), false).await,
