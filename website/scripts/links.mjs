@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { load } from 'cheerio'
+import { source } from './release.mjs'
+
+const pages = new Map()
+for (const file of readdirSync('dist', { recursive: true })) {
+  if (file.endsWith('.html'))
+    pages.set('/' + file.replace(/index\.html$/, ''), load(readFileSync(`dist/${file}`)))
+}
+const license = pages.get('/docs/project/license/')
+assert.match(license('main').text(), /AGPL-3\.0-only/)
+assert.equal(license('main pre').text().trim(), readFileSync('../LICENSE', 'utf8').replaceAll('\r\n', '\n').trim())
+const origin = 'https://sawyer.build'
+const mode = process.env.SITE_MODE ?? 'public'
+const preview = mode !== 'stable'
+const sourceLinks = new Set([source, `${source}/blob/main/CHANGELOG.md`, `${source}/security/advisories/new`])
+if (preview) {
+  assert(pages.get('/install/')('main').text().includes(`git clone ${source}.git\ncd sawyer`))
+  assert.equal(pages.get('/docs/project/security/')(`a[href="${source}/security/advisories/new"]`).length, 1)
+}
+for (const path of ['/testing/', '/docs/rehearsal/']) assert.equal(pages.has(path), mode === 'preview')
+if (mode === 'public') {
+  for (const file of readdirSync('dist', { recursive: true, withFileTypes: true })) {
+    if (file.isDirectory()) continue
+    assert(file.isFile(), `Unexpected entry: ${file.name}`)
+    const notice = file.name === 'notices.txt' && file.parentPath === 'dist'
+    assert(notice || /^(?:_headers|[\w.-]+\.(?:html|css|js|svg|xml|json|wasm|pagefind|pf_[a-z]+))$/.test(file.name), `Unexpected public asset: ${file.name}`)
+    const body = readFileSync(`${file.parentPath}/${file.name}`, 'utf8')
+    assert(!/\/testing\/|\/docs\/rehearsal\/|Preview checklist|sawyer:preview:/i.test(body), `Internal content in ${file.name}`)
+  }
+}
+for (const script of ['install.sh', 'install.ps1']) assert.equal(existsSync(`dist/${script}`), !preview)
+for (const [path, $] of pages) {
+  if (path !== '/404.html') assert.equal($('link[rel="canonical"]').attr('href'), origin + path)
+  for (const node of $('[href],[src]')) {
+    if (path === '/404.html' && node.attribs.rel === 'canonical') continue
+    const href = node.attribs.href ?? node.attribs.src
+    const url = new URL(href, origin + path)
+    assert.equal(url.protocol, 'https:', href)
+    if (preview && url.hostname === 'github.com' && /^\/javiermuniz\/sawyer(?:\/|$)/i.test(url.pathname)) {
+      assert(sourceLinks.has(url.href), `${path}: unavailable ${href}`)
+    }
+    if (url.origin !== origin) continue
+    if (preview) assert(!/^\/install\.(?:ps1|sh)$/i.test(url.pathname), `${path}: forbidden ${href}`)
+    const target = pages.get(url.pathname)
+    assert(target || existsSync('dist' + url.pathname), `${path}: missing ${href}`)
+    if (url.hash) {
+      const id = decodeURIComponent(url.hash.slice(1))
+      assert(
+        target?.('[id]')
+          .toArray()
+          .some((el) => el.attribs.id === id),
+        `${path}: missing ${href}`,
+      )
+    }
+  }
+}
+// Cloudflare can add an analytics script to HTML without this directive.
+const globalHeaders = readFileSync('dist/_headers', 'utf8').split(/\r?\n\//)[0]
+assert.match(globalHeaders, /^\/\*\r?\n/)
+assert.match(globalHeaders, /^\s*Cache-Control: .*\bno-transform\b/im)
+assert(existsSync('dist/pagefind/pagefind.js'))
+assert.equal(pages.get('/')('footer a[href="/notices.txt"]').length, 1)
+const notices = readFileSync('dist/notices.txt', 'utf8')
+for (const name of ['astro', '@astrojs/starlight', 'expressive-code', 'shiki', 'pagefind', '@pagefind/default-ui']) {
+  assert(notices.includes(`\n${name}@`), `Missing notice: ${name}`)
+}
+assert(notices.includes('Copyright (c) Microsoft Corporation'))
+console.log(`Checked canonical URLs, local links, assets and fragments on ${pages.size} pages.`)

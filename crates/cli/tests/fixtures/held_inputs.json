@@ -1,0 +1,335 @@
+{
+  "version": 19,
+  "lane": "composition",
+  "scope": "fixture",
+  "run": 1,
+  "owner_generation": 1,
+  "owner_active": false,
+  "next_operation": 2,
+  "next_control": 5,
+  "next_event": 14,
+  "policy_revision": "local",
+  "epoch": 2,
+  "phase": {
+    "Terminal": "Completed"
+  },
+  "limits": {
+    "rounds": 20,
+    "tools": 20,
+    "parallel": 2,
+    "model_retries": 3
+  },
+  "execution_policy": {
+    "observation_continuation": false,
+    "successor": {
+      "fresh_budget": true,
+      "unknown_outcome": "RequireNewMessage"
+    },
+    "follow_up_batch": null,
+    "backoff": {
+      "base_ms": 2000,
+      "exponent_cap": 16,
+      "computed_cap_ms": null,
+      "retry_after_cap_ms": 60000
+    }
+  },
+  "rounds": 1,
+  "dispatched": 0,
+  "retry_context": false,
+  "paused": false,
+  "cancel_requested": false,
+  "budget_blocked": false,
+  "budget_reason": null,
+  "model_budget": null,
+  "messages": [
+    {
+      "id": "message:1812db3b-3539-45d6-b971-282a7f2163cc",
+      "role": "User",
+      "content": [
+        {
+          "Text": "old"
+        }
+      ],
+      "metadata": {
+        "runtime.replay.v2": {
+          "role": "user",
+          "shape": "text",
+          "timestamp": 71
+        }
+      }
+    }
+  ],
+  "input_turns": [
+    0
+  ],
+  "context": {
+    "pinned": [],
+    "frontier": 1,
+    "view": {
+      "cut": 0,
+      "summary": [],
+      "kind": "Unchanged",
+      "stamp": 1
+    },
+    "durable": {
+      "cut": 0,
+      "summary": [],
+      "kind": "Unchanged",
+      "stamp": 1
+    },
+    "active": null,
+    "prepared": false,
+    "preparations_started": 0,
+    "overflow_retries": 1,
+    "overflow_used": 0,
+    "needs_overflow": false,
+    "model_request": []
+  },
+  "controls": [
+    {
+      "id": "input:1812db3b-3539-45d6-b971-282a7f2163cc",
+      "admission_run": 0,
+      "closed": false,
+      "run": 1,
+      "sequence": 1,
+      "principal": "sawyer:session-input",
+      "scope": "fixture",
+      "kind": {
+        "Steer": {
+          "id": "message:1812db3b-3539-45d6-b971-282a7f2163cc",
+          "role": "User",
+          "content": [
+            {
+              "Text": "old"
+            }
+          ],
+          "metadata": {
+            "runtime.replay.v2": {
+              "role": "user",
+              "shape": "text",
+              "timestamp": 71
+            }
+          }
+        }
+      },
+      "applied": true
+    },
+    {
+      "id": "composition:retry:2",
+      "admission_run": 1,
+      "closed": false,
+      "run": 2,
+      "sequence": 2,
+      "principal": "fixture",
+      "scope": "fixture",
+      "kind": {
+        "Retry": {
+          "max": 3,
+          "model": "α"
+        }
+      },
+      "applied": false
+    },
+    {
+      "id": "steer",
+      "admission_run": 1,
+      "closed": false,
+      "run": 2,
+      "sequence": 3,
+      "principal": "fixture",
+      "scope": "fixture",
+      "kind": {
+        "Steer": {
+          "id": "steer",
+          "role": "User",
+          "content": [
+            {
+              "Text": "line one\nline two"
+            },
+            {
+              "Image": {
+                "mime": "image/png",
+                "source": "AA=="
+              }
+            },
+            {
+              "Text": "quote \" and \\ 🦀"
+            },
+            {
+              "Image": {
+                "mime": "image/jpeg",
+                "source": "AA=="
+              }
+            }
+          ],
+          "metadata": {}
+        }
+      },
+      "applied": false
+    },
+    {
+      "id": "follow",
+      "admission_run": 1,
+      "closed": false,
+      "run": 2,
+      "sequence": 4,
+      "principal": "fixture",
+      "scope": "fixture",
+      "kind": {
+        "FollowUp": {
+          "id": "follow",
+          "role": "User",
+          "content": [
+            {
+              "Text": "follow"
+            }
+          ],
+          "metadata": {
+            "runtime.replay.v2": {
+              "role": "user",
+              "shape": "text",
+              "timestamp": 0
+            }
+          }
+        }
+      },
+      "applied": false
+    },
+    {
+      "id": "mail",
+      "admission_run": 1,
+      "closed": false,
+      "run": 2,
+      "sequence": 5,
+      "principal": "fixture",
+      "scope": "fixture",
+      "kind": {
+        "Observation": {
+          "id": "mail",
+          "role": "User",
+          "content": [
+            {
+              "Text": "mail-body"
+            }
+          ],
+          "metadata": {
+            "runtime.external-input.v1": {
+              "sender": "agent"
+            }
+          }
+        }
+      },
+      "applied": false
+    }
+  ],
+  "tools": [],
+  "unknown_archive": [],
+  "erased_unknown": [],
+  "interrupted": [],
+  "pending_interruption": null,
+  "events": [
+    {
+      "sequence": 3,
+      "run": 0,
+      "epoch": 0,
+      "kind": {
+        "Accepted": {
+          "id": "input:1812db3b-3539-45d6-b971-282a7f2163cc",
+          "run": 1,
+          "sequence": 1
+        }
+      }
+    },
+    {
+      "sequence": 6,
+      "run": 1,
+      "epoch": 1,
+      "kind": {
+        "Applied": {
+          "id": "input:1812db3b-3539-45d6-b971-282a7f2163cc",
+          "sequence": 1
+        }
+      }
+    },
+    {
+      "sequence": 10,
+      "run": 1,
+      "epoch": 2,
+      "kind": {
+        "Accepted": {
+          "id": "composition:retry:2",
+          "run": 2,
+          "sequence": 2
+        }
+      }
+    },
+    {
+      "sequence": 11,
+      "run": 1,
+      "epoch": 2,
+      "kind": {
+        "HistoryEdited": {
+          "kind": "Retract",
+          "retained": 1
+        }
+      }
+    },
+    {
+      "sequence": 12,
+      "run": 1,
+      "epoch": 2,
+      "kind": {
+        "Accepted": {
+          "id": "steer",
+          "run": 2,
+          "sequence": 3
+        }
+      }
+    },
+    {
+      "sequence": 13,
+      "run": 1,
+      "epoch": 2,
+      "kind": {
+        "Accepted": {
+          "id": "follow",
+          "run": 2,
+          "sequence": 4
+        }
+      }
+    },
+    {
+      "sequence": 14,
+      "run": 1,
+      "epoch": 2,
+      "kind": {
+        "Accepted": {
+          "id": "mail",
+          "run": 2,
+          "sequence": 5
+        }
+      }
+    }
+  ],
+  "host": {
+    "sawyer.header.v1": {
+      "created_at": "created",
+      "cwd": "fixture",
+      "id": "composition",
+      "name": null,
+      "parent_id": null,
+      "parent_session_path": null,
+      "updated_at": "created"
+    },
+    "sawyer.settings.v1": {
+      "active_tool_names": null,
+      "model": null,
+      "thinking_level": null
+    },
+    "sawyer.tree.v1": {
+      "parents": {},
+      "records": [],
+      "timestamps": {}
+    }
+  }
+}

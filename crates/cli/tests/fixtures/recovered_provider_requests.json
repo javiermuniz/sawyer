@@ -1,0 +1,169 @@
+{
+  "anthropic-messages": {
+    "max_tokens": 512,
+    "messages": [
+      {
+        "content": [
+          {
+            "text": "old",
+            "type": "text"
+          }
+        ],
+        "role": "user"
+      },
+      {
+        "content": [
+          {
+            "id": "unknown",
+            "input": {},
+            "name": "echo",
+            "type": "tool_use"
+          }
+        ],
+        "role": "assistant"
+      },
+      {
+        "content": [
+          {
+            "content": [
+              {
+                "text": "The outcome of this action is unknown. It may have completed before its result was lost. This message does not establish success or failure. The action has not been automatically retried. Check what happened before proposing to repeat it.",
+                "type": "text"
+              }
+            ],
+            "is_error": true,
+            "tool_use_id": "unknown",
+            "type": "tool_result"
+          },
+          {
+            "text": "held",
+            "type": "text"
+          },
+          {
+            "cache_control": {
+              "type": "ephemeral"
+            },
+            "text": "SYNTHETIC INPUT",
+            "type": "text"
+          }
+        ],
+        "role": "user"
+      }
+    ],
+    "model": "fixture",
+    "stream": true,
+    "system": [
+      {
+        "cache_control": {
+          "type": "ephemeral"
+        },
+        "text": "SYNTHETIC SYSTEM",
+        "type": "text"
+      }
+    ]
+  },
+  "openai-completions": {
+    "max_tokens": 512,
+    "messages": [
+      {
+        "content": "SYNTHETIC SYSTEM",
+        "role": "system"
+      },
+      {
+        "content": "old",
+        "role": "user"
+      },
+      {
+        "content": null,
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "function": {
+              "arguments": "{}",
+              "name": "echo"
+            },
+            "id": "unknown",
+            "type": "function"
+          }
+        ]
+      },
+      {
+        "content": "The outcome of this action is unknown. It may have completed before its result was lost. This message does not establish success or failure. The action has not been automatically retried. Check what happened before proposing to repeat it.",
+        "role": "tool",
+        "tool_call_id": "unknown"
+      },
+      {
+        "content": "held",
+        "role": "user"
+      },
+      {
+        "content": "SYNTHETIC INPUT",
+        "role": "user"
+      }
+    ],
+    "model": "fixture",
+    "prompt_cache_key": "composition",
+    "stream": true,
+    "stream_options": {
+      "include_usage": true
+    }
+  },
+  "openai-responses": {
+    "include": [
+      "reasoning.encrypted_content"
+    ],
+    "input": [
+      {
+        "content": "SYNTHETIC SYSTEM",
+        "role": "developer"
+      },
+      {
+        "content": [
+          {
+            "text": "old",
+            "type": "input_text"
+          }
+        ],
+        "role": "user"
+      },
+      {
+        "arguments": "{}",
+        "call_id": "unknown",
+        "name": "echo",
+        "type": "function_call"
+      },
+      {
+        "call_id": "unknown",
+        "output": [
+          {
+            "text": "The outcome of this action is unknown. It may have completed before its result was lost. This message does not establish success or failure. The action has not been automatically retried. Check what happened before proposing to repeat it.",
+            "type": "input_text"
+          }
+        ],
+        "type": "function_call_output"
+      },
+      {
+        "content": [
+          {
+            "text": "held",
+            "type": "input_text"
+          }
+        ],
+        "role": "user"
+      },
+      {
+        "content": [
+          {
+            "text": "SYNTHETIC INPUT",
+            "type": "input_text"
+          }
+        ],
+        "role": "user"
+      }
+    ],
+    "model": "fixture",
+    "prompt_cache_key": "composition",
+    "store": false,
+    "stream": true
+  }
+}

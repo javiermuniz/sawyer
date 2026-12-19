@@ -1,0 +1,30 @@
+[package]
+name = "sawyer-codebench"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Benchmark harness that compares Sawyer code mode with direct tool calls."
+readme = "README.md"
+publish = false
+
+[lib]
+name = "sawyer_codebench"
+
+[[bin]]
+name = "sawyer-codebench"
+path = "src/main.rs"
+
+# The harness starts the `sawyer` binary and reads its JSON events, so it can
+# measure any Sawyer build. It links no agent code.
+[dependencies]
+# Only for `subprocess_command`: the workspace builds each process there.
+sawyer-tools = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

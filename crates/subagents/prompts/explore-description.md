@@ -1,0 +1,1 @@
+Read-only code search. Specify the search scope and depth (quick, medium, or very thorough). Ask for a short answer with paths and line numbers. It reads excerpts, not whole files. Do not use it for code review, design audits, or consistency checks.

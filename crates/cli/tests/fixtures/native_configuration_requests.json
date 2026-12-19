@@ -1,0 +1,889 @@
+{
+  "openai-completions": {
+    "empty_system": [
+      [
+        "/v1/chat/completions",
+        {
+          "max_tokens": 137,
+          "messages": [
+            {
+              "content": "new question",
+              "role": "user"
+            }
+          ],
+          "model": "fixture",
+          "stream": true,
+          "stream_options": {
+            "include_usage": true
+          }
+        },
+        []
+      ]
+    ],
+    "tagged": [
+      [
+        "/v1/chat/completions",
+        {
+          "max_tokens": 137,
+          "messages": [
+            {
+              "content": "main system",
+              "role": "system"
+            },
+            {
+              "content": "new question",
+              "role": "user"
+            }
+          ],
+          "model": "fixture",
+          "prompt_cache_key": "session",
+          "stream": true,
+          "stream_options": {
+            "include_usage": true
+          }
+        },
+        [
+          [
+            "x-sawyer-parent-session-id",
+            "parent"
+          ],
+          [
+            "x-sawyer-session-id",
+            "session"
+          ],
+          [
+            "x-sawyer-subagent-id",
+            "child"
+          ],
+          [
+            "x-session-affinity",
+            "session"
+          ]
+        ]
+      ]
+    ],
+    "summary": [
+      [
+        "/v1/chat/completions",
+        {
+          "max_tokens": 102,
+          "messages": [
+            {
+              "content": "Summarize the provided coding conversation into a structured handoff note using the requested sections.\n\nDo not continue the conversation or answer questions from it. Output only the summary.",
+              "role": "system"
+            },
+            {
+              "content": "<conversation>\n[User]: __FIXTURE_OLD_CONTEXT__\n</conversation>\n\nWrite a concise handoff summary of the conversation above so the next agent can resume work without the full transcript.\n\nFollow these exact headings:\n\n## Goal\n<Primary objective of the user>\n\n## Constraints & Preferences\n- <Explicit limits, requirements, or user preferences, or \"(none)\">\n\n## Progress\n### Done\n- [x] <Finished tasks and verified changes>\n\n### In Progress\n- [ ] <Active work that is not yet complete>\n\n### Blocked\n- <Open blockers or failures, or \"(none)\">\n\n## Key Decisions\n- **<Decision>**: <Short reason>\n\n## Next Steps\n1. <Ordered actions required to finish the task>\n\n## Critical Context\n- <Essential facts, commands, or references needed to continue, or \"(none)\">\n\nKeep every section short and factual. Record exact file paths, symbol names, modified files, and error text.",
+              "role": "user"
+            }
+          ],
+          "model": "fixture",
+          "prompt_cache_key": "session",
+          "stream": true,
+          "stream_options": {
+            "include_usage": true
+          }
+        },
+        [
+          [
+            "x-sawyer-parent-session-id",
+            "parent"
+          ],
+          [
+            "x-sawyer-session-id",
+            "session"
+          ],
+          [
+            "x-sawyer-subagent-id",
+            "child"
+          ],
+          [
+            "x-session-affinity",
+            "session"
+          ]
+        ]
+      ],
+      [
+        "/v1/chat/completions",
+        {
+          "max_tokens": 137,
+          "messages": [
+            {
+              "content": "main system",
+              "role": "system"
+            },
+            {
+              "content": "The conversation history before this point was compacted into the following summary:\n\n<summary>\nvisible partial\n</summary>",
+              "role": "user"
+            },
+            {
+              "content": "old answer",
+              "role": "assistant"
+            },
+            {
+              "content": "new question",
+              "role": "user"
+            }
+          ],
+          "model": "fixture",
+          "prompt_cache_key": "session",
+          "stream": true,
+          "stream_options": {
+            "include_usage": true
+          }
+        },
+        [
+          [
+            "x-sawyer-parent-session-id",
+            "parent"
+          ],
+          [
+            "x-sawyer-session-id",
+            "session"
+          ],
+          [
+            "x-sawyer-subagent-id",
+            "child"
+          ],
+          [
+            "x-session-affinity",
+            "session"
+          ]
+        ]
+      ]
+    ],
+    "summary_reasoning": [
+      [
+        "/v1/chat/completions",
+        {
+          "max_tokens": 102,
+          "messages": [
+            {
+              "content": "Summarize the provided coding conversation into a structured handoff note using the requested sections.\n\nDo not continue the conversation or answer questions from it. Output only the summary.",
+              "role": "system"
+            },
+            {
+              "content": "<conversation>\n[User]: __FIXTURE_OLD_CONTEXT__\n</conversation>\n\nWrite a concise handoff summary of the conversation above so the next agent can resume work without the full transcript.\n\nFollow these exact headings:\n\n## Goal\n<Primary objective of the user>\n\n## Constraints & Preferences\n- <Explicit limits, requirements, or user preferences, or \"(none)\">\n\n## Progress\n### Done\n- [x] <Finished tasks and verified changes>\n\n### In Progress\n- [ ] <Active work that is not yet complete>\n\n### Blocked\n- <Open blockers or failures, or \"(none)\">\n\n## Key Decisions\n- **<Decision>**: <Short reason>\n\n## Next Steps\n1. <Ordered actions required to finish the task>\n\n## Critical Context\n- <Essential facts, commands, or references needed to continue, or \"(none)\">\n\nKeep every section short and factual. Record exact file paths, symbol names, modified files, and error text.",
+              "role": "user"
+            }
+          ],
+          "model": "fixture",
+          "prompt_cache_key": "session",
+          "stream": true,
+          "stream_options": {
+            "include_usage": true
+          }
+        },
+        [
+          [
+            "x-sawyer-parent-session-id",
+            "parent"
+          ],
+          [
+            "x-sawyer-session-id",
+            "session"
+          ],
+          [
+            "x-sawyer-subagent-id",
+            "child"
+          ],
+          [
+            "x-session-affinity",
+            "session"
+          ]
+        ]
+      ],
+      [
+        "/v1/chat/completions",
+        {
+          "max_tokens": 137,
+          "messages": [
+            {
+              "content": "main system",
+              "role": "system"
+            },
+            {
+              "content": "The conversation history before this point was compacted into the following summary:\n\n<summary>\nvisible partial\n</summary>",
+              "role": "user"
+            },
+            {
+              "content": "old answer",
+              "role": "assistant"
+            },
+            {
+              "content": "new question",
+              "role": "user"
+            }
+          ],
+          "model": "fixture",
+          "prompt_cache_key": "session",
+          "stream": true,
+          "stream_options": {
+            "include_usage": true
+          }
+        },
+        [
+          [
+            "x-sawyer-parent-session-id",
+            "parent"
+          ],
+          [
+            "x-sawyer-session-id",
+            "session"
+          ],
+          [
+            "x-sawyer-subagent-id",
+            "child"
+          ],
+          [
+            "x-session-affinity",
+            "session"
+          ]
+        ]
+      ]
+    ]
+  },
+  "openai-responses": {
+    "empty_system": [
+      [
+        "/v1/responses",
+        {
+          "include": [
+            "reasoning.encrypted_content"
+          ],
+          "input": [
+            {
+              "content": [
+                {
+                  "text": "new question",
+                  "type": "input_text"
+                }
+              ],
+              "role": "user"
+            }
+          ],
+          "max_output_tokens": 137,
+          "model": "fixture",
+          "store": false,
+          "stream": true,
+          "temperature": 0.25
+        },
+        []
+      ]
+    ],
+    "tagged": [
+      [
+        "/v1/responses",
+        {
+          "include": [
+            "reasoning.encrypted_content"
+          ],
+          "input": [
+            {
+              "content": "main system",
+              "role": "developer"
+            },
+            {
+              "content": [
+                {
+                  "text": "new question",
+                  "type": "input_text"
+                }
+              ],
+              "role": "user"
+            }
+          ],
+          "max_output_tokens": 137,
+          "model": "fixture",
+          "prompt_cache_key": "session",
+          "store": false,
+          "stream": true,
+          "temperature": 0.25
+        },
+        [
+          [
+            "x-sawyer-parent-session-id",
+            "parent"
+          ],
+          [
+            "x-sawyer-session-id",
+            "session"
+          ],
+          [
+            "x-sawyer-subagent-id",
+            "child"
+          ],
+          [
+            "x-session-affinity",
+            "session"
+          ]
+        ]
+      ]
+    ],
+    "summary": [
+      [
+        "/v1/responses",
+        {
+          "include": [
+            "reasoning.encrypted_content"
+          ],
+          "input": [
+            {
+              "content": "Summarize the provided coding conversation into a structured handoff note using the requested sections.\n\nDo not continue the conversation or answer questions from it. Output only the summary.",
+              "role": "developer"
+            },
+            {
+              "content": [
+                {
+                  "text": "<conversation>\n[User]: __FIXTURE_OLD_CONTEXT__\n</conversation>\n\nWrite a concise handoff summary of the conversation above so the next agent can resume work without the full transcript.\n\nFollow these exact headings:\n\n## Goal\n<Primary objective of the user>\n\n## Constraints & Preferences\n- <Explicit limits, requirements, or user preferences, or \"(none)\">\n\n## Progress\n### Done\n- [x] <Finished tasks and verified changes>\n\n### In Progress\n- [ ] <Active work that is not yet complete>\n\n### Blocked\n- <Open blockers or failures, or \"(none)\">\n\n## Key Decisions\n- **<Decision>**: <Short reason>\n\n## Next Steps\n1. <Ordered actions required to finish the task>\n\n## Critical Context\n- <Essential facts, commands, or references needed to continue, or \"(none)\">\n\nKeep every section short and factual. Record exact file paths, symbol names, modified files, and error text.",
+                  "type": "input_text"
+                }
+              ],
+              "role": "user"
+            }
+          ],
+          "max_output_tokens": 102,
+          "model": "fixture",
+          "prompt_cache_key": "session",
+          "store": false,
+          "stream": true
+        },
+        [
+          [
+            "x-sawyer-parent-session-id",
+            "parent"
+          ],
+          [
+            "x-sawyer-session-id",
+            "session"
+          ],
+          [
+            "x-sawyer-subagent-id",
+            "child"
+          ],
+          [
+            "x-session-affinity",
+            "session"
+          ]
+        ]
+      ],
+      [
+        "/v1/responses",
+        {
+          "include": [
+            "reasoning.encrypted_content"
+          ],
+          "input": [
+            {
+              "content": "main system",
+              "role": "developer"
+            },
+            {
+              "content": [
+                {
+                  "text": "The conversation history before this point was compacted into the following summary:\n\n<summary>\nvisible partial\n</summary>",
+                  "type": "input_text"
+                }
+              ],
+              "role": "user"
+            },
+            {
+              "content": [
+                {
+                  "text": "old answer",
+                  "type": "output_text"
+                }
+              ],
+              "role": "assistant"
+            },
+            {
+              "content": [
+                {
+                  "text": "new question",
+                  "type": "input_text"
+                }
+              ],
+              "role": "user"
+            }
+          ],
+          "max_output_tokens": 137,
+          "model": "fixture",
+          "prompt_cache_key": "session",
+          "store": false,
+          "stream": true,
+          "temperature": 0.25
+        },
+        [
+          [
+            "x-sawyer-parent-session-id",
+            "parent"
+          ],
+          [
+            "x-sawyer-session-id",
+            "session"
+          ],
+          [
+            "x-sawyer-subagent-id",
+            "child"
+          ],
+          [
+            "x-session-affinity",
+            "session"
+          ]
+        ]
+      ]
+    ],
+    "summary_reasoning": [
+      [
+        "/v1/responses",
+        {
+          "include": [
+            "reasoning.encrypted_content"
+          ],
+          "input": [
+            {
+              "content": "Summarize the provided coding conversation into a structured handoff note using the requested sections.\n\nDo not continue the conversation or answer questions from it. Output only the summary.",
+              "role": "developer"
+            },
+            {
+              "content": [
+                {
+                  "text": "<conversation>\n[User]: __FIXTURE_OLD_CONTEXT__\n</conversation>\n\nWrite a concise handoff summary of the conversation above so the next agent can resume work without the full transcript.\n\nFollow these exact headings:\n\n## Goal\n<Primary objective of the user>\n\n## Constraints & Preferences\n- <Explicit limits, requirements, or user preferences, or \"(none)\">\n\n## Progress\n### Done\n- [x] <Finished tasks and verified changes>\n\n### In Progress\n- [ ] <Active work that is not yet complete>\n\n### Blocked\n- <Open blockers or failures, or \"(none)\">\n\n## Key Decisions\n- **<Decision>**: <Short reason>\n\n## Next Steps\n1. <Ordered actions required to finish the task>\n\n## Critical Context\n- <Essential facts, commands, or references needed to continue, or \"(none)\">\n\nKeep every section short and factual. Record exact file paths, symbol names, modified files, and error text.",
+                  "type": "input_text"
+                }
+              ],
+              "role": "user"
+            }
+          ],
+          "max_output_tokens": 102,
+          "model": "fixture",
+          "prompt_cache_key": "session",
+          "store": false,
+          "stream": true
+        },
+        [
+          [
+            "x-sawyer-parent-session-id",
+            "parent"
+          ],
+          [
+            "x-sawyer-session-id",
+            "session"
+          ],
+          [
+            "x-sawyer-subagent-id",
+            "child"
+          ],
+          [
+            "x-session-affinity",
+            "session"
+          ]
+        ]
+      ],
+      [
+        "/v1/responses",
+        {
+          "include": [
+            "reasoning.encrypted_content"
+          ],
+          "input": [
+            {
+              "content": "main system",
+              "role": "developer"
+            },
+            {
+              "content": [
+                {
+                  "text": "The conversation history before this point was compacted into the following summary:\n\n<summary>\nvisible partial\n</summary>",
+                  "type": "input_text"
+                }
+              ],
+              "role": "user"
+            },
+            {
+              "content": [
+                {
+                  "text": "old answer",
+                  "type": "output_text"
+                }
+              ],
+              "role": "assistant"
+            },
+            {
+              "content": [
+                {
+                  "text": "new question",
+                  "type": "input_text"
+                }
+              ],
+              "role": "user"
+            }
+          ],
+          "max_output_tokens": 137,
+          "model": "fixture",
+          "prompt_cache_key": "session",
+          "store": false,
+          "stream": true,
+          "temperature": 0.25
+        },
+        [
+          [
+            "x-sawyer-parent-session-id",
+            "parent"
+          ],
+          [
+            "x-sawyer-session-id",
+            "session"
+          ],
+          [
+            "x-sawyer-subagent-id",
+            "child"
+          ],
+          [
+            "x-session-affinity",
+            "session"
+          ]
+        ]
+      ]
+    ]
+  },
+  "anthropic-messages": {
+    "empty_system": [
+      [
+        "/v1/messages",
+        {
+          "max_tokens": 17408,
+          "messages": [
+            {
+              "content": [
+                {
+                  "cache_control": {
+                    "type": "ephemeral"
+                  },
+                  "text": "new question",
+                  "type": "text"
+                }
+              ],
+              "role": "user"
+            }
+          ],
+          "model": "fixture",
+          "stream": true,
+          "thinking": {
+            "budget_tokens": 16384,
+            "display": "summarized",
+            "type": "enabled"
+          }
+        },
+        []
+      ]
+    ],
+    "tagged": [
+      [
+        "/v1/messages",
+        {
+          "max_tokens": 17408,
+          "messages": [
+            {
+              "content": [
+                {
+                  "cache_control": {
+                    "type": "ephemeral"
+                  },
+                  "text": "new question",
+                  "type": "text"
+                }
+              ],
+              "role": "user"
+            }
+          ],
+          "model": "fixture",
+          "stream": true,
+          "system": [
+            {
+              "cache_control": {
+                "type": "ephemeral"
+              },
+              "text": "main system",
+              "type": "text"
+            }
+          ],
+          "thinking": {
+            "budget_tokens": 16384,
+            "display": "summarized",
+            "type": "enabled"
+          }
+        },
+        [
+          [
+            "x-sawyer-parent-session-id",
+            "parent"
+          ],
+          [
+            "x-sawyer-session-id",
+            "session"
+          ],
+          [
+            "x-sawyer-subagent-id",
+            "child"
+          ],
+          [
+            "x-session-affinity",
+            "session"
+          ]
+        ]
+      ]
+    ],
+    "summary": [
+      [
+        "/v1/messages",
+        {
+          "max_tokens": 102,
+          "messages": [
+            {
+              "content": [
+                {
+                  "cache_control": {
+                    "type": "ephemeral"
+                  },
+                  "text": "<conversation>\n[User]: __FIXTURE_OLD_CONTEXT__\n</conversation>\n\nWrite a concise handoff summary of the conversation above so the next agent can resume work without the full transcript.\n\nFollow these exact headings:\n\n## Goal\n<Primary objective of the user>\n\n## Constraints & Preferences\n- <Explicit limits, requirements, or user preferences, or \"(none)\">\n\n## Progress\n### Done\n- [x] <Finished tasks and verified changes>\n\n### In Progress\n- [ ] <Active work that is not yet complete>\n\n### Blocked\n- <Open blockers or failures, or \"(none)\">\n\n## Key Decisions\n- **<Decision>**: <Short reason>\n\n## Next Steps\n1. <Ordered actions required to finish the task>\n\n## Critical Context\n- <Essential facts, commands, or references needed to continue, or \"(none)\">\n\nKeep every section short and factual. Record exact file paths, symbol names, modified files, and error text.",
+                  "type": "text"
+                }
+              ],
+              "role": "user"
+            }
+          ],
+          "model": "fixture",
+          "stream": true,
+          "system": [
+            {
+              "cache_control": {
+                "type": "ephemeral"
+              },
+              "text": "Summarize the provided coding conversation into a structured handoff note using the requested sections.\n\nDo not continue the conversation or answer questions from it. Output only the summary.",
+              "type": "text"
+            }
+          ]
+        },
+        [
+          [
+            "x-sawyer-parent-session-id",
+            "parent"
+          ],
+          [
+            "x-sawyer-session-id",
+            "session"
+          ],
+          [
+            "x-sawyer-subagent-id",
+            "child"
+          ],
+          [
+            "x-session-affinity",
+            "session"
+          ]
+        ]
+      ],
+      [
+        "/v1/messages",
+        {
+          "max_tokens": 17408,
+          "messages": [
+            {
+              "content": [
+                {
+                  "text": "The conversation history before this point was compacted into the following summary:\n\n<summary>\nvisible partial\n</summary>",
+                  "type": "text"
+                }
+              ],
+              "role": "user"
+            },
+            {
+              "content": [
+                {
+                  "text": "old answer",
+                  "type": "text"
+                }
+              ],
+              "role": "assistant"
+            },
+            {
+              "content": [
+                {
+                  "cache_control": {
+                    "type": "ephemeral"
+                  },
+                  "text": "new question",
+                  "type": "text"
+                }
+              ],
+              "role": "user"
+            }
+          ],
+          "model": "fixture",
+          "stream": true,
+          "system": [
+            {
+              "cache_control": {
+                "type": "ephemeral"
+              },
+              "text": "main system",
+              "type": "text"
+            }
+          ],
+          "thinking": {
+            "budget_tokens": 16384,
+            "display": "summarized",
+            "type": "enabled"
+          }
+        },
+        [
+          [
+            "x-sawyer-parent-session-id",
+            "parent"
+          ],
+          [
+            "x-sawyer-session-id",
+            "session"
+          ],
+          [
+            "x-sawyer-subagent-id",
+            "child"
+          ],
+          [
+            "x-session-affinity",
+            "session"
+          ]
+        ]
+      ]
+    ],
+    "summary_reasoning": [
+      [
+        "/v1/messages",
+        {
+          "max_tokens": 17408,
+          "messages": [
+            {
+              "content": [
+                {
+                  "cache_control": {
+                    "type": "ephemeral"
+                  },
+                  "text": "<conversation>\n[User]: __FIXTURE_OLD_CONTEXT__\n</conversation>\n\nWrite a concise handoff summary of the conversation above so the next agent can resume work without the full transcript.\n\nFollow these exact headings:\n\n## Goal\n<Primary objective of the user>\n\n## Constraints & Preferences\n- <Explicit limits, requirements, or user preferences, or \"(none)\">\n\n## Progress\n### Done\n- [x] <Finished tasks and verified changes>\n\n### In Progress\n- [ ] <Active work that is not yet complete>\n\n### Blocked\n- <Open blockers or failures, or \"(none)\">\n\n## Key Decisions\n- **<Decision>**: <Short reason>\n\n## Next Steps\n1. <Ordered actions required to finish the task>\n\n## Critical Context\n- <Essential facts, commands, or references needed to continue, or \"(none)\">\n\nKeep every section short and factual. Record exact file paths, symbol names, modified files, and error text.",
+                  "type": "text"
+                }
+              ],
+              "role": "user"
+            }
+          ],
+          "model": "fixture",
+          "stream": true,
+          "system": [
+            {
+              "cache_control": {
+                "type": "ephemeral"
+              },
+              "text": "Summarize the provided coding conversation into a structured handoff note using the requested sections.\n\nDo not continue the conversation or answer questions from it. Output only the summary.",
+              "type": "text"
+            }
+          ],
+          "thinking": {
+            "budget_tokens": 16384,
+            "display": "summarized",
+            "type": "enabled"
+          }
+        },
+        [
+          [
+            "x-sawyer-parent-session-id",
+            "parent"
+          ],
+          [
+            "x-sawyer-session-id",
+            "session"
+          ],
+          [
+            "x-sawyer-subagent-id",
+            "child"
+          ],
+          [
+            "x-session-affinity",
+            "session"
+          ]
+        ]
+      ],
+      [
+        "/v1/messages",
+        {
+          "max_tokens": 17408,
+          "messages": [
+            {
+              "content": [
+                {
+                  "text": "The conversation history before this point was compacted into the following summary:\n\n<summary>\nvisible partial\n</summary>",
+                  "type": "text"
+                }
+              ],
+              "role": "user"
+            },
+            {
+              "content": [
+                {
+                  "text": "old answer",
+                  "type": "text"
+                }
+              ],
+              "role": "assistant"
+            },
+            {
+              "content": [
+                {
+                  "cache_control": {
+                    "type": "ephemeral"
+                  },
+                  "text": "new question",
+                  "type": "text"
+                }
+              ],
+              "role": "user"
+            }
+          ],
+          "model": "fixture",
+          "stream": true,
+          "system": [
+            {
+              "cache_control": {
+                "type": "ephemeral"
+              },
+              "text": "main system",
+              "type": "text"
+            }
+          ],
+          "thinking": {
+            "budget_tokens": 16384,
+            "display": "summarized",
+            "type": "enabled"
+          }
+        },
+        [
+          [
+            "x-sawyer-parent-session-id",
+            "parent"
+          ],
+          [
+            "x-sawyer-session-id",
+            "session"
+          ],
+          [
+            "x-sawyer-subagent-id",
+            "child"
+          ],
+          [
+            "x-session-affinity",
+            "session"
+          ]
+        ]
+      ]
+    ]
+  }
+}

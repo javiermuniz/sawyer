@@ -1,0 +1,57 @@
+name: Website checks
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'website/**'
+      - '.github/workflows/website.yml'
+      - 'installers/**'
+      - 'crates/cli/src/args.rs'
+      - 'crates/cli/src/config/settings.rs'
+      - 'README.md'
+      - 'Cargo.toml'
+      - 'docs/installation.md'
+      - 'docs/privacy.md'
+      - 'docs/tool-trust.md'
+      - 'SECURITY.md'
+      - 'CONTRIBUTING.md'
+      - 'GOVERNANCE.md'
+      - 'CODE_OF_CONDUCT.md'
+      - 'LICENSE'
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Check offline preview or latest public stable release
+        type: choice
+        required: true
+        default: public
+        options: [public, stable]
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: website
+    env:
+      ASTRO_TELEMETRY_DISABLED: '1'
+      SITE_MODE: ${{ inputs.mode || 'public' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: ${{ inputs.mode == 'stable' && '0' || '1' }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - run: npx playwright install --with-deps chromium --only-shell
+      - run: npm run build
+      - run: npm run ui

@@ -1,0 +1,29 @@
+[package]
+name = "sawyer-skills"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Agent Skills discovery and prompt loading for Sawyer."
+readme = "../../README.md"
+keywords = ["ai", "agent", "coding-agent", "skills", "sawyer"]
+categories = ["development-tools"]
+
+[dependencies]
+sawyer-runtime-skills-fs = { workspace = true }
+sawyer-runtime-skills = { workspace = true }
+sawyer-runtime-interfaces = { workspace = true }
+futures = { workspace = true }
+# Library diagnostics — NEVER stderr. Like `sawyer-subagents`, this crate is
+# loaded at startup inside the TUI, where stderr shares the pty with the
+# alt-screen. With no subscriber installed these are no-ops; non-TUI modes can
+# route them to a file.
+tracing = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

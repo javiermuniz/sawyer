@@ -1,0 +1,1 @@
+the agent stopped at its output-token limit before it wrote any answer. Its whole output budget went to the response it never finished. Re-running the same request unchanged will most likely fail the same way. Narrow the task, split it across several agents, or ask for a shorter answer.

@@ -1,0 +1,80 @@
+{
+  "anthropic-messages": {
+    "path": "/v1/messages",
+    "body": {
+      "max_tokens": 512,
+      "messages": [
+        {
+          "content": [
+            {
+              "cache_control": {
+                "type": "ephemeral"
+              },
+              "text": "SYNTHETIC INPUT",
+              "type": "text"
+            }
+          ],
+          "role": "user"
+        }
+      ],
+      "model": "fixture",
+      "stream": true,
+      "system": [
+        {
+          "cache_control": {
+            "type": "ephemeral"
+          },
+          "text": "SYNTHETIC SYSTEM\nCurrent date: {DATE}\nCurrent working directory: {CWD}",
+          "type": "text"
+        }
+      ]
+    }
+  },
+  "openai-completions": {
+    "path": "/v1/chat/completions",
+    "body": {
+      "max_tokens": 512,
+      "messages": [
+        {
+          "content": "SYNTHETIC SYSTEM\nCurrent date: {DATE}\nCurrent working directory: {CWD}",
+          "role": "system"
+        },
+        {
+          "content": "SYNTHETIC INPUT",
+          "role": "user"
+        }
+      ],
+      "model": "fixture",
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      }
+    }
+  },
+  "openai-responses": {
+    "path": "/v1/responses",
+    "body": {
+      "include": [
+        "reasoning.encrypted_content"
+      ],
+      "input": [
+        {
+          "content": "SYNTHETIC SYSTEM\nCurrent date: {DATE}\nCurrent working directory: {CWD}",
+          "role": "developer"
+        },
+        {
+          "content": [
+            {
+              "text": "SYNTHETIC INPUT",
+              "type": "input_text"
+            }
+          ],
+          "role": "user"
+        }
+      ],
+      "model": "fixture",
+      "store": false,
+      "stream": true
+    }
+  }
+}

@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+
+export const repository = 'javiermuniz/sawyer'
+export const source = `https://github.com/${repository}`
+export const platforms = {
+  'aarch64-apple-darwin': 'macOS · Apple silicon',
+  'x86_64-apple-darwin': 'macOS · Intel',
+  'x86_64-pc-windows-msvc': 'Windows · x64',
+  'x86_64-unknown-linux-gnu': 'Linux · x64 · glibc',
+  'x86_64-unknown-linux-musl': 'Linux · x64 · musl',
+  'aarch64-unknown-linux-musl': 'Linux · ARM64 · musl',
+}
+const manifest = 'manifest.json'
+const sums = 'SHA256SUMS.txt'
+const hash = (bytes) => 'sha256:' + createHash('sha256').update(bytes).digest('hex')
+
+async function get(url, asset = false) {
+  const options = { redirect: 'manual', signal: AbortSignal.timeout(15000) }
+  let response = await fetch(url, options)
+  if (asset && response.status === 302) {
+    const location = new URL(response.headers.get('location'))
+    assert.equal(location.origin, 'https://release-assets.githubusercontent.com')
+    response = await fetch(location, options)
+  }
+  assert.equal(response.status, 200, `Cannot load ${url}: ${response.status}`)
+  return Buffer.from(await response.arrayBuffer())
+}
+
+export async function stable(load = get) {
+  const release = JSON.parse(await load(`https://api.github.com/repos/${repository}/releases/latest`))
+  const tag = release.tag_name
+  assert.equal(release.immutable, true)
+  assert.equal(release.draft, false)
+  assert.equal(release.prerelease, false)
+  assert.match(tag, /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/)
+  const notes = `${source}/releases/tag/${tag}`
+  assert.equal(release.html_url, notes)
+  const url = (name) => `${source}/releases/download/${tag}/${name}`
+  function check(name, digest) {
+    const matches = release.assets.filter((asset) => asset.name === name)
+    assert.equal(matches.length, 1, `Expected one ${name}`)
+    const [asset] = matches
+    assert.equal(asset.state, 'uploaded')
+    assert(asset.size > 0)
+    assert.equal(asset.browser_download_url, url(name))
+    assert.equal(asset.digest, digest)
+  }
+  const raw = await load(url(manifest), true)
+  check(manifest, hash(raw))
+  const data = JSON.parse(raw)
+  assert.equal(data.schema, 1)
+  assert.equal(data.protocol_version, 1)
+  assert.equal(data.repository, repository)
+  assert.equal(data.release, tag)
+  assert.equal(`v${data.version}`, tag)
+  for (const revision of [data.commit, data.runtime_commit]) assert.match(revision, /^[a-f0-9]{40}$/)
+  assert.deepEqual(Object.keys(data.assets).sort(), Object.keys(platforms).sort())
+  const text = await load(url(sums), true)
+  check(sums, hash(text))
+  const lines = text.toString().trimEnd().split(/\r?\n/)
+  assert.equal(lines.length, Object.keys(platforms).length)
+  const files = Object.entries(platforms).map(([target, label]) => {
+    const name = `sawyer-${target}.${target.includes('windows') ? 'zip' : 'tar.gz'}`
+    assert.equal(data.assets[target], name)
+    const sha = lines.find((line) => line.slice(64) === `  ${name}`)?.slice(0, 64)
+    assert.match(sha, /^[a-f0-9]{64}$/)
+    check(name, `sha256:${sha}`)
+    return { name, label, sha, url: url(name) }
+  })
+  return { tag, notes, files, manifest: url(manifest), sums: url(sums), commit: data.commit }
+}

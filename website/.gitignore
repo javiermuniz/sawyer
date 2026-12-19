@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.astro/
+.generated/
+test-results/
+playwright-report/
+src/content/docs/docs/cli.md
+src/content/docs/docs/settings.md
+src/content/docs/docs/project/
+src/content/docs/docs/rehearsal.md
+public/install.sh
+public/install.ps1

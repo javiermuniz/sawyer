@@ -1,0 +1,39 @@
+---
+import { checklist, release } from '../.generated/site.json'
+import { source } from '../scripts/release.mjs'
+import './site.css'
+const { title, description } = Astro.props
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width" />
+    <meta name="description" content={description} />
+    <link rel="canonical" href={new URL(Astro.url.pathname, Astro.site)} />
+    <link rel="icon" href="/mark.svg" />
+    {!release && <meta name="robots" content="noindex,nofollow" />}
+    <title>{title} · Sawyer</title>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header>
+      <a class="brand" href="/"><img src="/mark.svg" alt="" width="38" height="38" />Sawyer</a>
+      <nav aria-label="Main">
+        <a href="/docs/">Docs</a><a href="/download/">Downloads</a>
+        {checklist
+          ? <a href="/testing/" aria-current={Astro.url.pathname === '/testing/' ? 'page' : undefined}>Preview checklist</a>
+          : <a href={source}>GitHub ↗</a>}
+      </nav>
+    </header>
+    <main id="main" data-pagefind-body><slot /></main>
+    <footer>
+      <a href="/docs/project/license/">Sawyer / AGPL-3.0-only</a>
+      <a href="/notices.txt">Website notices</a>
+      <a href="/changelog/">{release?.tag ?? 'Pre-release'} · Changelog</a>
+      <a href="/docs/project/privacy/">Privacy</a>
+      <a href="/docs/project/security/">Security</a>
+      <a href="/docs/project/contributing/">Contribute</a>
+    </footer>
+  </body>
+</html>

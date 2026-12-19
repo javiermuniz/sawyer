@@ -1,0 +1,32 @@
+[package]
+name = "sawyer-membench"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Exact allocation measurements for Sawyer hot paths. Tests only."
+publish = false
+
+[dependencies]
+
+[dev-dependencies]
+sawyer-runtime-interfaces = { workspace = true }
+sawyer-runtime-host = { workspace = true }
+sawyer-runtime-messages = { workspace = true }
+sawyer-runtime = { workspace = true, features = ["test-support"] }
+sawyer-ai = { workspace = true, features = ["test-support"] }
+sawyer-agent = { workspace = true, features = ["legacy-test-support"] }
+sawyer-runtime-session = { workspace = true }
+sawyer-tools = { workspace = true }
+serde_json = { workspace = true }
+futures = { workspace = true }
+tokio = { workspace = true }
+tempfile = { workspace = true }
+async-trait = { workspace = true }
+# The same build as the CLI, to measure what its syntax assets hold.
+syntect = { version = "5", default-features = false, features = ["default-syntaxes", "regex-fancy"] }
+
+[lints]
+workspace = true

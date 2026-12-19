@@ -1,0 +1,303 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Full main commit for a development build (defaults to the selected main revision)
+        type: string
+      publish:
+        description: Publish a development prerelease from main (otherwise only upload workflow artifacts)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_BUILD_JOBS: '2'
+  CARGO_NET_GIT_FETCH_WITH_CLI: 'true'
+  RUSTUP_TOOLCHAIN: '1.96.1'
+  PUBLIC_STABLE: ${{ github.repository == 'javiermuniz/sawyer' && github.event_name == 'push' }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  prepare:
+    if: >-
+      !github.event.repository.fork &&
+      github.repository == 'javiermuniz/sawyer' &&
+      ((github.event_name == 'push' && !github.event.deleted) ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      commit: ${{ steps.plan.outputs.commit }}
+      tag: ${{ steps.plan.outputs.tag }}
+      version: ${{ steps.plan.outputs.version }}
+      public: ${{ env.PUBLIC_STABLE }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Resolve a trusted main revision
+        id: plan
+        env:
+          REVISION: ${{ inputs.revision }}
+          APPROVED: ${{ vars.PUBLIC_RELEASE_COMMIT }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            test "$GITHUB_REF_PROTECTED" = true
+          fi
+          python3 .github/scripts/binaries.py prepare
+          if [[ "$PUBLIC_STABLE" == true ]]; then
+            test "$APPROVED" = "$(git rev-parse HEAD)"
+          fi
+      - name: Require successful main push CI
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ steps.plan.outputs.commit }}
+        run: python3 .github/scripts/publish.py qualify
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: release-manifest
+          path: manifest.json
+          if-no-files-found: error
+
+  build:
+    needs: prepare
+    name: Build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy: &targets
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            os: macos-15
+            sign: true
+          - target: x86_64-apple-darwin
+            os: macos-15-intel
+            sign: true
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-22.04
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-24.04
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-24.04-arm
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            sign: true
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          path: source
+          ref: ${{ needs.prepare.outputs.commit }}
+          persist-credentials: false
+      - shell: bash
+        run: rustup toolchain install 1.96.1 --profile minimal --target '${{ matrix.target }}'
+      - name: Install native musl tools
+        if: endsWith(matrix.target, '-musl')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends musl-tools
+      - name: Build locked source
+        working-directory: source
+        shell: bash
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '11.0'
+        run: cargo build --release --locked --bin sawyer --target '${{ matrix.target }}'
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: raw-${{ matrix.target }}
+          path: source/target/${{ matrix.target }}/release/${{ runner.os == 'Windows' && 'sawyer.exe' || 'sawyer' }}
+          if-no-files-found: error
+
+  evidence:
+    needs: prepare
+    if: needs.prepare.outputs.public == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.96.1 --profile minimal
+      - run: python3 .github/scripts/evidence.py
+      - run: cargo install cargo-audit --locked --version 0.23.0
+      - run: python3 .github/scripts/audit.py
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: release-evidence
+          path: dist/*
+          if-no-files-found: error
+
+  apple:
+    needs: [prepare, build, evidence]
+    if: needs.prepare.outputs.public == 'true'
+    environment: apple-signing
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            os: macos-15
+          - target: x86_64-apple-darwin
+            os: macos-15-intel
+    runs-on: ${{ matrix.os }}
+    steps:
+      - &scripts
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: raw-${{ matrix.target }}
+          path: input
+      - run: bash .github/scripts/sign-macos.sh
+        env:
+          DEVELOPER_ID_P12: ${{ secrets.DEVELOPER_ID_P12 }}
+          P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
+          NOTARY_P8: ${{ secrets.NOTARY_P8 }}
+          NOTARY_KEY_ID: ${{ vars.NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ vars.NOTARY_ISSUER }}
+          DEVELOPER_ID: ${{ vars.DEVELOPER_ID }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: signed-${{ matrix.target }}
+          path: input/sawyer
+          if-no-files-found: error
+
+  windows:
+    needs: [prepare, build, evidence]
+    if: needs.prepare.outputs.public == 'true'
+    environment: windows-signing
+    runs-on: windows-latest
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: raw-x86_64-pc-windows-msvc
+          path: input
+      - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - uses: azure/artifact-signing-action@b443cf8ea4124818d2ea9f043cba29fc3ec47b16 # v1
+        with:
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGNING_PROFILE }}
+          files: ${{ github.workspace }}\input\sawyer.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Check timestamp and publisher
+        env:
+          PUBLISHER: ${{ vars.WINDOWS_PUBLISHER }}
+        run: |
+          $sig = Get-AuthenticodeSignature input\sawyer.exe
+          if (!$env:PUBLISHER -or $sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate -or
+              $sig.SignerCertificate.Subject -cne $env:PUBLISHER) { throw 'Invalid Authenticode identity' }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: signed-x86_64-pc-windows-msvc
+          path: input/sawyer.exe
+          if-no-files-found: error
+
+  package:
+    needs: [prepare, build, apple, windows, evidence]
+    if: >-
+      !cancelled() && needs.build.result == 'success' && needs.prepare.result == 'success' &&
+      (needs.prepare.outputs.public == 'false' ||
+       (needs.apple.result == 'success' && needs.windows.result == 'success' && needs.evidence.result == 'success'))
+    strategy: *targets
+    runs-on: ${{ matrix.os }}
+    steps:
+      - *scripts
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: ${{ needs.prepare.outputs.public == 'true' && matrix.sign && 'signed' || 'raw' }}-${{ matrix.target }}
+          path: source/target/${{ matrix.target }}/release
+      - name: Package and exercise the extracted executable
+        shell: bash
+        run: python .github/scripts/binaries.py package ${{ matrix.target }} ${{ needs.prepare.outputs.version }}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: release-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  inventory:
+    needs: package
+    if: "!cancelled() && needs.package.result == 'success'"
+    runs-on: ubuntu-24.04
+    steps:
+      - *scripts
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+      - run: |
+          python3 .github/scripts/binaries.py inventory
+          (cd dist && sha256sum sawyer-*.tar.gz sawyer-*.zip) > sums
+          mv sums dist/SHA256SUMS.txt
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: candidate
+          path: dist/*
+          if-no-files-found: error
+
+  attest:
+    needs: [prepare, inventory]
+    if: needs.prepare.outputs.public == 'true'
+    runs-on: ubuntu-24.04
+    environment: provenance
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - &candidate
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: candidate
+          path: dist
+      - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
+        with:
+          subject-path: dist/*
+
+  publish:
+    needs: [prepare, inventory, attest]
+    if: >-
+      !cancelled() && needs.inventory.result == 'success' && needs.prepare.result == 'success' &&
+      (needs.prepare.outputs.public == 'false' || needs.attest.result == 'success') &&
+      (github.event_name == 'push' || (inputs.publish && github.ref == 'refs/heads/main'))
+    environment: ${{ github.event_name == 'push' && 'stable-release' || 'development-release' }}
+    concurrency: publish-${{ needs.prepare.outputs.tag }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - *scripts
+      - *candidate
+      - run: |
+          python3 .github/scripts/binaries.py inventory --final
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+      - name: Publish only a complete draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          COMMIT: ${{ needs.prepare.outputs.commit }}
+        run: python3 .github/scripts/publish.py publish

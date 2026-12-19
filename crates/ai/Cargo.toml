@@ -1,0 +1,34 @@
+[package]
+name = "sawyer-ai"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "LLM provider abstraction, streaming protocol, and transport adapters for Sawyer."
+readme = "../../README.md"
+keywords = ["ai", "llm", "agent", "streaming", "sawyer"]
+categories = ["development-tools", "asynchronous"]
+
+[features]
+test-support = []
+
+[dependencies]
+sawyer-runtime-providers = { workspace = true }
+sawyer-runtime-messages = { workspace = true }
+sawyer-runtime-interfaces = { workspace = true }
+serde_json = { workspace = true }
+futures = { workspace = true }
+async-stream = { workspace = true }
+reqwest = { workspace = true }
+thiserror = { workspace = true }
+[dev-dependencies]
+# Only for the #[ignore]'d live daemon smoke test.
+tokio = { workspace = true }
+proptest = { workspace = true }
+# The public wrapper upgrade characterization uses a local fake server.
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect", "handshake"] }
+
+[lints]
+workspace = true

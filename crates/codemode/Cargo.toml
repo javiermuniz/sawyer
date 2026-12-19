@@ -1,0 +1,49 @@
+[package]
+name = "sawyer-codemode"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Code mode for Sawyer: the exec tool and its embedded script engine."
+readme = "../../README.md"
+keywords = ["ai", "agent", "coding-agent", "sandbox", "sawyer"]
+categories = ["development-tools", "asynchronous"]
+
+[features]
+# Parts for the trace tests of a crate that runs scripts.
+test-support = []
+
+[dependencies]
+sawyer-tools = { workspace = true }
+# The display data of a nested call, for the failure report of a script.
+sawyer-agent = { workspace = true }
+sawyer-runtime-interfaces = { workspace = true }
+sawyer-runtime-messages = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+async-trait = { workspace = true }
+futures = { workspace = true }
+# The time limit timer and the limit on concurrent tool calls.
+tokio = { workspace = true }
+rquickjs = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+# The trace tests of this crate use the fixtures of this crate.
+sawyer-codemode = { path = ".", features = ["test-support"] }
+# The unit tests ask the real policy objects of a run for each call of a
+# script. The trace tests run the real controller.
+sawyer-agent = { workspace = true, features = ["test-support"] }
+sawyer-ai = { workspace = true, features = ["test-support"] }
+sawyer-runtime = { workspace = true }
+sawyer-runtime-host = { workspace = true }
+# The trace tests replay the Quint model `code_mode_calls.qnt`.
+quint-connect = "0.1.2"
+anyhow = { workspace = true }
+# The trace tests pause the clock of the runtime to find the idle point of a run.
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,13 @@
+<available_skills>
+Use the read tool to load a skill's file when the task matches its description.
+  <skill>
+    <name>a&amp;b&lt;c&gt;</name>
+    <description>use &quot;x&quot; &amp; &lt;y&gt; when &apos;z&apos;</description>
+    <location>/skills/a/SKILL.md</location>
+  </skill>
+  <skill>
+    <name>second</name>
+    <description>Résumé</description>
+    <location>/skills/b/SKILL.md</location>
+  </skill>
+</available_skills>

@@ -1,0 +1,5 @@
+# Prompt text and prompt fixtures are compared byte for byte. Pin them to LF.
+**/prompts/** text eol=lf
+crates/skills/src/fixtures/prompt-v1.txt text eol=lf
+*.sh text eol=lf
+/LICENSE text eol=lf

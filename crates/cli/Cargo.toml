@@ -1,0 +1,96 @@
+[package]
+name = "sawyer-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Sawyer coding agent CLI."
+readme = "../../README.md"
+keywords = ["ai", "agent", "coding-agent", "cli", "llm"]
+categories = ["command-line-utilities", "development-tools"]
+
+[[bin]]
+name = "sawyer"
+path = "src/main.rs"
+
+[dependencies]
+rmcp = { version = "=1.8.0", default-features = false, features = ["client", "transport-async-rw"] }
+sawyer-runtime-interfaces = { workspace = true }
+sawyer-runtime-mcp = { workspace = true }
+sawyer-runtime-host = { workspace = true }
+sawyer-ai = { workspace = true }
+sawyer-agent = { workspace = true }
+sawyer-runtime-session = { workspace = true }
+sawyer-tools = { workspace = true }
+# Code mode: the `exec` tool and its script engine.
+sawyer-codemode = { workspace = true }
+sawyer-subagents = { workspace = true }
+sawyer-skills = { workspace = true }
+tokio = { workspace = true }
+# The footer branch name, and the `.git` name the `@file` walk skips.
+sawyer-gitdir = { workspace = true }
+futures = { workspace = true }
+uuid = { workspace = true, features = ["serde"] }
+tempfile = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+# `config::paths::home_dir`'s fallback when `HOME` is unset (a GUI-launched
+# process on Windows).
+dirs = { workspace = true }
+# Fetch the branch brief from the launch endpoint.
+reqwest = { workspace = true }
+# Base64 for inline image attachments expanded from `@file` mentions.
+base64 = { workspace = true }
+ring = "0.17.14"
+rpassword = "7.5"
+keyring = { version = "3.6.3", features = ["apple-native", "windows-native", "async-secret-service", "async-io", "crypto-rust"] }
+# `unstable-rendered-line-info` exposes `Paragraph::line_count`, used to pin the
+# transcript scroll to the bottom by wrapped-row count (not logical lines).
+ratatui = { version = "0.30.2", default-features = false, features = [
+    "crossterm",
+    "unstable-rendered-line-info",
+] }
+# Use terminal scroll regions for `insert_before` to prevent flicker above the inline dock.
+ratatui-crossterm = { version = "0.1.2", features = ["scrolling-regions"] }
+pulldown-cmark = "0.12"
+# Sawyer supplies its own themes. Do not enable external YAML or plist loaders.
+syntect = { version = "5", default-features = false, features = ["default-syntaxes", "regex-fancy"] }
+unicode-width = "0.2"
+# Grapheme clusters (cursor movement) + word boundaries (Alt-arrow navigation).
+unicode-segmentation = { workspace = true }
+# `tcgetpgrp`/`getpgrp` for the interactive input thread's terminal-foreground
+# check (skip reading a tty we've been backgrounded off of — see `mod.rs`).
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
+
+# Windows has no CLI equivalent of `pbpaste`/`xclip -o` to shell out to for a
+# clipboard-text read (`clip.exe` is write-only) — read it via the Win32 API
+# instead. Pure FFI bindings, no build-script/native-lib requirement, so this
+# only compiles on Windows and never touches the macOS/Linux CI jobs.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+clipboard-win = "5.4"
+
+[dev-dependencies]
+quint-connect = "0.1.2"
+# A test tool of the code mode failure tests.
+async-trait = { workspace = true }
+sawyer-ai = { workspace = true, features = ["test-support"] }
+sawyer-agent = { workspace = true, features = ["legacy-test-support", "test-support"] }
+# The trace test of plan mode runs scripts with the engine of the fixtures.
+sawyer-codemode = { workspace = true, features = ["test-support"] }
+sawyer-gitdir = { workspace = true, features = ["test-support"] }
+# The ACP callback traces build the identity of a nested call of `exec`.
+sawyer-runtime = { workspace = true }
+proptest = { workspace = true }
+# The code mode benchmark harness. Its test runs the `sawyer` binary of this
+# crate against a loopback provider.
+sawyer-codebench = { path = "../codebench" }
+
+[target.'cfg(unix)'.dev-dependencies]
+rustix = { version = "=1.1.6", features = ["pipe", "stdio"] }
+
+[lints]
+workspace = true

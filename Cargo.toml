@@ -1,0 +1,79 @@
+[workspace]
+resolver = "2"
+members = ["crates/gitdir", "crates/ai", "crates/agent", "crates/tools", "crates/codemode", "crates/cli", "crates/subagents", "crates/skills", "crates/membench", "crates/codebench"]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+authors = ["Sawyer Contributors"]
+repository = "https://github.com/javiermuniz/sawyer"
+homepage = "https://sawyer.build"
+
+[workspace.dependencies]
+# Property-based tests (dev-dependency only).
+proptest = "1.12"
+# Internal workspace crates (path dependencies).
+sawyer-ai = { version = "0.2.0", path = "crates/ai" }
+sawyer-agent = { version = "0.2.0", path = "crates/agent" }
+sawyer-tools = { version = "0.2.0", path = "crates/tools" }
+sawyer-codemode = { version = "0.2.0", path = "crates/codemode" }
+sawyer-subagents = { version = "0.2.0", path = "crates/subagents" }
+sawyer-skills = { version = "0.2.0", path = "crates/skills" }
+sawyer-gitdir = { version = "0.2.0", path = "crates/gitdir" }
+
+# Shared agent runtime crates.
+sawyer-runtime = { version = "0.4.1", git = "https://github.com/javiermuniz/sawyer-runtime.git", tag = "v0.4.1" }
+sawyer-runtime-host = { version = "0.4.1", git = "https://github.com/javiermuniz/sawyer-runtime.git", tag = "v0.4.1" }
+sawyer-runtime-interfaces = { version = "0.4.1", git = "https://github.com/javiermuniz/sawyer-runtime.git", tag = "v0.4.1" }
+sawyer-runtime-mcp = { version = "0.4.1", git = "https://github.com/javiermuniz/sawyer-runtime.git", tag = "v0.4.1" }
+sawyer-runtime-messages = { version = "0.4.1", git = "https://github.com/javiermuniz/sawyer-runtime.git", tag = "v0.4.1" }
+sawyer-runtime-providers = { version = "0.4.1", git = "https://github.com/javiermuniz/sawyer-runtime.git", tag = "v0.4.1" }
+sawyer-runtime-session = { version = "0.4.1", git = "https://github.com/javiermuniz/sawyer-runtime.git", tag = "v0.4.1" }
+sawyer-runtime-session-traces = { version = "0.4.1", git = "https://github.com/javiermuniz/sawyer-runtime.git", tag = "v0.4.1" }
+sawyer-runtime-skills = { version = "0.4.1", git = "https://github.com/javiermuniz/sawyer-runtime.git", tag = "v0.4.1" }
+sawyer-runtime-skills-fs = { version = "0.4.1", git = "https://github.com/javiermuniz/sawyer-runtime.git", tag = "v0.4.1" }
+
+# Common third-party deps. Declared here so member crates opt in with
+# `dep = { workspace = true }`. Cargo only fetches the ones a member actually
+# references, so listing future deps here is free and documents intent.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+reqwest = { version = "0.12", default-features = false, features = ["stream", "json", "rustls-tls"] }
+futures = "0.3"
+futures-util = "0.3"
+async-stream = "0.3"
+async-trait = "0.1"
+thiserror = "2"
+anyhow = "1"
+tracing = "0.1"
+uuid = { version = "1", features = ["v4", "v7"] }
+dirs = "5"
+tempfile = "3"
+regex = "1"
+same-file = "1"
+base64 = "0.22"
+libc = "0.2"
+# YAML frontmatter parser for custom sub-agent definitions (`.sawyer/agents/*.md`).
+# Uses `serde_yaml_ng` because the original `serde_yaml` crate is archived.
+serde_yaml_ng = "0.10"
+# Grapheme + word segmentation for the interactive editor (cursor movement,
+# word navigation, paste-marker awareness).
+unicode-segmentation = "1"
+# NFD normalization for the read/edit path-resolution fallback: macOS stores
+# filenames decomposed, so a model's NFC path can miss the on-disk name.
+unicode-normalization = "0.1"
+# Embedded QuickJS for code mode (`exec`). The `futures` feature lets a
+# script await Rust host functions. The crate has pre-generated bindings for
+# all release targets, so the build needs a C compiler but not `bindgen`.
+rquickjs = { version = "0.15", features = ["futures"] }
+
+# Ban bare `.unwrap()` in non-test code. Tests allow `.unwrap()` through
+# `allow-unwrap-in-tests` in `clippy.toml`. Each crate opts in with
+# `[lints] workspace = true`.
+[workspace.lints.clippy]
+unwrap_used = "deny"
+
+[profile.release]
+opt-level = 2

@@ -1,0 +1,22 @@
+[package]
+name = "sawyer-gitdir"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Read Git worktree and reference metadata from the filesystem."
+readme = "../../README.md"
+keywords = ["git", "worktree", "sawyer", "agent"]
+categories = ["development-tools"]
+
+[features]
+test-support = []
+
+[dev-dependencies]
+proptest = { workspace = true }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true
