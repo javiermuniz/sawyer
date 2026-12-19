@@ -3,6 +3,17 @@ title: Maintenance and privacy
 description: Upgrade, roll back, uninstall and diagnose Sawyer.
 ---
 
+## Beta installations
+
+The beta installs separately. Repeat step 2 of [installation](/install/) in each new terminal. The beta uses `~/.sawyer-beta` when you set both variables as shown.
+
+Before removal, sign out with `"$SAWYER" logout` on macOS or Linux, or `& $SAWYER logout` in PowerShell. Stop Sawyer. Remove only the beta executable you installed:
+
+- macOS and Linux: `~/.local/bin/sawyer-beta`
+- Windows: `%LOCALAPPDATA%\Sawyer\bin\sawyer-beta.exe`
+
+Keep your settings and sessions. Stable update and rollback commands do not manage the beta.
+
 ## Source builds
 
 For a source build, keep the revision from `git rev-parse HEAD` with your backup. Review the new revision before you [rebuild Sawyer](/install/). Use the executable path from that checkout. Installer commands do not manage source builds.

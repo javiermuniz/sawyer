@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict'
 import { mkdir, readFile, writeFile, rm } from 'node:fs/promises'
 import { fromRelease } from './installers.mjs'
+import { beta } from './beta.mjs'
 import { stable } from './release.mjs'
 import { generateGuides } from './guides.mjs'
 
 const mode = process.env.SITE_MODE ?? 'public'
 assert(['public', 'stable'].includes(mode))
-const release = mode === 'stable' ? await stable() : null
-const installers = release ? fromRelease(release) : {}
+const release = mode === 'stable' ? await stable() : beta
+const installers = mode === 'stable' ? fromRelease(release) : {}
 for (const name of ['install.sh', 'install.ps1']) {
-  if (release) await writeFile(`public/${name}`, installers[name])
+  if (mode === 'stable') await writeFile(`public/${name}`, installers[name])
   else await rm(`public/${name}`, { force: true })
 }
 await mkdir('.generated', { recursive: true })

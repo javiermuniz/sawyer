@@ -26,3 +26,52 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           shellcheck installers/install.sh
+
+  beta:
+    name: Install public beta (${{ matrix.os }})
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      attestations: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, macos-15-intel, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.13'
+      - name: Fetch only the pinned installer revision
+        shell: bash
+        run: |
+          git init -q
+          git fetch --depth 1 https://github.com/javiermuniz/sawyer.git 60b57cb8b183ea4fb68603c21fc1ef846349d386
+          git checkout --detach 60b57cb8b183ea4fb68603c21fc1ef846349d386
+          gh --version
+      - name: Install and check the native release
+        if: runner.os != 'Windows'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -I installers/beta.py
+          unset GH_TOKEN
+          exe="$HOME/.local/bin/sawyer-beta"
+          test "$("$exe" --version)" = 'sawyer 0.2.0-beta.1'
+          if [[ $(uname -s) == Darwin ]]; then
+            lipo "$exe" -verify_arch "$(uname -m)"
+            codesign --verify --strict "$exe"
+            spctl --assess --type execute "$exe"
+          fi
+      - name: Install and check the native Windows release
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          py -3 -I installers/beta.py --publisher-sha256 3290445c10c23e3a11f6c6c9325e46d635074e5973a7567f58e0995466c8c461
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Remove-Item Env:GH_TOKEN
+          if ((& "$env:LOCALAPPDATA\Sawyer\bin\sawyer-beta.exe" --version) -ne 'sawyer 0.2.0-beta.1') { throw 'Wrong beta version' }

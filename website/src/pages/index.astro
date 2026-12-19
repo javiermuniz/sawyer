@@ -5,11 +5,11 @@ import { release } from '../../.generated/site.json'
 <Layout title="An open-source coding agent" description="Use Sawyer from your terminal, scripts or ACP editor. Run tools locally and choose the model that reads your code.">
   <section class="hero">
     <div>
-      <p class="eyebrow">{release ? 'Open-source coding agent' : 'Open-source preview'} / Rust</p>
+      <p class="eyebrow">{release.installer ? 'Open-source beta' : 'Open-source coding agent'} / Rust</p>
       <h1>Code from<br />the <em>terminal.</em></h1>
-      <p class="lead">Ask Sawyer to trace a bug, edit files and run tests in your working tree. Pick a local model or connect a remote provider.</p>
-      <div class="actions"><a class="button" href="/install/">{release ? `Install ${release.tag}` : 'Build from source'} →</a><a href="/docs/">Quickstart</a></div>
-      <p class="fine">macOS · Linux · Windows {release ? '' : ' / Source only'}</p>
+      <p class="lead">Ask Sawyer to trace a bug, edit files and run tests in your working tree. Use ChatGPT, OpenRouter or a local model.</p>
+      <div class="actions"><a class="button" href="/install/">{release.installer ? 'Install the beta' : `Install ${release.tag}`} →</a><a href="/docs/">Quickstart</a></div>
+      <p class="fine">macOS · Linux · Windows · <a href="/download/">{release.tag}</a></p>
     </div>
     <figure>
       <svg class="grain" aria-hidden="true" viewBox="0 0 600 500">

@@ -3,7 +3,7 @@ title: Quickstart
 description: Review a short JavaScript function with Sawyer.
 ---
 
-These examples follow the source checkout. Features can differ in a stable release.
+Start with [installation, sign-in and a first prompt](/install/). These examples use `sawyer`. For the beta, keep the same terminal open. Replace `sawyer` with `"$SAWYER"` on macOS or Linux, or `& $SAWYER` in PowerShell.
 
 ## Offline demo
 
