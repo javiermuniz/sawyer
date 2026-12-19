@@ -2,13 +2,19 @@
 
 This is a test release. It does not replace a stable installation. Use a disposable project. Sawyer can run commands and edit files with your permissions.
 
+Use the [corrected installer](https://github.com/javiermuniz/sawyer/blob/60b57cb8b183ea4fb68603c21fc1ef846349d386/installers/beta.py). The installer in the original tag uses a repository format that GitHub CLI rejects. The binaries and their source still come from `v0.2.0-beta.1`.
+
+Start in a trusted directory without a `sawyer-beta-src` subdirectory. If a command fails, stop.
+
 ### macOS and Linux
 
 Use Git, Python 3.11 or later, and a current GitHub CLI with `gh release verify-asset` and `gh attestation verify`. Sign in to GitHub before installation.
 
 ```sh
-git clone --depth 1 --branch v0.2.0-beta.1 https://github.com/javiermuniz/sawyer.git sawyer-beta-src
-cd sawyer-beta-src
+mkdir sawyer-beta-src && cd sawyer-beta-src
+git init -q
+git fetch --depth 1 https://github.com/javiermuniz/sawyer.git 60b57cb8b183ea4fb68603c21fc1ef846349d386
+git checkout --detach 60b57cb8b183ea4fb68603c21fc1ef846349d386
 python3 -I installers/beta.py
 export SAWYER_CONFIG_DIR="$HOME/.sawyer-beta"
 export SAWYER_SESSION_DIR="$SAWYER_CONFIG_DIR/sessions"
@@ -19,11 +25,15 @@ The installer selects the native archive. On Apple Silicon, run Terminal nativel
 
 ### Windows x64
 
-Use Python 3.11 or later, PowerShell 7, Git, and a current GitHub CLI. Get the approved certificate fingerprint separately from the maintainer. Never derive the expected fingerprint from the download.
+Use Python 3.11 or later, PowerShell 7, Git, and a current GitHub CLI. Sign in to GitHub before installation. Get the approved certificate SHA-256 fingerprint separately from the maintainer. Never derive the expected fingerprint from the download.
 
 ```powershell
-git clone --depth 1 --branch v0.2.0-beta.1 https://github.com/javiermuniz/sawyer.git sawyer-beta-src
+New-Item -ItemType Directory sawyer-beta-src -ErrorAction Stop | Out-Null
 Set-Location sawyer-beta-src
+git init -q
+git fetch --depth 1 https://github.com/javiermuniz/sawyer.git 60b57cb8b183ea4fb68603c21fc1ef846349d386
+git checkout --detach 60b57cb8b183ea4fb68603c21fc1ef846349d386
+$env:SAWYER_BETA_PUBLISHER_SHA256 = Read-Host 'Approved certificate SHA-256'
 py -3 -I installers/beta.py --publisher-sha256 $env:SAWYER_BETA_PUBLISHER_SHA256
 $env:SAWYER_CONFIG_DIR = "$HOME\.sawyer-beta"
 $env:SAWYER_SESSION_DIR = "$env:SAWYER_CONFIG_DIR\sessions"
