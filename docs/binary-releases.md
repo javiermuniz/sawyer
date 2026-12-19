@@ -33,7 +33,7 @@ Use the [beta installation instructions](https://github.com/javiermuniz/sawyer/b
 For this tag only, the sole maintainer must approve each protected job. Require that account for `beta-apple-signing`, `beta-windows-signing`, `beta-provenance`, and `beta-release`. Disable administrator bypass. Limit each environment to the exact tag. The stable environments remain separate.
 
 1. On a trusted machine, review `.github/scripts/configure_beta.py` from the approved checkout. Run `python3 -I .github/scripts/configure_beta.py apple` with the Apple credentials described below. Enter local file paths for the PKCS#12 and App Store Connect files. Enter the password only at the GitHub CLI prompt.
-2. For Windows, use a dedicated Azure identity with the signing role on the approved certificate profile only. Use issuer `https://token.actions.githubusercontent.com`, subject `repo:javiermuniz/sawyer:environment:beta-windows-signing`, and audience `api://AzureADTokenExchange`. Run `python3 -I .github/scripts/configure_beta.py windows`. Enter the exact publisher subject, not a display name. No Azure password is required.
+2. For Windows, use a dedicated Azure identity with the signing role on the approved certificate profile only. Use issuer `https://token.actions.githubusercontent.com` and audience `api://AzureADTokenExchange`. Use `beta-windows-signing` in the immutable subject described under Windows enrollment. Run `python3 -I .github/scripts/configure_beta.py windows`. Enter the exact publisher subject, not a display name. No Azure password is required.
 3. Check the main push CI, the release rehearsal, and the protected environments. Check that `gh api repos/javiermuniz/sawyer/immutable-releases --jq .enabled` returns `true`. The workflow token has no administrative access to this setting.
 4. Set `PUBLIC_BETA_COMMIT` to the approved full SHA only. Keep `PUBLIC_RELEASE_COMMIT` unset. Permit only the release operator to create the exact tag. Keep update and deletion blocked. Push the tag at that SHA.
 5. Check the workflow source before approving signing and provenance. Before approving publication, check the candidate inventory, signatures, source, and attestations. Record the Windows signer certificate SHA-256 from the checked candidate. Share it separately with testers.
@@ -91,8 +91,14 @@ If Gatekeeper blocks execution, stop promotion. Do not remove quarantine.
 
 Check [Artifact Signing eligibility](https://learn.microsoft.com/azure/artifact-signing/) for the publisher type and region.
 Complete public trust identity validation. Create a signing account and a public trust certificate profile.
-Grant the application only the signing role for that profile. Configure GitHub OIDC with audience `api://AzureADTokenExchange`.
-Restrict the subject to `repo:javiermuniz/sawyer:environment:windows-signing`. Do not store an Azure client secret.
+Grant only `Artifact Signing Certificate Profile Signer` on that certificate profile. Configure GitHub OIDC with audience `api://AzureADTokenExchange`.
+This repository uses immutable owner and repository IDs. Check both IDs before creating an exact federated credential:
+
+```sh
+gh api repos/javiermuniz/sawyer --jq '"repo:javiermuniz@\(.owner.id)/sawyer@\(.id):environment:beta-windows-signing"'
+```
+
+For stable releases, use `windows-signing` instead of `beta-windows-signing` in a separate credential. Do not store an Azure client secret.
 
 In `windows-signing`, set `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `SIGNING_ENDPOINT`, `SIGNING_ACCOUNT` and `SIGNING_PROFILE`.
 Set `WINDOWS_PUBLISHER` to the exact certificate subject from the approved profile.

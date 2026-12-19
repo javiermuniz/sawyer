@@ -78,7 +78,7 @@ class Fixtures(unittest.TestCase):
         if args[0] == 'attestation':
             self.assertEqual(args[1], 'verify')
             self.assertEqual(Path(args[2]).name, release.ASSETS[install.target()])
-            self.assertEqual(args[3:], ('--repo', 'github.com/javiermuniz/sawyer', '--source-ref',
+            self.assertEqual(args[3:], ('--repo', 'javiermuniz/sawyer', '--source-ref',
                                         'refs/tags/' + beta.TAG, '--source-digest', 'a' * 40,
                                         '--signer-workflow', 'javiermuniz/sawyer/.github/workflows/release.yml'))
             if self.fault == 'provenance':
