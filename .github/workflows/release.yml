@@ -63,7 +63,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ steps.plan.outputs.commit }}
         run: python3 .github/scripts/publish.py qualify
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-manifest
           path: manifest.json
@@ -111,7 +111,7 @@ jobs:
         env:
           MACOSX_DEPLOYMENT_TARGET: '11.0'
         run: cargo build --release --locked --bin sawyer --target '${{ matrix.target }}'
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: raw-${{ matrix.target }}
           path: source/target/${{ matrix.target }}/release/${{ runner.os == 'Windows' && 'sawyer.exe' || 'sawyer' }}
@@ -129,7 +129,7 @@ jobs:
       - run: python3 .github/scripts/evidence.py
       - run: cargo install cargo-audit --locked --version 0.23.0
       - run: python3 .github/scripts/audit.py
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-evidence
           path: dist/*
@@ -167,7 +167,7 @@ jobs:
           NOTARY_ISSUER: ${{ vars.NOTARY_ISSUER }}
           DEVELOPER_ID: ${{ vars.DEVELOPER_ID }}
           APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signed-${{ matrix.target }}
           path: input/sawyer
@@ -206,7 +206,7 @@ jobs:
           $sig = Get-AuthenticodeSignature input\sawyer.exe
           if (!$env:PUBLISHER -or $sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate -or
               $sig.SignerCertificate.Subject -cne $env:PUBLISHER) { throw 'Invalid Authenticode identity' }
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signed-x86_64-pc-windows-msvc
           path: input/sawyer.exe
@@ -232,7 +232,7 @@ jobs:
       - name: Package and exercise the extracted executable
         shell: bash
         run: python .github/scripts/binaries.py package ${{ matrix.target }} ${{ needs.prepare.outputs.version }}
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-${{ matrix.target }}
           path: dist/*
@@ -253,7 +253,7 @@ jobs:
           python3 .github/scripts/binaries.py inventory
           (cd dist && sha256sum sawyer-*.tar.gz sawyer-*.zip) > sums
           mv sums dist/SHA256SUMS.txt
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: candidate
           path: dist/*
