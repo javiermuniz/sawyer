@@ -24,6 +24,21 @@ Only public stable releases add `sawyer.cdx.json` and `NOTICES.txt` outside the 
 Both checksum lists cover exactly six archives. GitHub attestations cover every final public file, including the manifest, notices, SBOM, and checksum list.
 Before changing the manifest format, test both inventories with existing consumers.
 
+## First signed beta
+
+`v0.2.0-beta.1` is a prerelease. It must never become the latest stable release. It includes `source.tar.gz` in addition to the signed release inventory. The source archive contains the tagged checkout and locked Cargo sources. It has a separate attestation. Only the six executable archives belong in `SHA256SUMS.txt`.
+
+Use the [beta installation instructions](https://github.com/javiermuniz/sawyer/blob/main/.github/scripts/beta.md) only after publication. The stable installers reject the beta. Do not publish a development build as a substitute.
+
+For this tag only, the sole maintainer must approve each protected job. Require that account for `beta-apple-signing`, `beta-windows-signing`, `beta-provenance`, and `beta-release`. Disable administrator bypass. Limit each environment to the exact tag. The stable environments remain separate.
+
+1. On a trusted machine, review `.github/scripts/configure_beta.py` from the approved checkout. Run `python3 -I .github/scripts/configure_beta.py apple` with the Apple credentials described below. Enter local file paths for the PKCS#12 and App Store Connect files. Enter the password only at the GitHub CLI prompt.
+2. For Windows, use a dedicated Azure identity with the signing role on the approved certificate profile only. Use issuer `https://token.actions.githubusercontent.com`, subject `repo:javiermuniz/sawyer:environment:beta-windows-signing`, and audience `api://AzureADTokenExchange`. Run `python3 -I .github/scripts/configure_beta.py windows`. Enter the exact publisher subject, not a display name. No Azure password is required.
+3. Check the main push CI, the release rehearsal, and the protected environments. Check that `gh api repos/javiermuniz/sawyer/immutable-releases --jq .enabled` returns `true`. The workflow token has no administrative access to this setting.
+4. Set `PUBLIC_BETA_COMMIT` to the approved full SHA only. Keep `PUBLIC_RELEASE_COMMIT` unset. Permit only the release operator to create the exact tag. Keep update and deletion blocked. Push the tag at that SHA.
+5. Check the workflow source before approving signing and provenance. Before approving publication, check the candidate inventory, signatures, source, and attestations. Record the Windows signer certificate SHA-256 from the checked candidate. Share it separately with testers.
+6. Check the immutable prerelease, its downloads, and the absence of a new stable release. Clear `PUBLIC_BETA_COMMIT` after publication or cancellation.
+
 ## Development builds
 
 Select a main commit that passed CI. Run this command from the Sawyer repository:
@@ -33,7 +48,7 @@ gh workflow run release.yml --ref main -f revision=<full-main-sha>
 ```
 
 By default, this uploads only workflow artifacts. The `candidate` artifact contains the complete distribution.
-To publish a development prerelease, add `-f publish=true`.
+For a non-beta workspace version, add `-f publish=true` to publish a development prerelease.
 The prerelease name is `dev-<full-main-sha>`. It does not replace the latest stable release.
 
 ## Repository controls

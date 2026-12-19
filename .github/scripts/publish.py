@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from binaries import require
+from binaries import BETA_TAG, require
 
 
 REPO = 'repos/{owner}/{repo}/'
@@ -59,8 +59,10 @@ def publish(directory, tag, commit):
     matches = [r for page in pages for r in page if r['tag_name'] == tag]
     require(len(matches) <= 1, 'Ambiguous release')
     if not matches:
-        gh('release', 'create', tag, '--draft', '--verify-tag', '--title', 'Sawyer ' + tag,
-           '--prerelease' if dev else '--generate-notes')
+        options = ['--prerelease'] if dev else ['--generate-notes']
+        if tag == BETA_TAG:
+            options = ['--prerelease', '--notes-file', str(Path(__file__).with_name('beta.md'))]
+        gh('release', 'create', tag, '--draft', '--verify-tag', '--title', 'Sawyer ' + tag, *options)
         draft = json.loads(gh('release', 'view', tag, '--json', 'apiUrl'))
         release_id = int(draft['apiUrl'].rsplit('/', 1)[1])
         matches = [api(f'releases/{release_id}')]
@@ -75,9 +77,17 @@ def resume(draft, directory, tag, commit, digests):
     current = api(endpoint)
     require(not check_assets(current, tag, digests), 'Incomplete draft')
     require(api('commits/' + tag)['sha'] == commit, 'Tag moved during upload')
-    dev = tag.startswith('dev-')
+    preview = tag.startswith('dev-') or tag == BETA_TAG
     gh('api', '--method', 'PATCH', REPO + endpoint, '-F', 'draft=false',
-       '-F', f'prerelease={str(dev).lower()}', '-f', f'make_latest={str(not dev).lower()}')
+       '-F', f'prerelease={str(preview).lower()}', '-f', f'make_latest={str(not preview).lower()}')
+    if tag == BETA_TAG:
+        published = api(endpoint)
+        require(published['immutable'] is True and published['prerelease'] is True
+                and published['draft'] is False and published['tag_name'] == tag,
+                'Expected an immutable beta prerelease')
+        require(len(published['assets']) == len(digests) and
+                {a['name']: a['digest'] for a in published['assets']} == digests,
+                'Published beta assets differ from the checked draft')
 
 
 if __name__ == '__main__':

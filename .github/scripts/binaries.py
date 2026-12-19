@@ -25,6 +25,7 @@ def require(condition, reason):
 
 
 PUBLIC = 'javiermuniz/sawyer'
+BETA_TAG = 'v0.2.0-beta.1'
 EVIDENCE = {'sawyer.cdx.json', 'NOTICES.txt'}
 
 
@@ -36,7 +37,8 @@ def manifest(commit, tag, cargo, lock, repository=PUBLIC):
     require(repository == PUBLIC, 'Unexpected repository')
     require(re.fullmatch('[a-f0-9]{40}', commit), 'Expected a full source revision')
     version = cargo['workspace']['package']['version']
-    require(re.fullmatch(r'\d+\.\d+\.\d+', version), 'Invalid workspace version')
+    require(re.fullmatch(r'\d+\.\d+\.\d+', version) or 'v' + version == BETA_TAG,
+            'Invalid workspace version')
     require(tag in ('v' + version, 'dev-' + commit), 'Release name does not match the source')
     sources = {p.get('source', '') for p in lock['package']
                if p['name'] == 'sawyer-runtime' or p['name'].startswith('sawyer-runtime-')}
@@ -55,21 +57,22 @@ def prepare():
     def git(*args):
         return subprocess.check_output(['git', *args], text=True).strip()
 
-    stable = os.environ['GITHUB_EVENT_NAME'] == 'push'
-    require(os.environ['GITHUB_REF'].startswith('refs/tags/v') if stable else
+    tagged = os.environ['GITHUB_EVENT_NAME'] == 'push'
+    require(os.environ['GITHUB_REF'].startswith('refs/tags/v') if tagged else
             os.environ['GITHUB_REF'] == 'refs/heads/main', 'Expected a version tag or main dispatch')
     requested = os.environ.get('REVISION', '')
-    require(not stable or not requested, 'A release tag already selects its source')
+    require(not tagged or not requested, 'A release tag already selects its source')
     commit = requested or git('rev-parse', 'HEAD')
     require(re.fullmatch('[a-f0-9]{40}', commit), 'Expected a full source revision')
     require(commit in git('rev-list', '--first-parent', 'origin/main').splitlines(),
             'The source must be a main revision')
-    tag = os.environ['GITHUB_REF_NAME'] if stable else 'dev-' + commit
+    tag = os.environ['GITHUB_REF_NAME'] if tagged else 'dev-' + commit
     cargo, lock = (tomllib.loads(git('show', f'{commit}:Cargo.{suffix}')) for suffix in ('toml', 'lock'))
     data = manifest(commit, tag, cargo, lock, os.environ['GITHUB_REPOSITORY'])
     Path('manifest.json').write_text(json.dumps(data, indent=2, sort_keys=True) + '\n', encoding='utf-8')
     with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as out:
-        print(f'commit={commit}', f'tag={tag}', 'version=' + data['version'], sep='\n', file=out)
+        print(f'commit={commit}', f'tag={tag}', 'version=' + data['version'],
+              'beta=' + str(tag == BETA_TAG).lower(), sep='\n', file=out)
 
 
 def smoke(binary, version):
@@ -139,6 +142,9 @@ def inventory(directory, public=False, final=False):
     expected = {'manifest.json', *assets().values()}
     if public:
         expected.update(EVIDENCE)
+        if data['release'] == BETA_TAG:
+            require(data['version'] == BETA_TAG[1:], 'Beta version mismatch')
+            expected.add('source.tar.gz')
     if final:
         expected.add('SHA256SUMS.txt')
     require({p.name for p in directory.iterdir()} == expected and
@@ -161,4 +167,4 @@ if __name__ == '__main__':
     elif args.action == 'package':
         package(args.target, args.version, args.legacy)
     else:
-        inventory(Path('dist'), os.environ.get('PUBLIC_STABLE') == 'true', args.final)
+        inventory(Path('dist'), os.environ.get('PUBLIC_TAG') == 'true', args.final)

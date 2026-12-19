@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Prepared `0.2.0-beta.1` for six targets. The beta installer checks provenance and installs `sawyer-beta` separately from stable copies.
+
 - Sawyer uses GNU AGPL version 3 only (`AGPL-3.0-only`). The separate runtime retains its MIT license.
 
 - Updated Ratatui and Crossterm to use a patched `lru`. Removed unused syntax loaders.
