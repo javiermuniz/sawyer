@@ -1,5 +1,6 @@
 ---
 import Layout from '../Layout.astro'
+import Commands from '../Commands.astro'
 import { release } from '../../.generated/site.json'
 ---
 <Layout title="An open-source coding agent" description="Use Sawyer from your terminal, scripts or ACP editor. Run tools locally and choose the model that reads your code.">
@@ -9,7 +10,9 @@ import { release } from '../../.generated/site.json'
       <h1>Code from<br />the <em>terminal.</em></h1>
       <p class="lead">Ask Sawyer to trace a bug, edit files and run tests in your working tree. Use ChatGPT, OpenRouter or a local model.</p>
       <div class="actions"><a class="button" href="/install/">{release.installer ? 'Install the beta' : `Install ${release.tag}`} →</a><a href="/docs/">Quickstart</a></div>
-      <p class="fine">macOS · Linux · Windows · <a href="/download/">{release.tag}</a></p>
+      <p class="fine">macOS and Linux · <a href="/download/">{release.tag}</a></p>
+      <Commands command="curl -fsSL https://sawyer.build/install.sh | bash" />
+      <a href={release.installer ? '/install/#windows' : '/install/'}>Windows installation →</a>
     </div>
     <figure>
       <svg class="grain" aria-hidden="true" viewBox="0 0 600 500">

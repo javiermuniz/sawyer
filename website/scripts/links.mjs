@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { load } from 'cheerio'
 import { beta } from './beta.mjs'
+import { bootstrap } from './installers.mjs'
 import { source } from './release.mjs'
 
 const pages = new Map()
@@ -36,13 +37,15 @@ if (mode === 'public') {
   for (const file of readdirSync('dist', { recursive: true, withFileTypes: true })) {
     if (file.isDirectory()) continue
     assert(file.isFile(), `Unexpected entry: ${file.name}`)
-    const notice = file.name === 'notices.txt' && file.parentPath === 'dist'
-    assert(notice || /^(?:_headers|[\w.-]+\.(?:html|css|js|svg|xml|json|wasm|pagefind|pf_[a-z]+))$/.test(file.name), `Unexpected public asset: ${file.name}`)
+    const publicFile = ['notices.txt', 'install.sh'].includes(file.name) && file.parentPath === 'dist'
+    assert(publicFile || /^(?:_headers|[\w.-]+\.(?:html|css|js|svg|xml|json|wasm|pagefind|pf_[a-z]+))$/.test(file.name), `Unexpected public asset: ${file.name}`)
     const body = readFileSync(`${file.parentPath}/${file.name}`, 'utf8')
     assert(!/\/testing\/|\/docs\/rehearsal\/|Preview checklist|sawyer:preview:/i.test(body), `Internal content in ${file.name}`)
   }
 }
-for (const script of ['install.sh', 'install.ps1']) assert.equal(existsSync(`dist/${script}`), !preview)
+const { release } = JSON.parse(readFileSync('.generated/site.json'))
+assert.equal(readFileSync('dist/install.sh', 'utf8'), bootstrap(preview ? beta : release))
+for (const script of ['manage.sh', 'install.ps1']) assert.equal(existsSync(`dist/${script}`), !preview)
 for (const [path, $] of pages) {
   if (path !== '/404.html') assert.equal($('link[rel="canonical"]').attr('href'), origin + path)
   for (const node of $('[href],[src]')) {
@@ -54,7 +57,7 @@ for (const [path, $] of pages) {
       assert(sourceLinks.has(url.href), `${path}: unavailable ${href}`)
     }
     if (url.origin !== origin) continue
-    if (preview) assert(!/^\/install\.(?:ps1|sh)$/i.test(url.pathname), `${path}: forbidden ${href}`)
+    if (preview) assert(!/^\/(?:install\.ps1|manage\.sh)$/i.test(url.pathname), `${path}: forbidden ${href}`)
     const target = pages.get(url.pathname)
     assert(target || existsSync('dist' + url.pathname), `${path}: missing ${href}`)
     if (url.hash) {

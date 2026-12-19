@@ -9,4 +9,5 @@ src/content/docs/docs/settings.md
 src/content/docs/docs/project/
 src/content/docs/docs/rehearsal.md
 public/install.sh
+public/manage.sh
 public/install.ps1
