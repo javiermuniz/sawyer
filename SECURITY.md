@@ -1,6 +1,6 @@
 # Security policy
 
-Security fixes target the latest stable `0.x` release until the next stable release replaces it. Development builds and older versions receive no backports. Before the first public stable release, maintainers review reports against `main`.
+Security fixes target the latest stable `0.x` release until the next stable release replaces it. Development builds and older versions receive no backports. Before the first public stable release, maintainers review reports against `main` and the latest public beta. Report the release tag and installation method. Maintainers issue corrections in a new build. They do not replace published binaries.
 
 ## Report a vulnerability
 

@@ -37,11 +37,21 @@ if (mode === 'public') {
   for (const file of readdirSync('dist', { recursive: true, withFileTypes: true })) {
     if (file.isDirectory()) continue
     assert(file.isFile(), `Unexpected entry: ${file.name}`)
-    const publicFile = ['notices.txt', 'install.sh', 'setup.ps1'].includes(file.name) && file.parentPath === 'dist'
+    const publicFile = ['notices.txt', 'install.sh', 'setup.ps1', 'sawyer.png'].includes(file.name) && file.parentPath === 'dist'
     assert(publicFile || /^(?:_headers|[\w.-]+\.(?:html|css|js|svg|xml|json|wasm|pagefind|pf_[a-z]+))$/.test(file.name), `Unexpected public asset: ${file.name}`)
     const body = readFileSync(`${file.parentPath}/${file.name}`, 'utf8')
     assert(!/\/testing\/|\/docs\/rehearsal\/|Preview checklist|sawyer:preview:/i.test(body), `Internal content in ${file.name}`)
   }
+}
+const card = readFileSync('dist/sawyer.png')
+assert.equal(card.subarray(0, 8).toString('hex'), '89504e470d0a1a0a')
+assert.equal(card.readUInt32BE(16), 1200)
+assert.equal(card.readUInt32BE(20), 630)
+for (const route of ['/', '/download/', '/install/', '/changelog/']) {
+  const page = pages.get(route)
+  assert.equal(page('meta[property="og:image"]').attr('content'), origin + '/sawyer.png')
+  assert.equal(page('meta[property="og:url"]').attr('content'), origin + route)
+  assert.equal(page('meta[name="robots"]').attr('content'), preview ? 'noindex,nofollow' : undefined)
 }
 const { release } = JSON.parse(readFileSync('.generated/site.json'))
 assert.equal(readFileSync('dist/install.sh', 'utf8'), bootstrap(preview ? beta : release))

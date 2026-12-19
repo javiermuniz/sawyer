@@ -8,11 +8,12 @@ import { release } from '../../.generated/site.json'
     <div>
       <p class="eyebrow">{release.installer ? 'Open-source beta' : 'Open-source coding agent'} / Rust</p>
       <h1>Code from<br />the <em>terminal.</em></h1>
-      <p class="lead">Ask Sawyer to trace a bug, edit files and run tests in your working tree. Use ChatGPT, OpenRouter or a local model.</p>
+      <p class="lead">Trace a bug, edit files and run tests in your working tree. Bring an eligible ChatGPT plan, use OpenRouter or connect a local model. No Sawyer account required.</p>
       <div class="actions"><a class="button" href="/install/">{release.installer ? 'Install the beta' : `Install ${release.tag}`} →</a><a href="/docs/">Quickstart</a></div>
       <p class="fine">macOS and Linux · <a href="/download/">{release.tag}</a></p>
       <Commands command="curl -fsSL https://sawyer.build/install.sh | bash" />
-      <a href={release.installer ? '/install/#windows' : '/install/'}>Windows installation →</a>
+      <a href="/install/#windows">Windows installation →</a>
+      <p class="fine">API providers bill separately. <a href="/docs/faq/">Accounts and privacy</a></p>
     </div>
     <figure>
       <svg class="grain" aria-hidden="true" viewBox="0 0 600 500">
@@ -38,6 +39,6 @@ import { release } from '../../.generated/site.json'
     <h2>What leaves your machine?</h2>
     <p class="lead">Built-in tools run locally with your permissions. A remote model can receive prompts, files and tool results. Remote MCP servers receive tool arguments.</p>
     <p>Experimental code mode lets a model call tools from JavaScript. It is off by default.</p>
-    <a href="/docs/providers/">Configure a local model →</a>
+    <div class="actions"><a href="/docs/providers/">Configure a local model →</a><a href="/docs/#offline-demo">Run the offline demo →</a></div>
   </section>
 </Layout>

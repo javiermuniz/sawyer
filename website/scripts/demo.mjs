@@ -6,6 +6,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
+import { runInNewContext } from 'node:vm'
 
 const binary = process.argv[2] ? resolve(process.argv[2]) : 'sawyer'
 const page = await readFile(new URL('../src/content/docs/docs/index.md', import.meta.url), 'utf8')
@@ -56,7 +57,17 @@ try {
   assert(messages.includes(snippet) && messages.includes(prompt))
   assert(!request.tools?.length)
   assert.equal(stdout.trimEnd(), patch)
+  // Execute only the checked example and the local reference fix, never model output.
+  const original = runInNewContext(`${snippet}\ntotal`)
+  assert.throws(() => original([]), /empty array/)
+  console.log('Offline demo · fixed loopback reply · no external provider')
+  console.log('Before: empty cart throws TypeError')
   console.log(stdout)
+  const corrected = runInNewContext(`${snippet.replace('a + b)', 'a + b, 0)')}\ntotal`)
+  for (const [items, expected] of [[[], 0], [[4], 4], [[4, 6], 10]]) {
+    assert.equal(corrected(items), expected)
+    console.log(`Reference fix: total(${JSON.stringify(items)}) = ${expected} · passed`)
+  }
 } finally {
   server.close()
   await rm(cwd, { recursive: true, force: true })
