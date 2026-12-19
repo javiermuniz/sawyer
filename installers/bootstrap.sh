@@ -69,13 +69,7 @@
   done
   lock=$bin/.sawyer-install.lock
   mkdir "$lock" 2>/dev/null || fail "Cannot acquire $lock. Check for another installer."
-  # The EXIT trap invokes cleanup on failure and success.
-  # shellcheck disable=SC2329
-  cleanup() {
-    rm -f "$lock/archive" "$lock/sawyer"
-    rmdir "$lock"
-  }
-  trap cleanup EXIT
+  trap 'rm -f "$lock/archive" "$lock/sawyer"; rmdir "$lock"' EXIT
   trap 'exit 1' HUP INT TERM
   check_empty() {
     for path in "$dest" "$receipt"; do
