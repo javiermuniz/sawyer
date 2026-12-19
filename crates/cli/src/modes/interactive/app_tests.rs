@@ -1269,7 +1269,11 @@ fn ask_capture_releases_on_a_divergent_prefix() {
         app.mode.ask().unwrap().capture.is_some(),
         "armed by the sentinel's first char"
     );
-    app.on_key(KeyEvent::new(KeyCode::Char('l'), KeyModifiers::NONE));
+    let next = crate::modes::interactive::ask::ANSWER_SENTINEL
+        .chars()
+        .nth(1)
+        .unwrap();
+    app.on_key(KeyEvent::new(KeyCode::Char(next), KeyModifiers::NONE));
     assert!(
         app.mode.ask().unwrap().capture.is_some(),
         "still a prefix of the sentinel"
