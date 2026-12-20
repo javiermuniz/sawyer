@@ -54,7 +54,7 @@ ratatui = { version = "0.30.2", default-features = false, features = [
 ] }
 # Use terminal scroll regions for `insert_before` to prevent flicker above the inline dock.
 ratatui-crossterm = { version = "0.1.2", features = ["scrolling-regions"] }
-pulldown-cmark = "0.12"
+pulldown-cmark = "0.13"
 # Sawyer supplies its own themes. Do not enable external YAML or plist loaders.
 syntect = { version = "5", default-features = false, features = ["default-syntaxes", "regex-fancy"] }
 unicode-width = "0.2"

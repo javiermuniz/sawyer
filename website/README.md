@@ -64,8 +64,27 @@ They generate `/install.sh` and `/setup.ps1` with stable pins. Before promotion,
 
 Before deploying either mode, run `node scripts/check-downloads.mjs` on the reviewed build with an authenticated GitHub CLI. It checks the immutable release, downloaded bytes and workflow provenance. Stop if any check fails. Users of the quick installer need no GitHub account.
 Do not upload a preview as a stable candidate. If validation fails, correct the release or build inputs before another dispatch.
-No workflow here has deployment access. Never deploy artifacts from pull requests.
+The Website checks workflow has no deployment credentials. Never deploy artifacts from pull requests.
 Fork checks use no production secrets. Inspect untrusted artifacts in isolated browser origins, never on the production domain.
+
+## Production deployment
+
+`.github/workflows/website-deploy.yml` deploys `https://sawyer.build` to Cloudflare Workers Static Assets.
+It runs only on pushes to `main` for website paths and on manual `workflow_dispatch` runs on `main`.
+It never runs on pull requests or forks.
+For manual dispatches, set `mode` to `public` or `stable`. The default value is `public`.
+
+The `verify` job runs without deployment secrets.
+It runs `npm ci --ignore-scripts`, `npm test`, `npm run build`, `npm run ui`, and `node scripts/check-downloads.mjs`.
+If all checks pass, it uploads `website/dist` as the `website-dist` workflow artifact.
+
+The `deploy` job runs after `verify` passes.
+It targets the `website-production` environment, which allows only protected branches.
+Configure `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` as secrets in the `website-production` environment.
+The job downloads `website-dist` into `website/dist` and checks both Cloudflare secrets before deployment.
+It runs `npx --yes wrangler@4.176.0 deploy` in `website/` with `wrangler.jsonc`.
+Do not add `wrangler` to `website/package.json` or `package-lock.json`, because that changes `/notices.txt`.
+After deployment, the job runs `curl -fsSI https://sawyer.build/` to check HTTP 200 and the `Content-Security-Policy` header.
 
 ## Launch checklist for a separate deployment review
 
@@ -76,6 +95,6 @@ Fork checks use no production secrets. Inspect untrusted artifacts in isolated b
 5. Check public source links, version links, checksums and installer bytes against the reviewed revision.
 6. Save the previous good artifact and revision before promotion. If checks fail after promotion, restore that artifact and repeat the checks.
 
-The staging workflow does not manage DNS or install Sawyer. It has no deployment credentials.
+Neither workflow manages DNS or installs Sawyer.
 For Cloudflare, use `wrangler.jsonc` as a static assets template only. Disable the public development subdomain. Provision the approved zone separately.
 Deploy only the exact reviewed artifact for the approved mode and domain. Keep the previous deployment active if any check fails.
