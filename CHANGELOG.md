@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
+- Added OpenRouter browser sign-in to the first-run menu. Interactive account prompts now share one terminal reader.
+- Automatic compaction stops after three consecutive failures in an open session. Manual compaction remains available. Reopening the session resets the count.
 - Added offline `sawyer doctor` and account help. A bare `update` or `uninstall` now gives maintenance instructions instead of sending a prompt. Use `sawyer -p update` to send the literal word.
 - Added a Windows x64 quick installer with a pinned archive, a timestamped Authenticode signature and a separate certificate check.
 - Updated `rmcp` to `3.16.0`. Removed the RustSec exception. The SDK HTTP and OAuth features remain disabled.
