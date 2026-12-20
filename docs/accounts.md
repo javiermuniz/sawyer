@@ -45,7 +45,7 @@ Keep links, callback URLs and codes out of chat, commands, logs and shared clipb
 
 ## Inspect and change accounts
 
-In the development checkout, run `sawyer doctor` to check local settings and the selected source. It does not open the keyring, contact a provider or start tools. It checks for required environment variables without printing their values. It cannot establish that a stored credential is valid. The published `v0.2.0-beta.1` does not have this command. Use `sawyer auth status` on that version instead.
+In Sawyer 0.2.0, run `sawyer doctor` to check local settings and the selected source. It does not open the keyring, contact a provider or start tools. It checks for required environment variables without printing their values. It cannot establish that a stored credential is valid. The published `v0.2.0-beta.1` does not have this command. Use `sawyer auth status` on that version instead.
 
 ```sh
 sawyer auth status
