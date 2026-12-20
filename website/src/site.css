@@ -839,11 +839,19 @@ figure.hero-demo {
   color: var(--ink-muted);
 }
 
+.pillar p a {
+  color: var(--ink);
+}
+
+.pillar p a:hover {
+  color: var(--blue-text);
+}
+
 /* Positioning / Trade-offs */
 .split-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
   margin-top: 24px;
 }
 
@@ -852,6 +860,11 @@ figure.hero-demo {
   border-top-width: 4px;
   background: var(--surface);
   padding: 24px 22px;
+}
+
+.slab.tone-mint {
+  background: var(--mint-tint);
+  border-top-color: var(--mint-bar);
 }
 
 .slab.tone-yellow {
