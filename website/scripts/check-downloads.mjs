@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beta, checkBeta } from './beta.mjs'
-import { bootstrap } from './installers.mjs'
+import { bootstrap, windowsSetup } from './installers.mjs'
 import { repository, stable } from './release.mjs'
 
 // Run on a trusted publishing machine, never inside the downloaded script.
@@ -16,12 +16,27 @@ const gh = (...args) => execFileSync('gh', args, {
 const release = process.env.SITE_MODE === 'stable' ? await stable() : beta
 const { tag, commit, files } = release
 const api = path => JSON.parse(gh('api', '--hostname', 'github.com', `repos/${repository}/${path}`))
-if (release === beta) checkBeta(api(`releases/tags/${tag}`))
+const metadata = api(`releases/tags/${tag}`)
+if (release === beta) checkBeta(metadata)
+assert.equal(metadata.tag_name, tag)
+assert.equal(metadata.immutable, true)
+assert.equal(metadata.draft, false)
+assert.equal(metadata.prerelease, release === beta)
+assert.equal(metadata.target_commitish, commit)
+const evidence = ['manifest.json', 'SHA256SUMS.txt', 'source.tar.gz', 'NOTICES.txt', 'sawyer.cdx.json'].map(name => {
+  const matches = metadata.assets.filter(asset => asset.name === name)
+  assert.equal(matches.length, 1)
+  assert.equal(matches[0].state, 'uploaded')
+  assert.match(matches[0].digest, /^sha256:[a-f0-9]{64}$/)
+  return { name, sha: matches[0].digest.slice(7) }
+})
+assert.equal(metadata.assets.length, files.length + evidence.length)
 assert.equal(api(`commits/${tag}`).sha, commit)
 assert.equal(readFileSync('dist/install.sh', 'utf8'), bootstrap(release))
+assert.equal(readFileSync('dist/setup.ps1', 'utf8'), windowsSetup(release))
 const folder = mkdtempSync(join(tmpdir(), 'sawyer-downloads-'))
 try {
-  for (const { name, sha } of files) {
+  for (const { name, sha } of [...files, ...evidence]) {
     const path = join(folder, name)
     gh('release', 'download', tag, '-R', repository, '--pattern', name, '--dir', folder)
     assert.equal(createHash('sha256').update(readFileSync(path)).digest('hex'), sha)

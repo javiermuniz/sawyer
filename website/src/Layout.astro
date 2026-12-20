@@ -10,6 +10,16 @@ const { title, description } = Astro.props
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width" />
     <meta name="description" content={description} />
+    <meta property="og:site_name" content="Sawyer" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={`${title} · Sawyer`} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={new URL(Astro.url.pathname, Astro.site)} />
+    <meta property="og:image" content={new URL('/sawyer.png', Astro.site)} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Sawyer suggests an initial value of zero for an empty cart." />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="canonical" href={new URL(Astro.url.pathname, Astro.site)} />
     <link rel="icon" href="/mark.svg" />
     {release.installer && <meta name="robots" content="noindex,nofollow" />}
@@ -33,6 +43,7 @@ const { title, description } = Astro.props
       <a href="/changelog/">{release?.tag ?? 'Pre-release'} · Changelog</a>
       <a href="/docs/project/privacy/">Privacy</a>
       <a href="/docs/project/security/">Security</a>
+      <a href="/docs/project/roadmap/">Roadmap</a>
       <a href="/docs/project/contributing/">Contribute</a>
     </footer>
   </body>

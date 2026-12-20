@@ -2,7 +2,14 @@
 
 ## Unreleased
 
-- Prepared `0.2.0-beta.1` for six targets. The beta installer checks provenance and installs `sawyer-beta` separately from stable copies.
+- Added offline `sawyer doctor` and account help. A bare `update` or `uninstall` now gives maintenance instructions instead of sending a prompt. Use `sawyer -p update` to send the literal word.
+- Added a Windows x64 quick installer with a pinned archive, a timestamped Authenticode signature and a separate certificate check.
+- Updated `rmcp` to `3.16.0`. Removed the RustSec exception. The SDK HTTP and OAuth features remain disabled.
+- Required exact source and all eleven attestations for stable website promotion.
+
+## 0.2.0-beta.1
+
+- Published six archives with checksums, source, notices, an SBOM and provenance. The isolated installer uses `sawyer-beta` separately from stable copies.
 
 - Sawyer uses GNU AGPL version 3 only (`AGPL-3.0-only`). The separate runtime retains its MIT license.
 

@@ -21,7 +21,7 @@ export default defineConfig({
         ...(internal ? [{ label: 'Preview checklist', link: '/testing/' }] : []),
         {
           label: 'Start here',
-          items: ['docs', 'docs/providers', { label: 'Installation', link: '/install/' }],
+          items: ['docs', 'docs/providers', 'docs/faq', { label: 'Installation', link: '/install/' }],
         },
         { label: 'Guides', items: [
           'docs/terminal', 'docs/integrations', 'docs/maintenance', ...(internal ? ['docs/rehearsal'] : []),
@@ -34,7 +34,7 @@ export default defineConfig({
           'docs/project/distribution', 'docs/project/trust', 'docs/project/privacy', 'docs/project/security',
         ] },
         { label: 'Project', items: [
-          'docs/project/contributing', 'docs/project/governance', 'docs/project/conduct', 'docs/project/license',
+          'docs/project/roadmap', 'docs/project/contributing', 'docs/project/governance', 'docs/project/conduct', 'docs/project/license',
         ] },
         { label: 'Home', link: '/' },
       ],

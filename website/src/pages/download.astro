@@ -16,13 +16,11 @@ import { source } from '../../scripts/release.mjs'
       <p>Compare all 64 digits with the value above or in <a href={release.sums}>SHA256SUMS.txt</a>. If they differ, stop.</p>
       <p>This check detects file changes. It does not authenticate the publisher.</p>
       <p><a href={release.manifest}>Release manifest</a> · <a href={release.notes}>Release notes</a> · <a href={`${source}/releases`}>Older releases</a></p>
-    {release.installer && <>
       <h2>Source and licenses</h2>
       <p><a href={release.code}>Corresponding Source</a> includes the build scripts, license and locked dependencies for these binaries.</p>
       <p><a href={release.notices}>Third-party notices</a> · <a href={release.sbom}>Software bill of materials</a> · <a href="/docs/project/license/">AGPL-3.0-only</a></p>
       <h2>Windows signer</h2>
       <p>For this release only, the approved signer certificate SHA-256 is <code>{release.publisher}</code>. Do not use the ZIP checksum as a certificate fingerprint.</p>
-    </>}
     <div class="actions"><a class="button" href="/install/">Installation options →</a></div>
   </div>
 </Layout>

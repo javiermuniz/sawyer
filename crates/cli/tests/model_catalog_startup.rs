@@ -76,9 +76,13 @@ impl Drop for Endpoint {
 
 fn command(home: &Path) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_sawyer"));
-    cmd.env_remove("SAWYER_MODEL_CATALOG_URL")
-        .env_remove("TEST_DAEMON_URL")
-        .env("HOME", home)
+    cmd.env_clear();
+    for key in ["PATH", "SystemRoot", "TMP", "TEMP"] {
+        if let Some(value) = std::env::var_os(key) {
+            cmd.env(key, value);
+        }
+    }
+    cmd.env("HOME", home)
         .env("USERPROFILE", home)
         .env("SAWYER_CONFIG_DIR", home.join("config"))
         .current_dir(home)
@@ -110,7 +114,7 @@ async fn platform_catalog_errors_precede_reading_stdin_and_redact_url_credential
     let absent = (
         2,
         String::new(),
-        "sawyer: no model source configured. Set providerProfile in your user settings or pass --model-catalog-url <url>.\n".to_owned(),
+        "sawyer: no model source configured. Run `sawyer login` in a terminal, set providerProfile in your user settings or pass --model-catalog-url <url>.\n".to_owned(),
     );
     assert_eq!(
         invoke(command(home.path()).args(["--url", &legacy.url()])).await,
@@ -151,6 +155,10 @@ async fn platform_catalog_errors_precede_reading_stdin_and_redact_url_credential
     )
     .unwrap();
     assert_eq!(invoke(&mut command(home.path())).await, absent);
+    assert_eq!(
+        invoke(command(home.path()).env("SAWYER_STATE_OSC", "1")).await,
+        (2, String::new(), "sawyer: no model source configured. Set providerProfile in your user settings or pass --model-catalog-url <url>.\n".to_owned())
+    );
     assert!(legacy.requests.lock().unwrap().is_empty());
 
     for (status, body, expected) in [

@@ -80,14 +80,14 @@ def resume(draft, directory, tag, commit, digests):
     preview = tag.startswith('dev-') or tag == BETA_TAG
     gh('api', '--method', 'PATCH', REPO + endpoint, '-F', 'draft=false',
        '-F', f'prerelease={str(preview).lower()}', '-f', f'make_latest={str(not preview).lower()}')
-    if tag == BETA_TAG:
+    if not tag.startswith('dev-'):
         published = api(endpoint)
-        require(published['immutable'] is True and published['prerelease'] is True
+        require(published['immutable'] is True and published['prerelease'] is preview
                 and published['draft'] is False and published['tag_name'] == tag,
-                'Expected an immutable beta prerelease')
+                'Expected an immutable release on the approved channel')
         require(len(published['assets']) == len(digests) and
                 {a['name']: a['digest'] for a in published['assets']} == digests,
-                'Published beta assets differ from the checked draft')
+                'Published assets differ from the checked draft')
 
 
 if __name__ == '__main__':

@@ -2,4 +2,5 @@
 **/prompts/** text eol=lf
 crates/skills/src/fixtures/prompt-v1.txt text eol=lf
 *.sh text eol=lf
+/installers/bootstrap.ps1 text eol=lf
 /LICENSE text eol=lf

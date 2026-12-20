@@ -1,6 +1,10 @@
 # Sawyer
 
-Sawyer is a Rust coding agent for the terminal, scripts, and ACP editors. It runs tools locally and sends context to your selected model.
+Sawyer is an open-source coding agent for the terminal, scripts and ACP editors. It runs tools locally and sends context to your selected model. No Sawyer account is required.
+
+Use an eligible ChatGPT plan, OpenRouter, a direct API or a local endpoint. API usage has separate billing. You can resume a session or give parallel subagents separate Git worktrees.
+
+[Install](https://sawyer.build/install/) · [Quickstart](https://sawyer.build/docs/) · [Provider accounts](docs/accounts.md) · [Roadmap](ROADMAP.md)
 
 ## Install on macOS or Linux
 
@@ -8,7 +12,9 @@ Sawyer is a Rust coding agent for the terminal, scripts, and ACP editors. It run
 curl -fsSL https://sawyer.build/install.sh | bash
 ```
 
-This runs the [installer script](https://sawyer.build/install.sh) and installs `~/.local/bin/sawyer`. It does not overwrite an existing executable. On macOS, it asks before replacing an app link. If needed, follow the printed PATH instruction. Run `sawyer login` and then `sawyer`. See [installation](https://sawyer.build/install/) for the current version, Windows and a first prompt.
+This runs the [installer script](https://sawyer.build/install.sh) and installs `~/.local/bin/sawyer`. It does not overwrite an existing executable. On macOS, it asks before replacing an app link. If needed, follow the printed PATH instruction. In a trusted directory, run `sawyer`. The first run offers provider setup if you have no configured source.
+
+For [Windows x64](https://sawyer.build/install/#windows), use the PowerShell instructions for your release. Check the [release downloads](https://sawyer.build/download/) for checksums, source and licenses.
 
 ## Build the development preview
 

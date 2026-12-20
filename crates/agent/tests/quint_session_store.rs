@@ -63,7 +63,12 @@ mod fixture {
                 .collect()
         }
         fn unequal(cp: &mut Checkpoint) {
-            cp.messages.clear();
+            // Damage the selected tree without changing the replay length.
+            let tree = cp
+                .host
+                .inline_mut(sawyer_agent::runtime_archive::TREE)
+                .unwrap();
+            assert!(tree.as_object_mut().unwrap().remove("legacy").is_some());
         }
     }
 }
@@ -277,6 +282,32 @@ mod platform_tests {
     #[ignore = "needs the quint CLI; run by ci.yml"]
     fn quint_sawyer_session_store_preserved() -> impl Driver {
         StoreDriver::default()
+    }
+}
+
+#[test]
+fn unequal_fixture_distinguishes_tree_damage_from_missing_messages() {
+    use sawyer_runtime::repository::Profile;
+    use std::collections::BTreeSet;
+
+    let payload = BTreeSet::from([1, 2]);
+    let profile = fixture::Fixture::profile();
+    let source = profile
+        .decode_legacy_source(&fixture::Fixture::legacy_bytes(&payload), "chat")
+        .unwrap();
+    let mut tree = fixture::Fixture::checkpoint(&payload);
+    let mut replay = tree.clone();
+    fixture::Fixture::unequal(&mut tree);
+    replay.messages.clear();
+    assert_eq!(tree.messages.len(), payload.len());
+    for (candidate, expected) in [
+        (tree, "import changes the selected tree"),
+        (replay, "import changes replay length"),
+    ] {
+        let error = profile
+            .validate_legacy_import(&*source, &candidate)
+            .unwrap_err();
+        assert!(error.to_string().contains(expected), "{error}");
     }
 }
 

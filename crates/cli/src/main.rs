@@ -225,7 +225,7 @@ async fn async_main() -> ExitCode {
     if !worker
         && matches!(
             args.first().map(String::as_str),
-            Some("login" | "logout" | "auth")
+            Some("login" | "logout" | "auth" | "doctor" | "update" | "uninstall")
         )
     {
         let words = args.iter().map(String::as_str).collect::<Vec<_>>();
@@ -237,7 +237,9 @@ async fn async_main() -> ExitCode {
             }
         };
     }
-    if args.is_empty() && !worker && accounts::terminal() && !accounts::managed() {
+    let first_run = args.is_empty()
+        || matches!(args.as_slice(), [arg] if arg == "-i" || arg == "--interactive");
+    if first_run && !worker && accounts::terminal() && !accounts::managed() {
         let cwd = std::env::current_dir().unwrap_or_default();
         let settings = SettingsManager::load(&cwd);
         if settings.provider_profile.is_none()

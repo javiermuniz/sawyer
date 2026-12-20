@@ -23,11 +23,13 @@ For a source build, keep the revision from `git rev-parse HEAD` with your backup
 
 For a manual installation, stop Sawyer. Check `command -v sawyer` or PowerShell `Get-Command sawyer` for the active path.
 Back up the executable, settings and sessions before a change.
-Read the [changelog](/changelog/). Follow [installation](/install/) for the new version.
+Read the [changelog](/changelog/). The quick installer only accepts a vacant path. If you own the manual copy, move it to a private backup directory outside PATH. Never move a symlink, a bundled executable, or a file with an installer receipt. If you cannot identify the owner, stop.
+
+Follow [installation](/install/) for the new version. If installation fails, check that the destination is still vacant before restoring your backup.
 Check `sawyer --version` in a fresh terminal.
 
 To roll back, restore the saved executable or select an earlier stable release.
-Compare its digest with the checksum file for **that version**.
+Check the original **archive** against the checksum for that version. The checksum is not the digest of the extracted executable.
 Session upgrades are one-way. Keep upgraded files separate. Restore a closed pre-upgrade snapshot before starting the earlier executable.
 The older reader cannot recover new turns from an unsupported schema.
 
@@ -54,6 +56,8 @@ Check [tool permissions](/docs/project/trust/) and [local history](/docs/project
 Follow the [security policy](/docs/project/security/) for private reports.
 
 ## Troubleshooting
+
+For `v0.2.0-beta.1`, use `sawyer auth status` to inspect accounts without contacting a provider. Do not type `sawyer doctor`, `sawyer update` or `sawyer uninstall` on that version. The beta interprets those words as prompts. `sawyer auth doctor` can contact a provider for model discovery.
 
 - **No models:** Check `sawyer --list-models` and the [profile path](/docs/providers/).
 - **HTTP 401:** Check the variable name and key in the process environment without printing the secret.

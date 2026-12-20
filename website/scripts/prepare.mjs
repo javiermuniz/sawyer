@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict'
 import { mkdir, readFile, writeFile, rm } from 'node:fs/promises'
-import { bootstrap, fromRelease } from './installers.mjs'
+import { bootstrap, fromRelease, windowsSetup } from './installers.mjs'
 import { beta } from './beta.mjs'
 import { stable } from './release.mjs'
 import { generateGuides } from './guides.mjs'
+import { cliHelp } from './cli-help.mjs'
 
 const mode = process.env.SITE_MODE ?? 'public'
 assert(['public', 'stable'].includes(mode))
 const release = mode === 'stable' ? await stable() : beta
 const installers = mode === 'stable' ? fromRelease(release) : {}
 await writeFile('public/install.sh', bootstrap(release))
+await writeFile('public/setup.ps1', windowsSetup(release))
 for (const name of ['manage.sh', 'install.ps1']) {
   if (mode === 'stable') await writeFile(`public/${name}`, installers[name === 'manage.sh' ? 'install.sh' : name])
   else await rm(`public/${name}`, { force: true })
@@ -49,21 +51,18 @@ The global-only [provider profile](/docs/providers/) is separate. Never store to
 See [model selection](/docs/providers/#catalog-precedence) and [session storage](/docs/project/privacy/#local-history).
 `)
 
-const args = await readFile('../crates/cli/src/args.rs', 'utf8')
-const help = args.match(/const HELP: &str = "\\\n([\s\S]+?)\n";/)?.[1]
-assert(help?.includes('USAGE:') && help.includes('--direct-provider'), 'CLI help format changed')
 await writeFile(
   'src/content/docs/docs/cli.md',
   `---
 title: CLI reference
-description: Sawyer commands and options from this source revision.
+description: Commands and options for Sawyer ${release.tag}.
 ---
 
-This page uses the help text from the website checkout. Your installed version can differ.
-Run \`sawyer --help\` for its options.
+These options apply to [Sawyer ${release.tag}](/download/). Run \`sawyer --version\` to check your copy.
+If your version differs, use \`sawyer --help\` for its options.
 
 \`\`\`text
-${help.replaceAll('\\"', '"')}
+${cliHelp(release)}
 \`\`\`
 `,
 )

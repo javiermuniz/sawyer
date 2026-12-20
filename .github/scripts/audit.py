@@ -5,7 +5,6 @@ import subprocess
 from binaries import require
 
 
-ADVISORY = 'RUSTSEC-2026-0462'
 REGISTRY = 'registry+https://github.com/rust-lang/crates.io-index'
 
 
@@ -14,15 +13,15 @@ def check_transport(metadata):
     packages = [pkg for pkg in metadata['packages'] if pkg['name'] == 'rmcp']
     require(len(packages) == 1, 'Expected exactly one reviewed rmcp dependency')
     package = packages[0]
-    require(package['source'] == REGISTRY and package['version'] == '1.8.0',
-            'Reassess the rmcp advisory before changing source or version')
+    require(package['source'] == REGISTRY and package['version'] == '3.16.0',
+            'Review the rmcp source and version before changing the dependency')
     nodes = [node for node in metadata['resolve']['nodes'] if node['id'] == package['id']]
     require(len(nodes) == 1 and set(nodes[0]['features']) == {'client', 'transport-async-rw'},
-            'Unreviewed rmcp features. Do not enable the affected Streamable HTTP transports.')
+            'Unreviewed rmcp features. Only client and transport-async-rw are allowed.')
 
 
 if __name__ == '__main__':
     graph = subprocess.check_output(['cargo', 'metadata', '--locked', '--format-version', '1'])
     check_transport(json.loads(graph))
-    print(f'{ADVISORY}: rmcp 1.8.0, only client and transport-async-rw. Neither affected transport is compiled.', flush=True)
-    subprocess.run(['cargo', 'audit', '--ignore', ADVISORY], check=True)
+    print('Checked rmcp 3.16.0 with only client and transport-async-rw.', flush=True)
+    subprocess.run(['cargo', 'audit'], check=True)
