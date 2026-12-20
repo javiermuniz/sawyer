@@ -238,6 +238,10 @@ Manual and automatic summaries request low reasoning effort when the model suppo
 If the provider reaches the output limit, Sawyer retries once with a shorter target. The retry can use the remaining token reserve within the model limit.
 If the retry fails, Sawyer keeps the original context. It never saves a partial summary.
 
+After three consecutive automatic compaction failures, Sawyer stops automatic compaction for the open session. A summary and its internal retry count as one attempt. A successful automatic compaction resets the count. Skipped turns do not change it.
+
+You can still use `/compact` manually. This does not re-enable automatic compaction. Reopening the session, including after a restart or upgrade, starts a new count.
+
 ## Session ownership
 
 Only one Sawyer process can open a session for writing at a time. If another process tries to resume the same session, Sawyer prints `session is open in another process` and exits with code 2. Read-only session previews stay available while the session is open.
