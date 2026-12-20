@@ -44,7 +44,7 @@ use super::*;
 use quint_connect::{Config, Driver, Result, State, Step};
 use sawyer_agent::composition::{KernelCall, KernelCalls, RunStream};
 use sawyer_agent::native_configuration::fixtures::{
-    open_session, paused_runtime, replay_plan_mode_traces, settle, start_run_with,
+    open_session, paused_runtime, settle, start_run_with,
 };
 use sawyer_agent::native_session::OpenedSession;
 use sawyer_ai::providers::faux::{
@@ -703,8 +703,4 @@ impl Driver for Replay {
     }
 }
 
-#[test]
-#[ignore = "needs the quint CLI; run by ci.yml"]
-fn quint_plan_mode_api_live_run() -> Result {
-    replay_plan_mode_traces(Replay::new)
-}
+sawyer_agent::plan_mode_trace_tests!(quint_plan_mode_api_live_run, Replay::new);

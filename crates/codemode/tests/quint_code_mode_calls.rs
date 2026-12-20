@@ -118,9 +118,7 @@ use sawyer_agent::{
     host_approval::{self, ApprovalAnswer, ApprovalRequest},
     native_admission::RunControl,
     native_authorization::Policy,
-    native_configuration::fixtures::{
-        open_session, paused_runtime, replay_code_mode_traces, settle, start_run,
-    },
+    native_configuration::fixtures::{open_session, paused_runtime, settle, start_run},
     ToolExecutionMode,
 };
 use sawyer_ai::{
@@ -145,6 +143,11 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use tokio::sync::{mpsc, oneshot};
+
+/// Build a replay error without requiring `anyhow` as a direct dependency.
+fn fault<T>(text: impl Into<String>) -> Result<T> {
+    Err(std::io::Error::other(text.into()).into())
+}
 
 /// The call ids of the two calls of the model. Each round of each run has
 /// these two ids.
@@ -715,7 +718,7 @@ impl Run {
         let history = history.expect("the history of the session");
         let mut results = Vec::new();
         for entry in history.messages_with_nested() {
-            let (message, nested) = entry.map_err(|error| anyhow::anyhow!(error))?;
+            let (message, nested) = entry.or_else(|error| fault(error.to_string()))?;
             if let Message::ToolResult(result) = message {
                 results.push((result, nested));
             }
@@ -743,11 +746,12 @@ impl Run {
                 true => report.starts_with("No tool call of this script ran."),
                 false => report.starts_with(&format!("{list}\n")),
             };
-            anyhow::ensure!(
-                same,
-                "the report of {id} is not the list of the kernel\nthe report:\n{report}\n\
-                 the list of the kernel:\n{list}"
-            );
+            if !same {
+                return fault(format!(
+                    "the report of {id} is not the list of the kernel\nthe report:\n{report}\n\
+                     the list of the kernel:\n{list}"
+                ));
+            }
             Ok(Some(nested.clone()))
         };
         CALLS.iter().map(report_of).collect()
@@ -939,7 +943,7 @@ fn end_word(status: NestedStatus) -> &'static str {
 
 /// Two calls of the model in a real run. `HOST_POLICY` selects the policy of
 /// the run: the host policy of ACP mode, or the native policy of print mode.
-struct Replay<const HOST_POLICY: bool> {
+pub struct Replay<const HOST_POLICY: bool> {
     runtime: tokio::runtime::Runtime,
     run: Option<Run>,
     /// The number of states that the driver compared.
@@ -949,8 +953,14 @@ struct Replay<const HOST_POLICY: bool> {
     at: String,
 }
 
+impl<const HOST_POLICY: bool> Default for Replay<HOST_POLICY> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<const HOST_POLICY: bool> Replay<HOST_POLICY> {
-    fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             runtime: paused_runtime(),
             run: None,
@@ -1080,12 +1090,13 @@ struct SpecShown {
     state: String,
 }
 #[derive(Debug, Deserialize)]
-struct SpecDisplay {
+struct SpecDisplay<Out = serde::de::IgnoredAny> {
     stream: Vec<SpecShown>,
     /// The place in `stream` of the first event of this round.
     base: usize,
     /// The id of a nested call in `stream` is its slot plus this number.
     shift: usize,
+    out: Out,
 }
 #[derive(Debug, Deserialize)]
 struct SpecChild {
@@ -1117,7 +1128,7 @@ struct SpecRound {
 /// The state of the model, or the facts of the run.
 #[derive(Debug, Deserialize)]
 #[serde(from = "Spec")]
-struct Observation {
+pub struct Observation {
     /// The model marks the state: the run has no automatic step.
     quiet: bool,
     /// For the facts of the run: the last step of the trace.
@@ -1125,7 +1136,7 @@ struct Observation {
     view: View,
 }
 #[derive(Debug, Deserialize)]
-struct Spec {
+pub struct SpecWith<Out = serde::de::IgnoredAny> {
     #[serde(
         alias = "code_mode_trace_host::code_mode_trace_protocol::quiet",
         alias = "code_mode_trace_native::code_mode_trace_protocol::quiet"
@@ -1134,14 +1145,17 @@ struct Spec {
     #[serde(rename = "code_mode_display_protocol::cm::c")]
     code: SpecCode,
     #[serde(rename = "code_mode_trace_protocol::code_mode_display_protocol::d")]
-    display: SpecDisplay,
+    display: SpecDisplay<Out>,
     #[serde(rename = "code_mode_protocol::rt::n")]
     nested: SpecNested,
     #[serde(rename = "nested_protocol::top::s")]
     round: SpecRound,
 }
-impl From<Spec> for Observation {
-    fn from(spec: Spec) -> Self {
+type Spec = SpecWith;
+impl<Out> SpecWith<Out> {
+    /// Split the decoded trace state into the run observation and display output.
+    pub fn into_parts(self) -> (Observation, Out) {
+        let spec = self;
         let scripts = spec.code.role.iter().filter(|(_, role)| *role == "script");
         // The events of this round.
         let stream = &spec.display.stream[spec.display.base..];
@@ -1234,11 +1248,19 @@ impl From<Spec> for Observation {
             signal: spec.code.signal,
         };
         MODEL.with(|model| *model.borrow_mut() = format!("quiet: {}\n{view:#?}", spec.quiet));
-        Self {
-            quiet: spec.quiet,
-            at: String::new(),
-            view,
-        }
+        (
+            Observation {
+                quiet: spec.quiet,
+                at: String::new(),
+                view,
+            },
+            spec.display.out,
+        )
+    }
+}
+impl From<Spec> for Observation {
+    fn from(spec: Spec) -> Self {
+        spec.into_parts().0
     }
 }
 // The driver compares only a state that the model marks `quiet`. In each
@@ -1263,9 +1285,9 @@ impl<const HOST_POLICY: bool> State<Replay<HOST_POLICY>> for Observation {
     fn from_driver(d: &Replay<HOST_POLICY>) -> Result<Self> {
         let run = d.run.as_ref().expect("a trace starts with Begin");
         // An error names the step, and it shows the state of the model.
-        let view = View::of_run(run).map_err(|error| {
+        let view = View::of_run(run).or_else(|error| {
             let model = MODEL.with(|model| model.borrow().clone());
-            anyhow::anyhow!("{error}\nafter {}\nthe model:\n{model}", d.at)
+            fault(format!("{error}\nafter {}\nthe model:\n{model}", d.at))
         })?;
         Ok(Self {
             quiet: true,
@@ -1281,8 +1303,8 @@ impl View {
     fn of_run(run: &Run) -> Result<Self> {
         let kernel = run.kernel();
         let facts = run.facts.lock().unwrap();
-        if let Some(fault) = &facts.fault {
-            anyhow::bail!("{fault}");
+        if let Some(text) = &facts.fault {
+            return fault(text.clone());
         }
         let call_of = |id: &str| CALLS.iter().position(|call| *call == id);
         // The records of the last round. The result message of each call of
@@ -1307,39 +1329,45 @@ impl View {
         let mut parents = Vec::new();
         for (call, recorded) in records.chain(lists.map(|call| (call, false))) {
             let parent = call.parent.as_deref().unwrap_or_default();
-            anyhow::ensure!(
-                call.id.starts_with(&format!("{parent}.")),
-                "the nested call {} has the parent {parent:?}",
-                call.id
-            );
+            if !call.id.starts_with(&format!("{parent}.")) {
+                return fault(format!(
+                    "the nested call {} has the parent {parent:?}",
+                    call.id
+                ));
+            }
             let Some(parent) = call_of(parent) else {
-                anyhow::bail!("the parent of {} is not a call of the model", call.id);
+                return fault(format!(
+                    "the parent of {} is not a call of the model",
+                    call.id
+                ));
             };
             let index = index_of(&call.arguments);
-            anyhow::ensure!(
-                index >= facts.base,
-                "the call {} of this part has the number {index} of a call before it",
-                call.id
-            );
-            if recorded {
-                anyhow::ensure!(
-                    known.insert(call.id.as_str(), index).is_none(),
-                    "two nested records have the identity {}",
+            if index < facts.base {
+                return fault(format!(
+                    "the call {} of this part has the number {index} of a call before it",
                     call.id
-                );
+                ));
+            }
+            if recorded {
+                if known.insert(call.id.as_str(), index).is_some() {
+                    return fault(format!("two nested records have the identity {}", call.id));
+                }
                 parents.push(parent);
             } else {
                 // A record and a result message can have the same call.
                 let same = *known.entry(call.id.as_str()).or_insert(index) == index;
-                anyhow::ensure!(same, "the call {} has two numbers", call.id);
+                if !same {
+                    return fault(format!("the call {} has two numbers", call.id));
+                }
             }
         }
         // The stream shows only calls that the kernel has.
         for id in facts.shown.keys() {
-            anyhow::ensure!(
-                known.contains_key(id.as_str()),
-                "the stream showed the call {id}, and the kernel has {kernel:?}"
-            );
+            if !known.contains_key(id.as_str()) {
+                return fault(format!(
+                    "the stream showed the call {id}, and the kernel has {kernel:?}"
+                ));
+            }
         }
         // The identity of each call of a script that the kernel has. `made`
         // is the number of the call among the calls of this part.
@@ -1423,11 +1451,12 @@ impl View {
                     let cause = match facts.cause[facts.part][script] {
                         Some(LATE | "return" | "exception" | "calls") if timed_out => "time",
                         Some(cause) => {
-                            anyhow::ensure!(
-                                !timed_out,
-                                "the result of script {script} is the time limit, and the script \
-                                 ended with the cause {cause}"
-                            );
+                            if timed_out {
+                                return fault(format!(
+                                    "the result of script {script} is the time limit, and the script \
+                                     ended with the cause {cause}"
+                                ));
+                            }
                             cause
                         }
                         None => "none",
@@ -1532,20 +1561,17 @@ impl<const HOST_POLICY: bool> Driver for Replay<HOST_POLICY> {
             "Prompt" => self
                 .runtime
                 .block_on(async { run.next_prompt(second_script) }),
-            action => anyhow::bail!("unknown trace action: {action}"),
+            action => return fault(format!("unknown trace action: {action}")),
         }
         Ok(())
     }
 }
 
-#[test]
-#[ignore = "needs the quint CLI; run by ci.yml"]
-fn quint_code_mode_calls_host() -> Result {
-    replay_code_mode_traces("code_mode_trace_host", Replay::<true>::new)
-}
-
-#[test]
-#[ignore = "needs the quint CLI; run by ci.yml"]
-fn quint_code_mode_calls_native() -> Result {
-    replay_code_mode_traces("code_mode_trace_native", Replay::<false>::new)
-}
+// `code_mode_trace_host` runs once with the ACP display adapter in
+// `crates/cli/src/modes/acp/display_trace.rs`.
+sawyer_agent::code_mode_trace_tests!(
+    quint_code_mode_calls_native,
+    "code_mode_trace_native",
+    Replay::<false>::new,
+    only_package = "sawyer-codemode"
+);
