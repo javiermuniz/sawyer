@@ -1,4 +1,4 @@
-//! Read a short-lived authorization response without echo, including fast terminal pastes.
+//! Read credentials and authorization responses without terminal echo.
 use super::Result;
 use ratatui::crossterm::{
     event::{self, Event, KeyCode, KeyEventKind, KeyModifiers},
@@ -16,11 +16,15 @@ impl Drop for RestoreTerminal {
 }
 
 pub(super) fn read(url: &reqwest::Url, prompt: &str) -> Result<String> {
+    read_hidden(&format!("Open this link on your trusted device. Keep the link and response out of chat and logs.\r\n\r\n{url}\r\n\r\nRespond within 10 minutes. Press Enter to cancel.\r\n{prompt}"))
+}
+
+pub(super) fn read_hidden(prompt: &str) -> Result<String> {
     const ERROR: &str = "Cannot read hidden terminal input.";
     // Disable echo before printing anything that invites a paste.
     terminal::enable_raw_mode().map_err(|_| ERROR)?;
     let _restore = RestoreTerminal;
-    eprint!("Open this link on your trusted device. Keep the link and response out of chat and logs.\r\n\r\n{url}\r\n\r\nRespond within 10 minutes. Press Enter to cancel.\r\n{prompt}");
+    eprint!("{prompt}");
     let deadline = Instant::now() + Duration::from_secs(600);
     let mut input = String::new();
     loop {

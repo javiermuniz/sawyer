@@ -418,8 +418,7 @@ async fn login(args: &[&str]) -> Result<()> {
         a.registration = registration;
         Some(secret)
     } else {
-        let key =
-            rpassword::prompt_password("API key (hidden): ").map_err(|_| "Key input failed.")?;
+        let key = remote::read_hidden("API key (hidden): ")?;
         if key.trim().is_empty() || key.contains(char::is_whitespace) {
             return Err("Invalid API key.".into());
         }

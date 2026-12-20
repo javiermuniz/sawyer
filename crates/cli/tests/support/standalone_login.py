@@ -69,14 +69,30 @@ with tempfile.TemporaryDirectory() as tmp:
             before['host'] = after['host']
         assert after == before
         assert not list(index.parent.glob('*.credential'))
+    for provider, answer, result in [
+        ('openai', b'synthetic-private-value invalid\r', b'Invalid API key.'),
+        ('anthropic', b'synthetic-private-value\x03', b'Sign-in cancelled.'),
+    ]:
+        with Terminal([binary, 'login', provider], tmp, env) as term:
+            term.until(b'API key (hidden):')
+            assert not termios.tcgetattr(term.fd)[3] & termios.ECHO
+            term.send(answer)
+            term.until(result)
+            assert termios.tcgetattr(term.fd)[3] & termios.ECHO
+            assert b'synthetic-private-value' not in term.screen
+        assert json.loads(index.read_bytes()) == before
+        assert not list(index.parent.glob('*.credential'))
     with Terminal([binary, 'login', 'openrouter'], tmp, env) as term:
         term.until(b'API key (hidden):')
-        term.send(b'synthetic-private-value\r')
+        assert not termios.tcgetattr(term.fd)[3] & termios.ECHO
+        term.send(b'synthetic-private-valueX\x7f_Ab9+=\r')
         term.until(b'Selected openrouter')
+        assert termios.tcgetattr(term.fd)[3] & termios.ECHO
         term.wait_success()
         assert b'synthetic-private-value' not in term.screen
     assert b'synthetic-private-value' not in index.read_bytes()
     secret, = index.parent.glob('*.credential')
     assert secret.stat().st_mode & 0o777 == 0o600
+    assert json.loads(secret.read_bytes())['access'] == 'synthetic-private-value_Ab9+='
     subprocess.run([binary, 'logout'], cwd=tmp, env=env, check=True)
     assert not secret.exists()
