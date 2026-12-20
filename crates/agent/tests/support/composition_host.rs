@@ -100,6 +100,7 @@ pub fn configuration(provider: Arc<dyn ApiProvider>) -> Configuration {
                 system: Arc::from(""),
                 summarize: Arc::from(""),
                 update: Arc::from(""),
+                retry: Arc::from("shorter"),
                 omitted: Arc::from(""),
                 summary_prefix: Arc::from(""),
                 summary_suffix: Arc::from(""),

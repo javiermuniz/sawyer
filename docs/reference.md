@@ -234,6 +234,10 @@ SAWYER_AUTO_COMPACT_THRESHOLD_PERCENT=80 sawyer
 - Auto-compaction keeps about 20,000 tokens of recent messages, capped at half the trigger.
 - The `/compact` command ignores the variable because you requested compaction directly.
 
+Manual and automatic summaries request low reasoning effort when the model supports it. This does not change the session thinking level.
+If the provider reaches the output limit, Sawyer retries once with a shorter target. The retry can use the remaining token reserve within the model limit.
+If the retry fails, Sawyer keeps the original context. It never saves a partial summary.
+
 ## Session ownership
 
 Only one Sawyer process can open a session for writing at a time. If another process tries to resume the same session, Sawyer prints `session is open in another process` and exits with code 2. Read-only session previews stay available while the session is open.

@@ -239,6 +239,9 @@ pub fn configuration(inputs: NativeControllerInputs, clock: Clock, delay: Delay)
         env: None,
     };
     let prompts = crate::compaction::prompts();
+    let summary_reasoning = compaction.as_ref().and_then(|settings| {
+        crate::compaction::summary_reasoning(&model.model, settings.reserve_tokens)
+    });
     Configuration {
         model: ModelConfiguration {
             provider,
@@ -261,11 +264,12 @@ pub fn configuration(inputs: NativeControllerInputs, clock: Clock, delay: Delay)
         context: ContextConfiguration {
             settings: compaction,
             options: summary,
-            reasoning: model.reasoning,
+            reasoning: summary_reasoning,
             prompts: Arc::new(SummaryPrompts {
                 system: Arc::from(prompts.system),
                 summarize: Arc::from(prompts.summarize),
                 update: Arc::from(prompts.update),
+                retry: Arc::from(prompts.retry),
                 omitted: Arc::from(prompts.omitted),
                 summary_prefix: Arc::from(prompts.summary_prefix),
                 summary_suffix: Arc::from(prompts.summary_suffix),

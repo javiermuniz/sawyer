@@ -292,19 +292,12 @@ pub async fn compact_session(
         return Ok(None);
     };
 
-    // Pass the branch's thinking level through when the model reasons.
-    let thinking_level = build_session_context(&path)
-        .thinking_level
-        .as_deref()
-        .and_then(parse_thinking_level);
-
     let generated = generate_summary(SummaryRequest {
         messages: &prep.messages_to_summarize,
         model,
         reserve_tokens: settings.reserve_tokens,
         previous_summary: prep.previous_summary.as_deref(),
         custom_instructions,
-        thinking_level,
         signal,
         headers: None,
         session: crate::config::SessionIds {
@@ -340,17 +333,29 @@ pub async fn compact_session(
     }))
 }
 
-/// Parse a session thinking-level string into a [`ThinkingLevel`]; `"off"` and
-/// unknown values map to `None` (provider default / off).
-pub(crate) fn parse_thinking_level(level: &str) -> Option<ThinkingLevel> {
-    match level {
-        "minimal" => Some(ThinkingLevel::Minimal),
-        "low" => Some(ThinkingLevel::Low),
-        "medium" => Some(ThinkingLevel::Medium),
-        "high" => Some(ThinkingLevel::High),
-        "xhigh" => Some(ThinkingLevel::Xhigh),
-        _ => None,
+/// Use low effort only when the model supports it within the summary budget.
+pub(crate) fn summary_reasoning(model: &Model, reserve_tokens: usize) -> Option<ThinkingLevel> {
+    if !model.reasoning
+        || model
+            .compat
+            .as_ref()
+            .and_then(|c| c.supports_reasoning_effort)
+            == Some(false)
+        || model
+            .thinking_level_map
+            .as_ref()
+            .and_then(|m| m.get(&sawyer_ai::ModelThinkingLevel::Low))
+            == Some(&None)
+    {
+        return None;
     }
+    // Anthropic adds 1,024 output tokens to its minimum low thinking budget of 2,048.
+    if model.api == sawyer_ai::api::ANTHROPIC_MESSAGES
+        && sawyer_runtime_host::compaction::summary_output_budget(model, reserve_tokens) < 3072
+    {
+        return None;
+    }
+    Some(ThinkingLevel::Low)
 }
 
 pub(crate) fn prompts() -> sawyer_runtime_host::compaction::CompactionPrompts<'static> {
@@ -358,6 +363,7 @@ pub(crate) fn prompts() -> sawyer_runtime_host::compaction::CompactionPrompts<'s
         system: SUMMARIZATION_SYSTEM_PROMPT,
         summarize: SUMMARIZATION_PROMPT,
         update: UPDATE_SUMMARIZATION_PROMPT,
+        retry: include_str!("../prompts/compaction/retry.md"),
         omitted: OMITTED_MARKER,
         summary_prefix: COMPACTION_SUMMARY_PREFIX,
         summary_suffix: COMPACTION_SUMMARY_SUFFIX,
@@ -370,7 +376,6 @@ pub struct SummaryRequest<'a> {
     pub reserve_tokens: usize,
     pub previous_summary: Option<&'a str>,
     pub custom_instructions: Option<&'a str>,
-    pub thinking_level: Option<ThinkingLevel>,
     pub signal: Option<AbortSignal>,
     pub headers: Option<std::collections::BTreeMap<String, String>>,
     pub session: crate::config::SessionIds,
@@ -387,7 +392,7 @@ pub async fn generate_summary(
             reserve_tokens: request.reserve_tokens,
             previous_summary: request.previous_summary,
             custom_instructions: request.custom_instructions,
-            thinking_level: request.thinking_level,
+            thinking_level: summary_reasoning(model, request.reserve_tokens),
             signal: request.signal,
             headers: request.headers,
             session_id: request.session.session_id,
@@ -408,6 +413,24 @@ pub async fn generate_summary(
 mod tests {
     use super::*;
     use sawyer_ai::{AssistantMessage, TextContent};
+
+    #[test]
+    fn summary_effort_respects_model_support_and_budget() {
+        let provider = sawyer_ai::providers::faux::register_faux_provider(Default::default());
+        let mut model = provider.get_model().clone();
+        assert_eq!(summary_reasoning(&model, 4000), None);
+        model.reasoning = true;
+        assert_eq!(summary_reasoning(&model, 4000), Some(ThinkingLevel::Low));
+        model.thinking_level_map = Some([(sawyer_ai::ModelThinkingLevel::Low, None)].into());
+        assert_eq!(summary_reasoning(&model, 4000), None);
+        model.thinking_level_map = None;
+        model.api = sawyer_ai::api::ANTHROPIC_MESSAGES.into();
+        assert_eq!(summary_reasoning(&model, 3839), None);
+        assert_eq!(summary_reasoning(&model, 3840), Some(ThinkingLevel::Low));
+        model.max_tokens = 2000;
+        assert_eq!(summary_reasoning(&model, 4000), None);
+        provider.unregister();
+    }
 
     fn assistant_with_usage(text: &str, total_tokens: u64) -> Message {
         Message::Assistant(AssistantMessage {
