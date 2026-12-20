@@ -139,11 +139,11 @@ import { release } from '../../.generated/site.json'
         </p>
       </article>
       <article class="pillar tone-violet">
-        <p class="pillar-kicker">Developer experience</p>
-        <h3>Steer work without burning context</h3>
+        <p class="pillar-kicker">Core runtime</p>
+        <h3>Built on sawyer-runtime</h3>
         <p>
-          You can follow what the model is doing, steer runs while tools are in progress, and coordinate parallel subagents in Git worktrees without blowing through your token budget.
-          System prompts and tool execution stay small so context goes toward your code.
+          Sawyer is built on top of <a href="https://github.com/javiermuniz/sawyer-runtime">sawyer-runtime</a>, a small, MIT-licensed Rust core that handles the agent loop, tool authorization, and session storage.
+          Keeping that kernel separate makes its state machine easier to audit and lets other projects reuse it directly.
         </p>
       </article>
     </div>
@@ -152,33 +152,31 @@ import { release } from '../../.generated/site.json'
   <section class="band">
     <div class="band-header">
       <p class="eyebrow tone-violet">Design philosophy</p>
-      <h2>Built for the Bitter Lesson</h2>
+      <h2>The tradeoffs we chose</h2>
       <p>
-        Sawyer keeps system prompts short, execution tight, and state transitions verified, so as models improve Sawyer stays at the frontier.
+        Every engineering project has to choose what matters most. Here are the tradeoffs we made on purpose.
       </p>
     </div>
     <div class="split-grid">
-      <div class="slab tone-yellow">
-        <h3>Lean prompts and token discipline</h3>
+      <div class="slab tone-mint">
+        <h3>Resources matter</h3>
         <p>
-          Every kilobyte of boilerplate prompt and redundant tool chatter eats context and degrades model attention.
-          Sawyer keeps its instructions compact, loads project skills only on demand, and lets you delegate isolated tasks to subagents without dragging the entire transcript along.
+          Memory, CPU, and token spend are real costs, so we benchmark and optimize all three.
+          We measure heap allocations before release, keep system prompts compact, and load project skills only when needed so running multiple sessions stays light on both your machine and your API bill.
         </p>
-        <ul>
-          <li>Short system prompts and direct tool schemas</li>
-          <li>Mid-run steering while work is already in progress</li>
-          <li>Subagents with Git worktree isolation and background shell jobs</li>
-        </ul>
+      </div>
+      <div class="slab tone-yellow">
+        <h3>The bitter lesson</h3>
+        <p>
+          When models improve, the harness should improve with them.
+          Rather than boxing the model in or writing workarounds for old limitations, Sawyer leans on simple primitives that scale with compute: direct tool execution, mid-run steering, and isolated subagents.
+        </p>
       </div>
       <div class="slab tone-violet">
-        <h3>How it compares</h3>
+        <h3>Developer experience</h3>
         <p>
-          Tools like Pi and OpenCode put extensibility and deep customization first.
-          Sawyer puts correctness, memory efficiency, and lean execution ahead of plugin sprawl.
-        </p>
-        <p>
-          It stays much smaller than the major harnesses while shipping more out of the box than Pi.
-          If you want a small, dependable harness that works well right after install and scales with better models, Sawyer might be the right fit.
+          Using a coding agent all day should feel good, and auditing its work should be straightforward.
+          Sawyer shows what the model is doing and why as each tool runs, lets you steer mid-flight without losing progress, and keeps diffs and context usage readable in the terminal.
         </p>
       </div>
     </div>
