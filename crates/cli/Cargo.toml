@@ -44,7 +44,6 @@ reqwest = { workspace = true }
 # Base64 for inline image attachments expanded from `@file` mentions.
 base64 = { workspace = true }
 ring = "0.17.14"
-rpassword = "7.5"
 keyring = { version = "3.6.3", features = ["apple-native", "windows-native", "async-secret-service", "async-io", "crypto-rust"] }
 # `unstable-rendered-line-info` exposes `Paragraph::line_count`, used to pin the
 # transcript scroll to the bottom by wrapped-row count (not logical lines).
