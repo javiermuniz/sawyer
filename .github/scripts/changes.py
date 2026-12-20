@@ -74,6 +74,7 @@ NON_CI_FILES = frozenset({
     '.github/pull_request_template.md',
     '.github/workflows/installers.yml',
     '.github/workflows/release.yml',
+    '.github/workflows/website-deploy.yml',
     '.github/workflows/website.yml',
     'CHANGELOG.md',
     'CODE_OF_CONDUCT.md',

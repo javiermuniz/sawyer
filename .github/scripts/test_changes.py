@@ -33,6 +33,7 @@ class ChangesTest(unittest.TestCase):
             'installers/install.sh',
             'scripts/launch/check.py',
             'README.md',
+            '.github/workflows/website-deploy.yml',
             '.github/workflows/website.yml',
             '.github/workflows/installers.yml',
             '.github/workflows/release.yml',
@@ -188,6 +189,39 @@ class ChangesTest(unittest.TestCase):
             'Replay the model traces on the real code',
         ):
             self.assertIn(required_name, ci_text)
+
+    def test_website_deploy_workflow_security_constraints(self):
+        root = Path(__file__).resolve().parents[2]
+        deploy_text = (root / '.github' / 'workflows' / 'website-deploy.yml').read_text(encoding='utf-8')
+        website_text = (root / '.github' / 'workflows' / 'website.yml').read_text(encoding='utf-8')
+
+        uses_matches = re.findall(r'^\s*-?\s*uses:\s*([^\s#]+)', deploy_text, re.MULTILINE)
+        self.assertTrue(uses_matches)
+        for ref in uses_matches:
+            self.assertRegex(ref, r'^[^@]+@[0-9a-f]{40}$', f'Action is not pinned to a 40-char SHA: {ref}')
+
+        checkout_blocks = re.split(
+            r'(?=^\s*-?\s*(?:name:.*\n\s*)?uses:\s*actions/checkout@)',
+            deploy_text,
+            flags=re.MULTILINE,
+        )
+        checkout_steps = [block for block in checkout_blocks if 'uses: actions/checkout@' in block]
+        self.assertEqual(len(checkout_steps), 2)
+        for block in checkout_steps:
+            snippet = block.split('\n\n', 1)[0]
+            self.assertIn('persist-credentials: false', snippet)
+
+        top_permissions = re.search(r'^permissions:\s*\n((?:  \S+:\s*\S+\n)+)', deploy_text, re.MULTILINE)
+        self.assertIsNotNone(top_permissions)
+        self.assertEqual(top_permissions.group(1).strip(), 'contents: read')
+        self.assertIsNone(re.search(r'^\s*pull_request\s*:', deploy_text, re.MULTILINE))
+        self.assertIn('group: website-production', deploy_text)
+        self.assertIn('cancel-in-progress: false', deploy_text)
+        self.assertIn('name: website-production', deploy_text)
+        self.assertEqual(deploy_text.count("!github.event.repository.fork &&"), 2)
+        self.assertEqual(deploy_text.count("github.repository == 'javiermuniz/sawyer' &&"), 2)
+        self.assertEqual(deploy_text.count("github.ref == 'refs/heads/main'"), 2)
+        self.assertNotIn('secrets.', website_text)
 
 
 if __name__ == '__main__':

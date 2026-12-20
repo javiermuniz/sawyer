@@ -569,6 +569,139 @@ fn selected_tool_order_modes_and_fixed_clock_reach_real_dispatch() {
 }
 
 #[test]
+fn platform_compaction_cutoff_ends_when_the_same_session_is_reopened() {
+    use sawyer_ai::providers::faux::{faux_assistant_message, faux_text, register_faux_provider};
+    let provider = Capture::new();
+    let settings = CompactionSettings {
+        threshold_percent: 1,
+        reserve_tokens: 128,
+        keep_recent_tokens: 1,
+        ..Default::default()
+    };
+    let config = || {
+        let mut selected = inputs(provider.clone());
+        selected.compaction = Some(settings);
+        configuration(
+            selected,
+            Arc::new(|| 71),
+            Arc::new(|_| future::ready(()).boxed()),
+        )
+    };
+    let root = tempfile::tempdir().unwrap();
+    let cp = fixture::natural(fixture::Natural::Clean);
+    let limits = cp.limits.clone();
+    let profile = Arc::new(sawyer_runtime_session::runtime_profile::SawyerProfile::new(
+        cp.scope.clone(),
+        limits.clone(),
+    ));
+    let repository = || {
+        sawyer_runtime::repository::native::open(
+            root.path(),
+            std::path::Path::new("folder"),
+            "composition",
+            profile.clone(),
+        )
+        .unwrap()
+    };
+    repository().create(cp).unwrap();
+    let open = || {
+        block_on(Composition::open(
+            repository(),
+            limits.clone(),
+            config().tools.lists.revision(),
+        ))
+        .unwrap()
+        .0
+    };
+    let turn = |session: &Composition| {
+        let input = UserMessage {
+            content: UserContent::Text("retained history ".repeat(100)),
+            timestamp: 71,
+        };
+        let StartOutcome::Started {
+            stream, completion, ..
+        } = start_native(session, input, HeldAction::Refuse, config()).unwrap()
+        else {
+            panic!("not started")
+        };
+        let events = block_on(stream.collect::<Vec<_>>());
+        assert_eq!(completion.read(), Completion::CompletedStored, "{events:?}");
+        events
+    };
+    let main_reply = || AssistantMessage {
+        usage: sawyer_ai::Usage {
+            input: 2000,
+            total_tokens: 2000,
+            ..Default::default()
+        },
+        ..faux_assistant_message(vec![faux_text("normal answer")], StopReason::Stop)
+    };
+    let session = open();
+    provider.replies.lock().unwrap().push_back(main_reply());
+    turn(&session);
+    for attempt in 1..=3 {
+        let cutoff =
+            || faux_assistant_message(vec![faux_text("partial summary")], StopReason::Length);
+        provider
+            .replies
+            .lock()
+            .unwrap()
+            .extend([cutoff(), cutoff(), main_reply()]);
+        let before = provider.requests.lock().unwrap().len();
+        let events = turn(&session);
+        assert_eq!(
+            provider.requests.lock().unwrap().len() - before,
+            3,
+            "two summary calls and one normal call"
+        );
+        let errors: Vec<_> = events
+            .iter()
+            .filter_map(|e| match e {
+                crate::AgentEvent::CompactionFailed { error } => Some(error),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(errors.len(), 1);
+        assert_eq!(
+            errors[0].contains("Automatic compaction disabled"),
+            attempt == 3
+        );
+    }
+    let regular_turn = || {
+        provider.replies.lock().unwrap().push_back(main_reply());
+        let before = provider.requests.lock().unwrap().len();
+        let events = turn(&session);
+        assert!(!events.iter().any(|e| matches!(
+            e,
+            crate::AgentEvent::CompactionFailed { .. } | crate::AgentEvent::Compaction { .. }
+        )));
+        assert_eq!(provider.requests.lock().unwrap().len() - before, 1);
+    };
+    regular_turn();
+    let manual = register_faux_provider(Default::default());
+    manual.set_responses(vec![faux_assistant_message(
+        vec![faux_text("manual summary")],
+        StopReason::Stop,
+    )
+    .into()]);
+    assert!(
+        block_on(session.compact_idle(manual.get_model(), &settings, None))
+            .unwrap()
+            .is_some()
+    );
+    manual.unregister();
+    regular_turn();
+    drop(session);
+    let events = turn(&open());
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, crate::AgentEvent::Compaction { .. })),
+        "{events:?}"
+    );
+}
+
+#[test]
 fn configured_session_compacts_and_retries_a_size_refusal_once() {
     let provider = Capture::new();
     let overflow = || AssistantMessage {

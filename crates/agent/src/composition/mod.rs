@@ -26,7 +26,7 @@ use sawyer_runtime::{
     repository::Repository,
     store::{MemoryStore, Runtime},
 };
-use sawyer_runtime_host::controller::{Configuration, Controller};
+use sawyer_runtime_host::controller::{AutoCompactionGuard, Configuration, Controller};
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex, MutexGuard},
@@ -170,7 +170,10 @@ impl PreparedRun {
         let signal = sawyer_runtime_interfaces::AbortSignal::new();
         configuration.tools.signal = signal.clone();
         Ok(Self {
-            controller: Controller::new(configuration)?,
+            controller: Controller::with_compaction_guard(
+                configuration,
+                gate.compaction_guard.clone(),
+            )?,
             signal,
             next_ticket,
         })
@@ -185,6 +188,7 @@ enum GatePhase {
     Fenced,
 }
 struct Gate {
+    compaction_guard: Arc<AutoCompactionGuard>,
     phase: GatePhase,
     next_ticket: u64,
     held: BTreeMap<Id, ControlClass>,
@@ -382,6 +386,7 @@ impl Composition {
                     runtime,
                     repository,
                     gate: Mutex::new(Gate {
+                        compaction_guard: Arc::default(),
                         phase: GatePhase::Ready,
                         next_ticket: 0,
                         held: captured,
