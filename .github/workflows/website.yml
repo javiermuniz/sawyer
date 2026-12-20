@@ -33,8 +33,35 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: website-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
-  preview:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    outputs:
+      website: ${{ steps.plan.outputs.website }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Plan website checks
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 .github/scripts/changes.py
+
+  preview-run:
+    name: Website preview
+    needs: [changes]
+    if: needs.changes.outputs.website == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -51,8 +78,40 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: website/package-lock.json
       - run: npm ci --ignore-scripts
       - run: npm test
-      - run: npx playwright install --with-deps chromium --only-shell
+      - name: Cache Playwright browser
+        id: playwright-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('website/package-lock.json') }}
+      - name: Install Playwright browser and system libraries
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium --only-shell
+      - name: Install Playwright system libraries
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
       - run: npm run build
       - run: npm run ui
+
+  # Preserve the required preview check name when pull requests skip website checks.
+  preview:
+    needs: [changes, preview-run]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check website preview result
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          WEBSITE_NEEDED: ${{ needs.changes.outputs.website }}
+          PREVIEW_RESULT: ${{ needs.preview-run.result }}
+        run: |
+          test "$CHANGES_RESULT" = "success"
+          if [[ "$WEBSITE_NEEDED" == "true" ]]; then
+            test "$PREVIEW_RESULT" = "success"
+          else
+            test "$PREVIEW_RESULT" = "skipped"
+          fi

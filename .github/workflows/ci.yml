@@ -163,6 +163,56 @@ jobs:
             test "$RUST_RESULT" = "skipped"
           fi
 
+  # Warm the Quint CLI and Rust evaluator once before parallel replay shards
+  # start so cold-cache runs do not race on GitHub release downloads.
+  prepare-quint:
+    name: Prepare Quint cache
+    needs: [changes]
+    if: needs.changes.outputs.replay == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      QUINT_VERSION: "0.33.1"
+    steps:
+      - name: Check out steering model
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: specs/agent-runtime/steering.qnt
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - name: Cache Quint CLI and evaluator
+        id: quint-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.local/quint
+            ~/.quint
+          key: quint-${{ runner.os }}-${{ runner.arch }}-node22-${{ env.QUINT_VERSION }}
+
+      - name: Install Quint CLI and evaluator
+        if: steps.quint-cache.outputs.cache-hit != 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$HOME/.local/quint"
+          npm install --prefix "$HOME/.local/quint" "@informalsystems/quint@${QUINT_VERSION}"
+          quint_bin="$HOME/.local/quint/node_modules/.bin/quint"
+          for attempt in 1 2 3; do
+            if "$quint_bin" run specs/agent-runtime/steering.qnt --main=steering --max-samples=1 --max-steps=1 &&
+               "$quint_bin" test specs/agent-runtime/steering.qnt --main=steering --max-samples=1; then
+              exit 0
+            fi
+            if [[ "$attempt" -eq 3 ]]; then
+              exit 1
+            fi
+            sleep $((attempt * 10))
+          done
+
   # Replay the traces of the Quint models on the real code. These tests need
   # the Quint CLI, so `cargo test` does not run them: each one has the
   # attribute `ignore`. Shards run in parallel and compile only targeted crates.
@@ -173,7 +223,7 @@ jobs:
   # names in `shared/agent-runtime`.
   model-replay-shard:
     name: Replay (${{ matrix.shard.name }})
-    needs: [changes]
+    needs: [changes, prepare-quint]
     if: needs.changes.outputs.replay == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -237,13 +287,22 @@ jobs:
       - name: Install Quint CLI and evaluator
         if: steps.quint-cache.outputs.cache-hit != 'true'
         working-directory: sawyer
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           mkdir -p "$HOME/.local/quint"
           npm install --prefix "$HOME/.local/quint" "@informalsystems/quint@${QUINT_VERSION}"
-          # The first simulator run downloads the evaluator. Warm it once before
-          # parallel trace tests start.
-          "$HOME/.local/quint/node_modules/.bin/quint" run specs/agent-runtime/steering.qnt --main=steering --max-samples=1 --max-steps=1
-          "$HOME/.local/quint/node_modules/.bin/quint" test specs/agent-runtime/steering.qnt --main=steering --max-samples=1
+          quint_bin="$HOME/.local/quint/node_modules/.bin/quint"
+          for attempt in 1 2 3; do
+            if "$quint_bin" run specs/agent-runtime/steering.qnt --main=steering --max-samples=1 --max-steps=1 &&
+               "$quint_bin" test specs/agent-runtime/steering.qnt --main=steering --max-samples=1; then
+              exit 0
+            fi
+            if [[ "$attempt" -eq 3 ]]; then
+              exit 1
+            fi
+            sleep $((attempt * 10))
+          done
 
       - name: Replay model traces for shard
         working-directory: sawyer
@@ -261,7 +320,7 @@ jobs:
 
   model-replay:
     name: Replay the model traces on the real code
-    needs: [changes, model-replay-shard]
+    needs: [changes, prepare-quint, model-replay-shard]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -269,11 +328,14 @@ jobs:
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
           REPLAY_NEEDED: ${{ needs.changes.outputs.replay }}
+          PREPARE_RESULT: ${{ needs.prepare-quint.result }}
           REPLAY_RESULT: ${{ needs.model-replay-shard.result }}
         run: |
           test "$CHANGES_RESULT" = "success"
           if [[ "$REPLAY_NEEDED" == "true" ]]; then
+            test "$PREPARE_RESULT" = "success"
             test "$REPLAY_RESULT" = "success"
           else
+            test "$PREPARE_RESULT" = "skipped"
             test "$REPLAY_RESULT" = "skipped"
           fi
