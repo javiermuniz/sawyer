@@ -1,0 +1,170 @@
+---
+// Shares the starlight-theme storage key and data-theme attribute with Starlight docs.
+---
+<sawyer-theme-select>
+  <label class="theme-picker">
+    <span class="sr-only">Select theme</span>
+    <span class="theme-icon" aria-hidden="true">
+      <svg class="icon-dark" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="miter">
+        <path d="M20.5 14.5A8.5 8.5 0 1 1 9.5 3.5a7 7 0 0 0 11 11z" />
+      </svg>
+      <svg class="icon-light" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="miter">
+        <circle cx="12" cy="12" r="4.5" />
+        <path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1" />
+      </svg>
+      <svg class="icon-auto" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="miter">
+        <rect x="3" y="4" width="18" height="12" />
+        <path d="M1 20h22" />
+      </svg>
+    </span>
+    <select autocomplete="off" aria-label="Select theme">
+      <option value="dark">Dark</option>
+      <option value="light">Light</option>
+      <option value="auto" selected>Auto</option>
+    </select>
+    <svg class="theme-caret" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square" stroke-linejoin="miter">
+      <path d="m6 9 6 6 6-6" />
+    </svg>
+  </label>
+</sawyer-theme-select>
+
+<script is:inline>
+  (() => {
+    const stored = typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme');
+    const value = stored === 'light' || stored === 'dark' ? stored : 'auto';
+    document.querySelectorAll('sawyer-theme-select select').forEach((el) => {
+      el.value = value;
+      el.closest('sawyer-theme-select')?.setAttribute('data-choice', value);
+    });
+  })();
+</script>
+
+<script>
+  type Theme = 'auto' | 'dark' | 'light';
+
+  const storageKey = 'starlight-theme';
+
+  const parseTheme = (value: unknown): Theme =>
+    value === 'auto' || value === 'dark' || value === 'light' ? value : 'auto';
+
+  const loadTheme = (): Theme =>
+    parseTheme(typeof localStorage !== 'undefined' && localStorage.getItem(storageKey));
+
+  const storeTheme = (theme: Theme): void => {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(storageKey, theme === 'light' || theme === 'dark' ? theme : '');
+    }
+  };
+
+  const getPreferredColorScheme = (): 'dark' | 'light' =>
+    matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+
+  function applyTheme(theme: Theme, persist = true): void {
+    document.querySelectorAll<HTMLSelectElement>('sawyer-theme-select select').forEach((select) => {
+      select.value = theme;
+      select.closest('sawyer-theme-select')?.setAttribute('data-choice', theme);
+    });
+    document.documentElement.dataset.theme = theme === 'auto' ? getPreferredColorScheme() : theme;
+    if (persist) storeTheme(theme);
+  }
+
+  matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => {
+    if (loadTheme() === 'auto') applyTheme('auto', false);
+  });
+
+  window.addEventListener('storage', (event) => {
+    if (event.key === storageKey) applyTheme(loadTheme(), false);
+  });
+
+  class SawyerThemeSelect extends HTMLElement {
+    constructor() {
+      super();
+      applyTheme(loadTheme(), false);
+      this.querySelector('select')?.addEventListener('change', (event) => {
+        if (event.currentTarget instanceof HTMLSelectElement) {
+          applyTheme(parseTheme(event.currentTarget.value), true);
+        }
+      });
+    }
+  }
+
+  if (!customElements.get('sawyer-theme-select')) {
+    customElements.define('sawyer-theme-select', SawyerThemeSelect);
+  }
+</script>
+
+<style>
+  sawyer-theme-select {
+    display: inline-block;
+  }
+  .theme-picker {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    border: 1.5px solid var(--border);
+    background: var(--surface);
+    color: var(--ink);
+    font: 600 0.78rem/1 var(--mono);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .theme-picker:hover {
+    border-color: var(--accent-fill);
+  }
+  .theme-icon,
+  .theme-caret {
+    position: absolute;
+    pointer-events: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .theme-icon {
+    left: 0.55rem;
+  }
+  .theme-caret {
+    right: 0.45rem;
+  }
+  .theme-picker select {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    cursor: pointer;
+    padding: 0.48rem 1.75rem 0.48rem 1.95rem;
+    min-width: 6.8rem;
+  }
+  .theme-picker select:focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 3px;
+  }
+  .theme-picker option {
+    background: var(--surface);
+    color: var(--ink);
+  }
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+  sawyer-theme-select .icon-dark,
+  sawyer-theme-select .icon-light,
+  sawyer-theme-select .icon-auto {
+    display: none;
+  }
+  sawyer-theme-select[data-choice='dark'] .icon-dark,
+  sawyer-theme-select[data-choice='light'] .icon-light,
+  sawyer-theme-select[data-choice='auto'] .icon-auto,
+  sawyer-theme-select:not([data-choice]) .icon-auto {
+    display: block;
+  }
+</style>

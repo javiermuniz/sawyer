@@ -1,6 +1,7 @@
 ---
 import { checklist, release } from '../.generated/site.json'
 import { source } from '../scripts/release.mjs'
+import ThemeSelect from './ThemeSelect.astro'
 import './site.css'
 const { title, description } = Astro.props
 ---
@@ -24,27 +25,49 @@ const { title, description } = Astro.props
     <link rel="icon" href="/mark.svg" />
     {release.installer && <meta name="robots" content="noindex,nofollow" />}
     <title>{title} · Sawyer</title>
+    {/* Inline script matches Starlight ThemeProvider to prevent a flash of the wrong theme. */}
+    <script is:inline>
+      (() => {
+        const storedTheme =
+          typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme');
+        const theme =
+          storedTheme ||
+          (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+        document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+      })();
+    </script>
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
-    <header>
-      <a class="brand" href="/"><img src="/mark.svg" alt="" width="38" height="38" />Sawyer</a>
-      <nav aria-label="Main">
-        <a href="/docs/">Docs</a><a href="/download/">Downloads</a>
-        {checklist
-          ? <a href="/testing/" aria-current={Astro.url.pathname === '/testing/' ? 'page' : undefined}>Preview checklist</a>
-          : <a href={source}>GitHub ↗</a>}
-      </nav>
+    <header class="site-header">
+      <a class="brand" href="/">
+        <img src="/mark.svg" alt="" width="34" height="34" />
+        <span>SAWYER</span>
+        <span class="brand-tag">{release.installer ? 'BETA' : release.tag}</span>
+      </a>
+      <div class="header-controls">
+        <nav aria-label="Main">
+          <a href="/docs/">Docs</a>
+          <a href="/install/" aria-current={Astro.url.pathname === '/install/' ? 'page' : undefined}>Install</a>
+          <a href="/download/" aria-current={Astro.url.pathname === '/download/' ? 'page' : undefined}>Downloads</a>
+          {checklist
+            ? <a href="/testing/" aria-current={Astro.url.pathname === '/testing/' ? 'page' : undefined}>Preview checklist</a>
+            : <a href={source}>GitHub ↗</a>}
+        </nav>
+        <ThemeSelect />
+      </div>
     </header>
     <main id="main" data-pagefind-body><slot /></main>
-    <footer>
-      <a href="/docs/project/license/">Sawyer / AGPL-3.0-only</a>
-      <a href="/notices.txt">Website notices</a>
-      <a href="/changelog/">{release?.tag ?? 'Pre-release'} · Changelog</a>
-      <a href="/docs/project/privacy/">Privacy</a>
-      <a href="/docs/project/security/">Security</a>
-      <a href="/docs/project/roadmap/">Roadmap</a>
-      <a href="/docs/project/contributing/">Contribute</a>
+    <footer class="site-footer">
+      <div class="footer-links">
+        <a href="/docs/project/license/">Sawyer / AGPL-3.0-only</a>
+        <a href="/notices.txt">Website notices</a>
+        <a href="/changelog/">{release?.tag ?? 'Pre-release'} · Changelog</a>
+        <a href="/docs/project/privacy/">Privacy</a>
+        <a href="/docs/project/security/">Security</a>
+        <a href="/docs/project/roadmap/">Roadmap</a>
+        <a href="/docs/project/contributing/">Contribute</a>
+      </div>
     </footer>
   </body>
 </html>
