@@ -1,1 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" rx="10" fill="#ff6332"/><path fill="none" stroke="#161d1a" stroke-width="5" d="m10 14 10 10-10 10m13 0h15M25 14h13"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img">
+  <title>Sawyer: dark terminal with a diagonal saw cut</title>
+  <style>
+    @media (prefers-color-scheme: dark) {
+      .outline { stroke: #f7f5ee; }
+    }
+  </style>
+  <path d="M12 40q0-22 22-22h156q22 0 22 22v58l-38 2 4 34-38 2 4 34-38 2 4 34H34q-22 0-22-22z" transform="translate(10 10)" fill="#2f5dff" stroke="#2f5dff" stroke-width="12" stroke-linejoin="round"/>
+  <path d="M12 40q0-22 22-22h156q22 0 22 22v58l-38 2 4 34-38 2 4 34-38 2 4 34H34q-22 0-22-22z" fill="#161922"/>
+  <path d="M12 64V40q0-22 22-22h156q22 0 22 22v24z" fill="#ffd84d"/>
+  <path d="M12 40q0-22 22-22h156q22 0 22 22v58l-38 2 4 34-38 2 4 34-38 2 4 34H34q-22 0-22-22z" fill="none" class="outline" stroke="#161922" stroke-width="12" stroke-linejoin="round"/>
+  <circle cx="44" cy="41" r="9" fill="#f05d68"/>
+  <circle cx="71" cy="41" r="9" fill="#2f5dff"/>
+  <circle cx="98" cy="41" r="9" fill="#161922"/>
+  <path d="M42 90l30 27-30 27" fill="none" stroke="#c8f560" stroke-width="20"/>
+  <path d="M86 146h36" fill="none" stroke="#f7f5ee" stroke-width="20"/>
+</svg>
