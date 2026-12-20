@@ -54,13 +54,15 @@ test('mobile layout and accessibility', async ({ page }) => {
   }
 })
 
-test('desktop transcript and quickstart agree', async ({ page }) => {
+test('terminal showcase switches views and links to terminal docs', async ({ page }) => {
   await page.goto('/')
-  const transcript = await page.locator('.terminal pre').innerText()
-  const command = transcript.split('$ ')[2].split('\n')[0]
-  expect(command).toContain('sawyer --no-tools -p @total.js')
-  await page.getByText('Try this task').click()
-  await expect(page.locator('main')).toContainText(command)
+  await expect(page.locator('#panel-session')).toBeVisible()
+  await expect(page.locator('#panel-session')).toContainText('crates/billing/src/retry.rs')
+  await page.getByRole('tab', { name: 'Context' }).click()
+  await expect(page.locator('#panel-context')).toBeVisible()
+  await expect(page.locator('#panel-context')).toContainText('context 12%/200k used')
+  await page.getByText('Explore interactive mode').click()
+  await expect(page).toHaveURL(/\/docs\/terminal\/$/)
 })
 
 test('public beta excludes internal routes and stable scripts', async ({ page, request }) => {
@@ -132,6 +134,35 @@ test('documentation is readable in dark mode', async ({ page }) => {
   await expect(page).toHaveURL(/\/docs\/project\/security\/$/)
   const report = await new AxeBuilder({ page }).withTags(['wcag2aa']).analyze()
   expect(report.violations.map(v => v.id)).toEqual([])
+})
+
+test('theme picker stays synchronized between home and docs', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.goto('/')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  const homeSelect = page.locator('sawyer-theme-select select')
+  await expect(homeSelect).toHaveValue('auto')
+
+  await homeSelect.selectOption('dark')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  const darkReport = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
+  expect(darkReport.violations.map(v => [v.id, v.nodes.map(n => n.target)])).toEqual([])
+
+  await page.goto('/docs/')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  const docsSelect = page.locator('starlight-theme-select select').first()
+  await expect(docsSelect).toHaveValue('dark')
+
+  await docsSelect.selectOption('light')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  await page.goto('/')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  await expect(homeSelect).toHaveValue('light')
+
+  await homeSelect.selectOption('auto')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
 })
 
 test('Pagefind works under the staged content policy', async ({ page }) => {
