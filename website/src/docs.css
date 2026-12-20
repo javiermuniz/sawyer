@@ -1,45 +1,99 @@
+/* Align Starlight docs palette and borders with the main site. */
 :root {
-  --sl-font: system-ui;
-  --sl-color-accent-low: #472313;
-  --sl-color-accent: #ff9669;
-  --sl-color-accent-high: #ffbd9f;
-  --sl-color-bg: #14241f;
-  --sl-color-bg-nav: #192d26;
-  --sl-color-bg-sidebar: #192d26;
-  --sl-color-hairline-light: #415149;
-  --sl-color-hairline: #364a40;
-  --sl-color-text: #dfebe2;
+  --sl-font: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --sl-font-mono: ui-monospace, 'Cascadia Mono', 'SF Mono', Menlo, Consolas, monospace;
+  --sl-color-accent-low: #1d2a4d;
+  --sl-color-accent: #6c96ff;
+  --sl-color-accent-high: #c9dbff;
+  --sl-color-text-accent: #8eb3ff;
+  --sl-color-bg: #13161f;
+  --sl-color-bg-nav: #191e2b;
+  --sl-color-bg-sidebar: #191e2b;
+  --sl-color-bg-inline-code: #23293a;
+  --sl-color-hairline-light: #2d3548;
+  --sl-color-hairline: #444e66;
+  --sl-color-text: #e6e4dc;
+  --sl-color-white: #f4f2ea;
 }
+
 :root[data-theme='light'] {
-  --sl-color-accent-low: #ffe3d7;
-  --sl-color-accent: #ac330f;
-  --sl-color-accent-high: #922807;
-  --sl-color-text-accent: #a6310c;
-  --sl-color-bg: #fffef9;
-  --sl-color-bg-nav: #f8f7ef;
-  --sl-color-bg-sidebar: #f8f7ef;
-  --sl-color-hairline-light: #d9dcd1;
-  --sl-color-hairline: #c9cdc0;
-  --sl-color-text: #2e3e34;
-  --sl-color-white: #18231e;
+  --sl-color-accent-low: #e4ecff;
+  --sl-color-accent: #1d43bd;
+  --sl-color-accent-high: #142f87;
+  --sl-color-text-accent: #1d43bd;
+  --sl-color-bg: #f7f5ee;
+  --sl-color-bg-nav: #ffffff;
+  --sl-color-bg-sidebar: #efece2;
+  --sl-color-bg-inline-code: #e7e4d8;
+  --sl-color-hairline-light: #d2d0c5;
+  --sl-color-hairline: #1c2230;
+  --sl-color-text: #222836;
+  --sl-color-white: #161922;
 }
+
+header.header {
+  border-bottom: 1.5px solid var(--sl-color-hairline);
+}
+
 .site-title {
   color: var(--sl-color-white);
+  font-family: var(--sl-font-mono);
   font-weight: 800;
-  letter-spacing: -.05em;
-  gap: .55rem;
+  letter-spacing: -0.02em;
+  text-transform: uppercase;
+  gap: 0.55rem;
 }
+
 .site-title::before {
   content: '';
-  width: 1.9rem;
-  height: 1.9rem;
+  width: 1.8rem;
+  height: 1.8rem;
   flex-shrink: 0;
+  border-radius: 4px;
   background: url('/mark.svg') center / contain no-repeat;
 }
+
+starlight-theme-select label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  border: 1.5px solid var(--sl-color-hairline);
+  background: var(--sl-color-bg);
+  color: var(--sl-color-white);
+  padding: 0;
+}
+
+starlight-theme-select label:hover {
+  border-color: var(--sl-color-accent);
+}
+
+starlight-theme-select .label-icon {
+  inset-inline-start: 0.55rem;
+  font-size: 0.92rem;
+}
+
+starlight-theme-select .caret {
+  inset-inline-end: 0.45rem;
+  font-size: 1rem;
+}
+
+starlight-theme-select select {
+  margin: 0;
+  width: auto;
+  min-width: 6.8rem;
+  padding: 0.48rem 1.75rem 0.48rem 1.95rem;
+  font: 600 0.78rem/1 var(--sl-font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: inherit;
+}
+
 .sl-markdown-content table :is(th, td, code) {
   overflow-wrap: anywhere;
   white-space: normal;
 }
+
 main :is(h1, h2, h3) {
-  letter-spacing: -.035em;
+  font-weight: 800;
+  letter-spacing: -0.035em;
 }
