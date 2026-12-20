@@ -13,10 +13,12 @@ use futures::{future::BoxFuture, FutureExt};
 use quint_connect::{Config, Driver, Result, State, Step};
 use sawyer_agent::composition::{NestedStatus, NestedToolCall};
 use sawyer_agent::host_approval::ApprovalRequest;
-use sawyer_agent::native_configuration::fixtures::replay_code_mode_traces;
 use sawyer_agent::{AgentEvent, AgentToolResult};
 use sawyer_runtime_host::SkipCauseCode;
 use std::collections::BTreeMap;
+
+#[path = "../../../../codemode/tests/quint_code_mode_calls.rs"]
+mod calls_trace;
 
 /// The call ids of the two calls of the model.
 const CALLS: [&str; 2] = ["tc1", "tc2"];
@@ -372,11 +374,70 @@ impl Driver for Replay {
 /// The state variable of the display model in the trace module.
 const DISPLAY: &str = "code_mode_trace_protocol::code_mode_display_protocol::d";
 
-#[test]
-#[ignore = "needs the quint CLI; run by ci.yml"]
-fn quint_code_mode_display_acp() -> Result {
-    replay_code_mode_traces("code_mode_trace_host", Replay::new)
+/// Combined driver that checks the real host run and the ACP adapter on one
+/// `code_mode_trace_host` trace pass.
+struct HostAndDisplay {
+    calls: calls_trace::Replay<true>,
+    display: Replay,
 }
+
+impl HostAndDisplay {
+    fn new() -> Self {
+        Self {
+            calls: calls_trace::Replay::<true>::new(),
+            display: Replay::new(),
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Deserialize)]
+#[serde(from = "calls_trace::SpecWith<Vec<Sent>>")]
+struct HostAndDisplayObservation {
+    calls: calls_trace::Observation,
+    display: Observation,
+}
+
+impl From<calls_trace::SpecWith<Vec<Sent>>> for HostAndDisplayObservation {
+    fn from(spec: calls_trace::SpecWith<Vec<Sent>>) -> Self {
+        let (calls, out) = spec.into_parts();
+        Self {
+            calls,
+            display: Observation { out },
+        }
+    }
+}
+
+impl State<HostAndDisplay> for HostAndDisplayObservation {
+    fn from_driver(d: &HostAndDisplay) -> Result<Self> {
+        Ok(Self {
+            calls: calls_trace::Observation::from_driver(&d.calls)?,
+            display: Observation::from_driver(&d.display)?,
+        })
+    }
+}
+
+impl Driver for HostAndDisplay {
+    type State = HostAndDisplayObservation;
+
+    fn config() -> Config {
+        Config {
+            state: &[],
+            nondet: &["code_mode_trace_host::code_mode_trace_protocol::taken"],
+        }
+    }
+
+    fn step(&mut self, step: &Step) -> Result {
+        self.calls.step(step)?;
+        self.display.step(step)?;
+        Ok(())
+    }
+}
+
+sawyer_agent::code_mode_trace_tests!(
+    quint_code_mode_display_acp,
+    "code_mode_trace_host",
+    HostAndDisplay::new
+);
 
 /// The messages of the adapter after the events that a test gave it.
 fn messages(replay: &mut Replay) -> Vec<Sent> {

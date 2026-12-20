@@ -327,105 +327,100 @@ pub mod fixtures {
         format!("{specs}/agent-runtime/{name}")
     }
 
-    /// Replay the trace module `main` of the model file `file`: each fixed
-    /// run `replay<name>Test` of `tests`, and then 200 random traces of at
-    /// most `steps` steps, from `traceInit` with `Step`. Each replay gets a
-    /// new driver.
-    fn replay_traces<D: quint_connect::Driver>(
+    /// Replay one fixed trace `replay<test>Test` of module `main` in `file`.
+    fn replay_fixed_trace<D: quint_connect::Driver>(
         file: &str,
         main: &str,
-        tests: &[&str],
-        steps: usize,
-        driver: impl Fn() -> D,
+        test: &str,
+        driver: D,
     ) -> quint_connect::Result {
-        use quint_connect::runner::{run_test, Config, RunConfig, TestConfig};
-        let spec = model_path(file);
-        for test in tests {
-            run_test(
-                driver(),
-                Config {
-                    test_name: format!("{main}/{test}"),
-                    gen_config: TestConfig {
-                        spec: spec.clone(),
-                        main: Some(main.into()),
-                        test: format!("replay{test}Test"),
-                        max_samples: Some(1),
-                        seed: "1".into(),
-                    },
+        use quint_connect::runner::{run_test, Config, TestConfig};
+        run_test(
+            driver,
+            Config {
+                test_name: format!("{main}/{test}"),
+                gen_config: TestConfig {
+                    spec: model_path(file),
+                    main: Some(main.into()),
+                    test: format!("replay{test}Test"),
+                    max_samples: Some(1),
+                    seed: "1".into(),
                 },
-            )?;
-        }
-        // The Quint tool holds each trace of one command in memory, and a
-        // state of these models is large. Thus the random traces come from
-        // four commands with 50 traces each.
-        for seed in ["0x51a7", "0x51a8", "0x51a9", "0x51aa"] {
-            run_test(
-                driver(),
-                Config {
-                    test_name: format!("{main}/random-{seed}"),
-                    gen_config: RunConfig {
-                        spec: spec.clone(),
-                        main: Some(main.into()),
-                        init: Some("traceInit".into()),
-                        step: Some("Step".into()),
-                        max_samples: Some(50),
-                        max_steps: Some(steps),
-                        seed: seed.into(),
-                    },
-                },
-            )?;
-        }
-        Ok(())
+            },
+        )
     }
 
-    /// Replay the trace module `main` of `code_mode_calls_trace.qnt`: its
-    /// fixed runs, and then the random traces. The test of the real run and
-    /// the test of the real ACP adapter replay the same traces.
-    pub fn replay_code_mode_traces<D: quint_connect::Driver>(
+    /// Replay 50 random traces of at most `steps` steps from `traceInit` with
+    /// `Step` for `seed`. The Quint tool holds each trace of one command in
+    /// memory, so callers split 200 random traces across four seeds.
+    fn replay_random_trace<D: quint_connect::Driver>(
+        file: &str,
         main: &str,
-        driver: impl Fn() -> D,
+        seed: &str,
+        steps: usize,
+        driver: D,
     ) -> quint_connect::Result {
-        let tests = [
-            "Decide",
-            "EndEarly",
-            "Report",
-            "LateAnswer",
-            "Cancel",
-            "CancelOrder",
-            "Steer",
-            "Api",
-            "Round",
-            "Prompt",
-            "Writers",
-            "UnknownWriter",
-            "WriteError",
-            "RemoteReturn",
-            "RemoteException",
-            "RemoteCancel",
-            "RemoteWaitLimit",
-            "RemoteLimit",
-            "WriteWaits",
-        ];
-        replay_traces("code_mode_calls_trace.qnt", main, &tests, 110, driver)
+        use quint_connect::runner::{run_test, Config, RunConfig};
+        run_test(
+            driver,
+            Config {
+                test_name: format!("{main}/random-{seed}"),
+                gen_config: RunConfig {
+                    spec: model_path(file),
+                    main: Some(main.into()),
+                    init: Some("traceInit".into()),
+                    step: Some("Step".into()),
+                    max_samples: Some(50),
+                    max_steps: Some(steps),
+                    seed: seed.into(),
+                },
+            },
+        )
     }
 
-    /// Replay `plan_mode_api_trace.qnt`: its fixed runs, and then the random
-    /// traces.
-    pub fn replay_plan_mode_traces<D: quint_connect::Driver>(
-        driver: impl Fn() -> D,
+    /// Replay one fixed trace of `code_mode_calls_trace.qnt` for module `main`.
+    pub fn replay_code_mode_fixed<D: quint_connect::Driver>(
+        main: &str,
+        test: &str,
+        driver: D,
     ) -> quint_connect::Result {
-        let tests = [
-            "PlanInScript",
-            "LimitedInScript",
-            "AgentInScript",
-            "PlanInRun",
-            "AgentInRun",
-            "Request",
-            "ThereAndBack",
-            "Plan",
-        ];
-        let main = "plan_mode_api_trace";
-        replay_traces("plan_mode_api_trace.qnt", main, &tests, 80, driver)
+        replay_fixed_trace("code_mode_calls_trace.qnt", main, test, driver)
+    }
+
+    /// Replay one random seed of `code_mode_calls_trace.qnt` for module `main`.
+    pub fn replay_code_mode_random<D: quint_connect::Driver>(
+        main: &str,
+        seed: &str,
+        driver: D,
+    ) -> quint_connect::Result {
+        replay_random_trace("code_mode_calls_trace.qnt", main, seed, 110, driver)
+    }
+
+    /// Replay one fixed trace of `plan_mode_api_trace.qnt`.
+    pub fn replay_plan_mode_fixed<D: quint_connect::Driver>(
+        test: &str,
+        driver: D,
+    ) -> quint_connect::Result {
+        replay_fixed_trace(
+            "plan_mode_api_trace.qnt",
+            "plan_mode_api_trace",
+            test,
+            driver,
+        )
+    }
+
+    /// Replay one random seed of `plan_mode_api_trace.qnt`.
+    pub fn replay_plan_mode_random<D: quint_connect::Driver>(
+        seed: &str,
+        driver: D,
+    ) -> quint_connect::Result {
+        replay_random_trace(
+            "plan_mode_api_trace.qnt",
+            "plan_mode_api_trace",
+            seed,
+            80,
+            driver,
+        )
     }
 
     /// The time that [`settle`] waits for the next event of a run. The
@@ -534,6 +529,143 @@ pub mod fixtures {
         };
         stream
     }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+/// Define one ignored test per fixed trace and random seed of
+/// `code_mode_calls_trace.qnt`.
+#[macro_export]
+macro_rules! code_mode_trace_tests {
+    ($module:ident, $main:literal, $driver:expr $(, only_package = $pkg:literal)?) => {
+        mod $module {
+            use super::*;
+
+            fn run_fixed(test: &str) -> quint_connect::Result {
+                $(
+                    if option_env!("CARGO_PKG_NAME") != Some($pkg) {
+                        return Ok(());
+                    }
+                )?
+                $crate::native_configuration::fixtures::replay_code_mode_fixed(
+                    $main,
+                    test,
+                    ($driver)(),
+                )
+            }
+
+            fn run_random(seed: &str) -> quint_connect::Result {
+                $(
+                    if option_env!("CARGO_PKG_NAME") != Some($pkg) {
+                        return Ok(());
+                    }
+                )?
+                $crate::native_configuration::fixtures::replay_code_mode_random(
+                    $main,
+                    seed,
+                    ($driver)(),
+                )
+            }
+
+            macro_rules! fixed_case {
+                ($name:ident, $case:literal) => {
+                    #[test]
+                    #[ignore = "needs the quint CLI; run by ci.yml"]
+                    fn $name() -> quint_connect::Result {
+                        run_fixed($case)
+                    }
+                };
+            }
+
+            macro_rules! random_case {
+                ($name:ident, $seed:literal) => {
+                    #[test]
+                    #[ignore = "needs the quint CLI; run by ci.yml"]
+                    fn $name() -> quint_connect::Result {
+                        run_random($seed)
+                    }
+                };
+            }
+
+            fixed_case!(decide, "Decide");
+            fixed_case!(end_early, "EndEarly");
+            fixed_case!(report, "Report");
+            fixed_case!(late_answer, "LateAnswer");
+            fixed_case!(cancel, "Cancel");
+            fixed_case!(cancel_order, "CancelOrder");
+            fixed_case!(steer, "Steer");
+            fixed_case!(api, "Api");
+            fixed_case!(round, "Round");
+            fixed_case!(prompt, "Prompt");
+            fixed_case!(writers, "Writers");
+            fixed_case!(unknown_writer, "UnknownWriter");
+            fixed_case!(write_error, "WriteError");
+            fixed_case!(remote_return, "RemoteReturn");
+            fixed_case!(remote_exception, "RemoteException");
+            fixed_case!(remote_cancel, "RemoteCancel");
+            fixed_case!(remote_wait_limit, "RemoteWaitLimit");
+            fixed_case!(remote_limit, "RemoteLimit");
+            fixed_case!(write_waits, "WriteWaits");
+
+            random_case!(random_0x51a7, "0x51a7");
+            random_case!(random_0x51a8, "0x51a8");
+            random_case!(random_0x51a9, "0x51a9");
+            random_case!(random_0x51aa, "0x51aa");
+        }
+    };
+}
+
+#[cfg(any(test, feature = "test-support"))]
+/// Define one ignored test per fixed trace and random seed of
+/// `plan_mode_api_trace.qnt`.
+#[macro_export]
+macro_rules! plan_mode_trace_tests {
+    ($module:ident, $driver:expr) => {
+        mod $module {
+            use super::*;
+
+            fn run_fixed(test: &str) -> quint_connect::Result {
+                $crate::native_configuration::fixtures::replay_plan_mode_fixed(test, ($driver)())
+            }
+
+            fn run_random(seed: &str) -> quint_connect::Result {
+                $crate::native_configuration::fixtures::replay_plan_mode_random(seed, ($driver)())
+            }
+
+            macro_rules! fixed_case {
+                ($name:ident, $case:literal) => {
+                    #[test]
+                    #[ignore = "needs the quint CLI; run by ci.yml"]
+                    fn $name() -> quint_connect::Result {
+                        run_fixed($case)
+                    }
+                };
+            }
+
+            macro_rules! random_case {
+                ($name:ident, $seed:literal) => {
+                    #[test]
+                    #[ignore = "needs the quint CLI; run by ci.yml"]
+                    fn $name() -> quint_connect::Result {
+                        run_random($seed)
+                    }
+                };
+            }
+
+            fixed_case!(plan_in_script, "PlanInScript");
+            fixed_case!(limited_in_script, "LimitedInScript");
+            fixed_case!(agent_in_script, "AgentInScript");
+            fixed_case!(plan_in_run, "PlanInRun");
+            fixed_case!(agent_in_run, "AgentInRun");
+            fixed_case!(request, "Request");
+            fixed_case!(there_and_back, "ThereAndBack");
+            fixed_case!(plan, "Plan");
+
+            random_case!(random_0x51a7, "0x51a7");
+            random_case!(random_0x51a8, "0x51a8");
+            random_case!(random_0x51a9, "0x51a9");
+            random_case!(random_0x51aa, "0x51aa");
+        }
+    };
 }
 
 #[cfg(test)]
