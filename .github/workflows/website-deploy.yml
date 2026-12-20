@@ -1,0 +1,140 @@
+name: Website deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'website/**'
+      - '.github/workflows/website.yml'
+      - '.github/workflows/website-deploy.yml'
+      - 'installers/**'
+      - 'crates/cli/src/args.rs'
+      - 'crates/cli/src/config/settings.rs'
+      - 'README.md'
+      - 'ROADMAP.md'
+      - 'Cargo.toml'
+      - 'docs/installation.md'
+      - 'docs/privacy.md'
+      - 'docs/tool-trust.md'
+      - 'SECURITY.md'
+      - 'CONTRIBUTING.md'
+      - 'GOVERNANCE.md'
+      - 'CODE_OF_CONDUCT.md'
+      - 'LICENSE'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Deploy public beta or latest public stable release
+        type: choice
+        required: true
+        default: public
+        options: [public, stable]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website-production
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify website
+    if: >-
+      !github.event.repository.fork &&
+      github.repository == 'javiermuniz/sawyer' &&
+      github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      attestations: read
+    defaults:
+      run:
+        working-directory: website
+    env:
+      ASTRO_TELEMETRY_DISABLED: '1'
+      SITE_MODE: ${{ inputs.mode || 'public' }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: ${{ inputs.mode == 'stable' && '0' || '1' }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - name: Install website dependencies
+        run: npm ci --ignore-scripts
+      - name: Run website unit tests
+        run: npm test
+      - name: Build static site
+        run: npm run build
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium --only-shell
+      - name: Run Playwright and Axe tests
+        run: npm run ui
+      - name: Check release checksums and provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/check-downloads.mjs
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: website-dist
+          path: website/dist
+          if-no-files-found: error
+
+  deploy:
+    name: Deploy website
+    needs: verify
+    if: >-
+      !github.event.repository.fork &&
+      github.repository == 'javiermuniz/sawyer' &&
+      github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: website-production
+      url: https://sawyer.build
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: website-dist
+          path: website/dist
+      - name: Check Cloudflare deployment credentials
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          missing=0
+          if [[ -z "$CLOUDFLARE_API_TOKEN" ]]; then
+            echo "::error::CLOUDFLARE_API_TOKEN is missing from the website-production environment."
+            missing=1
+          fi
+          if [[ -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then
+            echo "::error::CLOUDFLARE_ACCOUNT_ID is missing from the website-production environment."
+            missing=1
+          fi
+          if [[ "$missing" -ne 0 ]]; then
+            exit 1
+          fi
+      - name: Deploy static assets to Cloudflare
+        working-directory: website
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_HIDE_BANNER: 'true'
+          WRANGLER_SEND_METRICS: 'false'
+        run: npx --yes wrangler@4.176.0 deploy
+      - name: Check live site headers
+        run: |
+          headers="$(curl -fsSI --retry 3 --retry-delay 2 https://sawyer.build/)"
+          headers="${headers//$'\r'/}"
+          printf '%s\n' "$headers"
+          printf '%s\n' "$headers" | grep -Eq '^HTTP/[0-9.]+ 200([[:space:]]|$)'
+          printf '%s\n' "$headers" | grep -Eiq '^content-security-policy:[[:space:]]*[^[:space:]]'
