@@ -80,6 +80,15 @@ test('public beta excludes internal routes and stable scripts', async ({ page, r
   await expect(page.locator('a[href="/testing/"], a[href="/docs/rehearsal/"]')).toHaveCount(0)
 })
 
+test('the CLI guide matches the downloadable release', async ({ page }) => {
+  const { release } = JSON.parse(readFileSync('.generated/site.json', 'utf8'))
+  await page.goto('/docs/cli/')
+  const main = page.getByRole('main')
+  await expect(main).toContainText(release.tag)
+  await expect(main).toContainText('sawyer auth status')
+  if (mode === 'public') await expect(main).not.toContainText(/sawyer (doctor|update|uninstall)\b/)
+})
+
 test('one-command installation, login and first prompt', async ({ page, context, request }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   const line = 'curl -fsSL https://sawyer.build/install.sh | bash'

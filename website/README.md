@@ -21,7 +21,7 @@ npm run preview -- --host 127.0.0.1 --port 4321
 Open `http://127.0.0.1:4321/` for the homepage and `/docs/` for search. For a remote terminal, forward port 4321 over a private connection. Keep the server bound to loopback.
 
 The default `SITE_MODE=public` uses no release service. It uses a pinned inventory to generate the links and `/install.sh`.
-The build generates the CLI reference from `../crates/cli/src/args.rs` without compiling Rust.
+The CLI reference must match the download. The beta uses `scripts/beta-help.txt` from the checked beta executable. Compare its output with `sawyer --help` and the tagged source before changing the fixture. Stable builds read `crates/cli/src/args.rs` from the release commit, not the website checkout.
 Edit Markdown in `src/content/docs/docs/`. The build generates `cli.md`, `settings.md` and `project/`. Edit the original files listed in `scripts/guides.mjs` instead.
 The build checks local links, anchors, canonical URLs and assets. Check external links separately before deployment.
 

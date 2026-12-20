@@ -1,0 +1,72 @@
+sawyer — a coding agent
+
+USAGE:
+    sawyer [OPTIONS] [@FILE...] [PROMPT]
+    sawyer acp [OPTIONS]
+    sawyer login [chatgpt|openrouter|openai|anthropic|local] [NAME] [--env|--browser]
+    sawyer login chatgpt|openrouter [NAME] --remote
+    sawyer auth status|doctor|use NAME|model ID|forget NAME
+    sawyer logout [NAME]
+    echo "<prompt>" | sawyer
+
+REMOTE LOGIN:
+    Open the link on another device. Paste the ChatGPT callback URL or the
+    OpenRouter one-time code at the hidden terminal prompt, never in chat.
+
+OPTIONS:
+    -m, --model <ID>          Model (default: settings.defaultModel, else first listed)
+        --api <PROTOCOL>      Override the model API for this run (openai-completions, openai-responses, anthropic-messages)
+        --direct-provider          Use providerProfile from your user settings
+        --model-catalog-url <URL>  Model catalog address (default: $SAWYER_MODEL_CATALOG_URL)
+        --thinking <LEVEL>    off|minimal|low|medium|high|xhigh (default: medium)
+        --temperature <F>     Sampling temperature
+        --mode <MODE>         Output mode: print (default), json, or interactive
+        --json                Shorthand for --mode json
+        --login               Set up a Sawyer provider profile in a terminal
+        --dangerously-skip-permissions  ACP: approve all selected model tools
+        --allow-tools <CSV>   ACP: permit named model tools without asking
+        --sandbox             ACP: restrict worker writes with Linux bubblewrap
+        --trust-mcp-file <PATH>  ACP: trust exact stdio definitions in a JSON array
+        --add-dir <DIR>       ACP: add a workspace root (repeatable)
+    -i, --interactive         Interactive TUI (default when no prompt on a terminal)
+    -C, --cwd <DIR>           Working directory for tools (default: current dir)
+        --max-turns <N>       Cap on assistant turns (default: 100)
+        --tools <CSV>         Allowlist of tool names to enable
+        --exclude-tools <CSV> Denylist of tool names to disable
+        --read-only-bash      Use the read-only bash tool
+        --code-mode           Experimental: add the exec tool, which runs a
+                              script that calls other tools
+        --no-code-mode        Turn code mode off (overrides settings.codeMode)
+        --no-tools            Disable all tools
+        --no-builtin-tools    Disable the built-in tools
+        --mcp-config <PATH>   Add the tools of the MCP servers in a JSON file
+                              (repeatable; see docs/ACP.md)
+        --no-context-files    Skip AGENTS.md/CLAUDE.md discovery
+        --no-skills           Skip skill discovery (--skill still loads)
+        --skill <PATH>        Load a skill from a path (repeatable)
+        --system-prompt <T>   Replace the default system prompt
+        --system-prompt-file <PATH>  Replace it with the text of a file
+        --system-policy <T>   Policy for default and standalone child prompts
+        --append-system-prompt <T>  Append a section (repeatable)
+        --append-system-prompt-file <PATH>  Append the text of a file (repeatable)
+        --list-models         List the configured model catalog and exit
+    -n, --name <NAME>         Set the session display name
+    -c, --continue            Continue the most recent session for this cwd
+    -r, --resume [ID]         Resume session <ID> (created if absent); bare
+                              --resume opens the interactive picker
+        --session <PATH|ID>   Resume a specific session (file path or id prefix)
+        --session-dir <DIR>   Sessions root (default: ~/.sawyer/sessions)
+        --no-session          Do not record a session
+        --send-held           Send the held prompts before the new prompt (print and JSON mode)
+        --drop-held           Remove the held inputs before the new prompt (print and JSON mode)
+    -p, --print               Print mode (default)
+    -h, --help                Print help
+    -V, --version             Print version
+
+ENVIRONMENT:
+    SAWYER_AUTO_COMPACT_THRESHOLD_PERCENT
+                              Auto-compact when the context is above this percent
+                              of the model's context window (1-100, default: 50)
+
+@FILE arguments are expanded into the first prompt: text files are inlined and
+images are attached. Piped stdin is combined with the prompt too.
