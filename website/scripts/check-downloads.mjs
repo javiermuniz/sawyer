@@ -6,16 +6,16 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beta, checkBeta } from './beta.mjs'
 import { bootstrap, windowsSetup } from './installers.mjs'
-import { checkReleaseTarget, repository, stable } from './release.mjs'
+import { checkReleaseTarget, repository, stableFromMetadata } from './release.mjs'
 
 // Run on a trusted publishing machine, never inside the downloaded script.
 const gh = (...args) => execFileSync('gh', args, {
   env: { ...process.env, GH_HOST: 'github.com', GH_PROMPT_DISABLED: '1' },
   encoding: 'utf8', timeout: 180000,
 })
-const release = process.env.SITE_MODE === 'stable' ? await stable() : beta
-const { tag, commit, files } = release
 const api = path => JSON.parse(gh('api', '--hostname', 'github.com', `repos/${repository}/${path}`))
+const release = process.env.SITE_MODE === 'stable' ? await stableFromMetadata(api('releases/latest')) : beta
+const { tag, commit, files } = release
 const metadata = api(`releases/tags/${tag}`)
 if (release === beta) checkBeta(metadata)
 assert.equal(metadata.tag_name, tag)

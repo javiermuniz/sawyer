@@ -54,7 +54,9 @@ This mode uses the pinned beta inventory in `scripts/beta.mjs`. Before deploymen
 
 After publication, dispatch **Website checks** on a reviewed main revision with `mode: stable`.
 Alternatively, run `SITE_MODE=stable npm run build` from this directory.
-The build requests the latest published release from the public GitHub API without credentials.
+Local builds request the latest published release from the public GitHub API without credentials.
+For stable deployment, a separate step reads the same metadata with the workflow's read-only GitHub token.
+The build receives only a file path in `SAWYER_RELEASE_METADATA`. The download check requests fresh metadata through GitHub CLI.
 It accepts only a stable version, schema 1, protocol 1, the public repository and six known targets.
 It compares `SHA256SUMS.txt` with GitHub asset digests. It also checks the manifest and checksum file digests.
 It never mirrors archives. This check does not replace signature or provenance checks.

@@ -2,13 +2,18 @@ import assert from 'node:assert/strict'
 import { mkdir, readFile, writeFile, rm } from 'node:fs/promises'
 import { bootstrap, fromRelease, windowsSetup } from './installers.mjs'
 import { beta } from './beta.mjs'
-import { stable } from './release.mjs'
+import { stable, stableFromMetadata } from './release.mjs'
 import { generateGuides } from './guides.mjs'
 import { cliHelp } from './cli-help.mjs'
 
 const mode = process.env.SITE_MODE ?? 'public'
 assert(['public', 'stable'].includes(mode))
-const release = mode === 'stable' ? await stable() : beta
+async function stableRelease() {
+  const file = process.env.SAWYER_RELEASE_METADATA
+  if (!file) return stable()
+  return stableFromMetadata(JSON.parse(await readFile(file, 'utf8')))
+}
+const release = mode === 'stable' ? await stableRelease() : beta
 const installers = mode === 'stable' ? fromRelease(release) : {}
 await writeFile('public/install.sh', bootstrap(release))
 await writeFile('public/setup.ps1', windowsSetup(release))

@@ -63,11 +63,18 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
+      - name: Read the latest stable release
+        if: env.SITE_MODE == 'stable'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api repos/javiermuniz/sawyer/releases/latest > "$RUNNER_TEMP/sawyer-release.json"
       - name: Install website dependencies
         run: npm ci --ignore-scripts
       - name: Run website unit tests
         run: npm test
       - name: Build static site
+        env:
+          SAWYER_RELEASE_METADATA: ${{ runner.temp }}/sawyer-release.json
         run: npm run build
       - name: Install Playwright browser
         run: npx playwright install --with-deps chromium --only-shell

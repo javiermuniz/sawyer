@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { checkReleaseTarget, platforms, repository, source, stable } from './release.mjs'
+import { checkReleaseTarget, platforms, repository, source, stable, stableFromMetadata } from './release.mjs'
 
 function fixture(change = () => {}) {
   const tag = 'v1.2.3'
@@ -62,6 +62,19 @@ test('only the pinned v0.2.0 release can name the default branch', () => {
   for (const change of [{ id: 1 }, { tag_name: 'v0.2.1' }, { target_commitish: 'other' }, { immutable: false }]) {
     assert.throws(() => checkReleaseTarget({ ...release, ...change }, commit))
   }
+})
+
+test('deployment metadata skips only the anonymous API request', async () => {
+  const load = fixture()
+  const metadata = JSON.parse(load(`https://api.github.com/repos/${repository}/releases/latest`))
+  const asset = url => {
+    assert(url.startsWith(`${source}/releases/download/`))
+    return load(url)
+  }
+  assert.deepEqual(await stableFromMetadata(metadata, asset), await stable(load))
+  await assert.rejects(stableFromMetadata({ ...metadata, immutable: false }, asset))
+  metadata.assets.find(file => file.name === 'manifest.json').digest = 'sha256:' + '0'.repeat(64)
+  await assert.rejects(stableFromMetadata(metadata, asset))
 })
 
 test('stable public release has six checked downloads', async () => {
