@@ -27,7 +27,7 @@ on:
         description: Deploy public beta or latest public stable release
         type: choice
         required: true
-        default: public
+        default: stable
         options: [public, stable]
 
 permissions:
@@ -54,12 +54,12 @@ jobs:
         working-directory: website
     env:
       ASTRO_TELEMETRY_DISABLED: '1'
-      SITE_MODE: ${{ inputs.mode || 'public' }}
+      SITE_MODE: ${{ inputs.mode || 'stable' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-          fetch-depth: ${{ inputs.mode == 'stable' && '0' || '1' }}
+          fetch-depth: ${{ inputs.mode == 'public' && '1' || '0' }}
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'

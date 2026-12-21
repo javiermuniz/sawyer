@@ -3,7 +3,7 @@ title: Quickstart
 description: Review a short JavaScript function with Sawyer.
 ---
 
-Start with [installation, sign-in and a first prompt](/install/). These examples use `sawyer`. For the Windows beta, keep the same PowerShell session open. Replace `sawyer` with `& $SAWYER`.
+Start with [installation, sign-in and a first prompt](/install/). These examples use `sawyer`. After a Windows quick installation, keep the same PowerShell session open. Replace `sawyer` with `& $SAWYER`.
 
 ## Offline demo
 

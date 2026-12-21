@@ -169,6 +169,19 @@ class PublicRelease(unittest.TestCase):
             with self.assertRaises(ValueError):
                 publish.qualify(SHA, binaries.PUBLIC)
 
+    def test_draft_targets_the_checked_commit(self):
+        tag = 'v0.2.0'
+        with tempfile.TemporaryDirectory() as tmp, patch.dict('os.environ', GITHUB_REPOSITORY=binaries.PUBLIC):
+            directory = Path(tmp)
+            data = binaries.manifest(SHA, tag, CARGO, LOCK)
+            (directory / 'manifest.json').write_text(json.dumps(data), encoding='utf-8')
+            with patch.object(publish, 'api', side_effect=[{'sha': SHA}, {'id': 1}]), \
+                    patch.object(publish, 'gh', side_effect=['[[]]', '', '{"apiUrl":"releases/1"}']) as gh, \
+                    patch.object(publish, 'resume'):
+                publish.publish(directory, tag, SHA)
+            gh.assert_any_call('release', 'create', tag, '--draft', '--verify-tag', '--target', SHA,
+                               '--title', 'Sawyer ' + tag, '--generate-notes')
+
     def test_interrupted_upload_and_retry(self):
         asset = dict(name='a', digest='sha256:a', state='uploaded')
         draft = dict(id=1, tag_name='v1.0.0', draft=True, assets=[asset])

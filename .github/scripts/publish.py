@@ -62,7 +62,8 @@ def publish(directory, tag, commit):
         options = ['--prerelease'] if dev else ['--generate-notes']
         if tag == BETA_TAG:
             options = ['--prerelease', '--notes-file', str(Path(__file__).with_name('beta.md'))]
-        gh('release', 'create', tag, '--draft', '--verify-tag', '--title', 'Sawyer ' + tag, *options)
+        gh('release', 'create', tag, '--draft', '--verify-tag', '--target', commit,
+           '--title', 'Sawyer ' + tag, *options)
         draft = json.loads(gh('release', 'view', tag, '--json', 'apiUrl'))
         release_id = int(draft['apiUrl'].rsplit('/', 1)[1])
         matches = [api(f'releases/{release_id}')]

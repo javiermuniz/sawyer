@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { platforms, repository, source, stable } from './release.mjs'
+import { checkReleaseTarget, platforms, repository, source, stable } from './release.mjs'
 
 function fixture(change = () => {}) {
   const tag = 'v1.2.3'
@@ -53,6 +53,16 @@ function fixture(change = () => {}) {
   responses.set(`https://api.github.com/repos/${repository}/releases/latest`, JSON.stringify(release))
   return (url) => Buffer.from(responses.get(url))
 }
+
+test('only the pinned v0.2.0 release can name the default branch', () => {
+  const release = { id: 490625475, tag_name: 'v0.2.0', target_commitish: 'main', immutable: true }
+  const commit = 'e7ee8369ffd31071104005f39bb5c845380f28b3'
+  checkReleaseTarget(release, commit)
+  assert.throws(() => checkReleaseTarget(release, 'a'.repeat(40)))
+  for (const change of [{ id: 1 }, { tag_name: 'v0.2.1' }, { target_commitish: 'other' }, { immutable: false }]) {
+    assert.throws(() => checkReleaseTarget({ ...release, ...change }, commit))
+  }
+})
 
 test('stable public release has six checked downloads', async () => {
   const result = await stable(fixture())
