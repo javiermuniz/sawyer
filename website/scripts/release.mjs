@@ -48,6 +48,10 @@ async function get(url, asset = false) {
 
 export async function stable(load = get) {
   const release = JSON.parse(await load(`https://api.github.com/repos/${repository}/releases/latest`))
+  return stableFromMetadata(release, load)
+}
+
+export async function stableFromMetadata(release, load = get) {
   const tag = release.tag_name
   assert.equal(release.immutable, true)
   assert.equal(release.draft, false)
