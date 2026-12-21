@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 // Add a reviewed certificate fingerprint for each stable tag after signing.
 // Never reuse the beta certificate or infer the pin from the downloaded ZIP.
 const windowsPublishers = new Map([
+  ['v0.2.1', '073eab67cdb8b7da85ac0f35a47b39f06214ae47dba1d5d2b3be925de34b47e3'],
   ['v0.2.0', '136bdabc343391f55c3d7db869377d692562be26ab99895d1bec04dfea8e2710'],
 ])
 

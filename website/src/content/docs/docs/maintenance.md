@@ -59,7 +59,7 @@ Follow the [security policy](/docs/project/security/) for private reports.
 
 ## Troubleshooting
 
-For `v0.2.0`, run `sawyer doctor` to check local configuration without contacting a provider.
+For `v0.2.0` and later, run `sawyer doctor` to check local configuration without contacting a provider.
 
 For `v0.2.0-beta.1`, use `sawyer auth status` to inspect accounts without contacting a provider. Do not type `sawyer doctor`, `sawyer update` or `sawyer uninstall` on that version. The beta interprets those words as prompts. `sawyer auth doctor` can contact a provider for model discovery.
 
