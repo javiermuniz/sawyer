@@ -88,20 +88,47 @@ class Release(unittest.TestCase):
 
 
 class PublicRelease(unittest.TestCase):
-    def test_stable_signing_refuses_other_tags_and_bypass(self):
-        env = dict(name='apple-signing', can_admins_bypass=False,
-                   deployment_branch_policy=dict(protected_branches=False, custom_branch_policies=True),
-                   protection_rules=[dict(type='required_reviewers', reviewers=[
-                       dict(type='User', reviewer=dict(login='javiermuniz'))])])
-        for tag, bypass in [('v0.2.0', False), (binaries.BETA_TAG, False), ('v*', False), ('v0.2.0', True)]:
-            rules = dict(total_count=1, branch_policies=[dict(type='tag', name=tag)])
-            with patch('subprocess.check_output', side_effect=[json.dumps(dict(env, can_admins_bypass=bypass)),
-                                                              json.dumps(rules)]):
-                if tag == 'v0.2.0' and not bypass:
-                    configure_beta.check_environment('apple-signing', 'v0.2.0')
-                else:
-                    with self.assertRaises(SystemExit):
-                        configure_beta.check_environment('apple-signing', 'v0.2.0')
+    @staticmethod
+    def policy(name, tag, reviewer=None, bypass=False, kind='tag'):
+        reviews = [] if reviewer is None else [dict(type='required_reviewers', reviewers=[
+            dict(type='User', reviewer=dict(login=reviewer))])]
+        env = dict(name=name, can_admins_bypass=bypass, protection_rules=reviews,
+                   deployment_branch_policy=dict(protected_branches=False, custom_branch_policies=True))
+        rules = dict(total_count=1, branch_policies=[dict(type=kind, name=tag)])
+        return [json.dumps(env), json.dumps(rules)]
+
+    def test_only_stable_publication_requires_approval(self):
+        tag = 'v0.2.1'
+        policies = self.policy('stable-release', tag, 'javiermuniz')
+        for name in ('apple-signing', 'windows-signing', 'provenance'):
+            policies.extend(self.policy(name, tag))
+        with patch('subprocess.check_output', side_effect=policies) as read:
+            configure_beta.check_stable(tag)
+            self.assertEqual(read.call_count, 8)
+        for invalid in ['v*', 'main', 'v0.2', 'v0.02.1', binaries.BETA_TAG]:
+            with patch('subprocess.check_output') as read, self.assertRaises(SystemExit):
+                configure_beta.check_stable(invalid)
+            read.assert_not_called()
+
+    def test_release_policy_refuses_wrong_reviewers_tags_and_bypass(self):
+        tag = 'v0.2.1'
+        for name, actual, reviewer, bypass, kind in [
+            ('stable-release', tag, None, False, 'tag'),
+            ('stable-release', tag, 'other', False, 'tag'),
+            ('provenance', tag, 'javiermuniz', False, 'tag'),
+            ('apple-signing', 'v0.2.0', None, False, 'tag'),
+            ('apple-signing', 'v*', None, False, 'tag'),
+            ('windows-signing', tag, None, True, 'tag'),
+            ('windows-signing', tag, None, False, 'branch'),
+        ]:
+            policy = self.policy(name, actual, reviewer, bypass, kind)
+            with patch('subprocess.check_output', side_effect=policy), self.assertRaises(SystemExit):
+                configure_beta.check_environment(name, tag)
+        beta = ('beta-apple-signing', binaries.BETA_TAG)
+        with patch('subprocess.check_output', side_effect=self.policy(*beta, 'javiermuniz')):
+            configure_beta.check_environment(*beta)
+        with patch('subprocess.check_output', side_effect=self.policy(*beta)), self.assertRaises(SystemExit):
+            configure_beta.check_environment(*beta)
 
     def test_owner_transition_and_evidence(self):
         data = binaries.manifest(SHA, 'v0.2.0', CARGO, LOCK, binaries.PUBLIC)
