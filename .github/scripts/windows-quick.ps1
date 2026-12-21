@@ -1,4 +1,8 @@
 #Requires -Version 7.2
+param(
+    [ValidatePattern('\A(?:0\.2\.0-beta\.1|[0-9]+\.[0-9]+\.[0-9]+)\z')]
+    [string] $Version = '0.2.0-beta.1'
+)
 $ErrorActionPreference = 'Stop'
 if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Requires a disposable hosted runner.' }
 $work = Join-Path $env:PUBLIC ('Sawyer-' + [guid]::NewGuid().ToString('N'))
@@ -11,6 +15,7 @@ try {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../../website/public/setup.ps1') -Destination $work
     $test = Join-Path $work 'check.ps1'
     @'
+param([string] $Version)
 $ErrorActionPreference = 'Stop'
 # Start-Process can inherit the administrator's profile variables. Use the loaded user hive instead.
 $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
@@ -23,9 +28,10 @@ $env:TEMP = $env:TMP = Join-Path $env:LOCALAPPDATA 'Temp'
 if ([Environment]::GetFolderPath('LocalApplicationData') -ne $env:LOCALAPPDATA) { throw 'Unexpected test profile.' }
 $setup = Join-Path $PSScriptRoot 'setup.ps1'
 $bin = Join-Path $env:LOCALAPPDATA 'Sawyer/bin'
-$installed = Join-Path $bin 'sawyer-beta.exe'
+$name = if ($Version -eq '0.2.0-beta.1') { 'sawyer-beta.exe' } else { 'sawyer.exe' }
+$installed = Join-Path $bin $name
 & $setup
-if ((& $installed --version) -ne 'sawyer 0.2.0-beta.1') { throw 'Unexpected version.' }
+if ((& $installed --version) -ne "sawyer $Version") { throw 'Unexpected version.' }
 $digest = (Get-FileHash -LiteralPath $installed).Hash
 try {
     & $setup
@@ -38,7 +44,7 @@ if (Test-Path -LiteralPath (Join-Path $bin '.sawyer-install.lock')) { throw 'Ins
 '@ | Set-Content -LiteralPath $test
     $credentials = [pscredential]::new("$env:COMPUTERNAME\$account", $password)
     $process = Start-Process -FilePath (Get-Command pwsh).Source -Credential $credentials -LoadUserProfile `
-        -WorkingDirectory $work -ArgumentList "-NoProfile -NonInteractive -File `"$test`"" `
+        -WorkingDirectory $work -ArgumentList "-NoProfile -NonInteractive -File `"$test`" -Version $Version" `
         -Wait -PassThru -RedirectStandardError (Join-Path $work 'errors.txt')
     if ($process.ExitCode -ne 0) {
         Get-Content -LiteralPath (Join-Path $work 'errors.txt')

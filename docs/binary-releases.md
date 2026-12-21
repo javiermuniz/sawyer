@@ -24,6 +24,12 @@ Public stable and beta releases add `source.tar.gz`, `sawyer.cdx.json` and `NOTI
 Both checksum lists cover exactly six archives. GitHub attestations cover all eleven public files, including the source archive. Check immutable status, channel and all digests after publication.
 Before changing the manifest format, test both inventories with existing consumers.
 
+## Check the live stable installers
+
+After the stable website deployment succeeds, run **Production installer checks** from `main` in GitHub Actions. The workflow needs the `website-dist` artifact from the latest successful deployment. It compares each live script with the deployed bytes before execution. It checks both Mac architectures and Windows x64 on disposable runners. The Windows test uses a standard user. Each test checks the installed version and refuses replacement.
+
+If a digest differs, stop and review the deployment. If the artifact expired, repeat the reviewed deployment before another check. The workflow does not deploy, sign or call a model.
+
 ## First signed beta
 
 `v0.2.0-beta.1` is a prerelease. It must never become the latest stable release. It uses the same source requirements as stable releases. The source archive contains the tagged checkout and locked Cargo sources. It has a separate attestation. Only the six executable archives belong in `SHA256SUMS.txt`.

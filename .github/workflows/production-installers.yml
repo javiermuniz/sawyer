@@ -1,0 +1,109 @@
+name: Production installer checks
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  reference:
+    if: >-
+      github.repository == 'javiermuniz/sawyer' &&
+      github.ref == 'refs/heads/main' && !github.event.repository.fork
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      unix: ${{ steps.hashes.outputs.unix }}
+      windows: ${{ steps.hashes.outputs.windows }}
+    steps:
+      - name: Identify the production deployment and immutable stable release
+        id: release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          repo="repos/$GITHUB_REPOSITORY"
+          run=$(gh api "$repo/actions/workflows/website-deploy.yml/runs?branch=main&status=success&per_page=1" |
+            jq -er --arg repo "$GITHUB_REPOSITORY" '.workflow_runs[0] |
+              select(.head_repository.full_name == $repo and .head_branch == "main" and
+                     .path == ".github/workflows/website-deploy.yml" and .conclusion == "success" and
+                     (.event == "push" or .event == "workflow_dispatch")) | .id')
+          version=$(gh api "$repo/releases/latest" | jq -er '
+            select(.immutable == true and .draft == false and .prerelease == false) | .tag_name')
+          [[ "$run" =~ ^[0-9]+$ && "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "Checking $version against website deployment $run"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "version=${version#v}" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: website-dist
+          run-id: ${{ steps.release.outputs.run }}
+          github-token: ${{ github.token }}
+          path: dist
+      - name: Hash the reviewed installers
+        id: hashes
+        shell: bash
+        run: |
+          test -s dist/install.sh && test -s dist/setup.ps1
+          sha256sum dist/install.sh dist/setup.ps1
+          echo "unix=$(sha256sum dist/install.sh | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "windows=$(sha256sum dist/setup.ps1 | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+  macos:
+    needs: reference
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - name: Check the live script, notarized executable and overwrite refusal
+        shell: bash
+        env:
+          EXPECTED: ${{ needs.reference.outputs.unix }}
+          VERSION: ${{ needs.reference.outputs.version }}
+        run: |
+          home=$(mktemp -d "$HOME/sawyer-test.XXXXXXXX")
+          script="$RUNNER_TEMP/install.sh"
+          curl -fsS --retry 2 https://sawyer.build/install.sh -o "$script"
+          echo "$EXPECTED  $script" | shasum -a 256 -c -
+          install_sawyer() { env -i HOME="$home" PATH=/usr/bin:/bin:/usr/sbin:/sbin /bin/bash < "$script"; }
+          install_sawyer
+          exe="$home/.local/bin/sawyer"
+          lipo "$exe" -verify_arch "$(uname -m)"
+          codesign --verify --strict --check-notarization -R='notarized' "$exe"
+          test "$("$exe" --version)" = "sawyer $VERSION"
+          shasum -a 256 "$exe" > "$RUNNER_TEMP/installed.sha256"
+          if install_sawyer 2> "$RUNNER_TEMP/retry.log"; then exit 1; fi
+          grep -F 'Will not replace' "$RUNNER_TEMP/retry.log"
+          shasum -a 256 -c "$RUNNER_TEMP/installed.sha256"
+
+  windows:
+    needs: reference
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Check the live script and install as a standard user
+        shell: pwsh
+        env:
+          EXPECTED: ${{ needs.reference.outputs.windows }}
+          VERSION: ${{ needs.reference.outputs.version }}
+        run: |
+          New-Item -ItemType Directory -Path website/public -Force | Out-Null
+          $script = 'website/public/setup.ps1'
+          Invoke-WebRequest https://sawyer.build/setup.ps1 -OutFile $script
+          if ((Get-FileHash -LiteralPath $script -Algorithm SHA256).Hash -ne $env:EXPECTED) {
+            throw 'The live installer differs from the deployed artifact.'
+          }
+          ./.github/scripts/windows-quick.ps1 -Version $env:VERSION
