@@ -7,8 +7,35 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: installers-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  offline:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-24.04
+    outputs:
+      installers: ${{ steps.plan.outputs.installers }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Plan installer jobs
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 .github/scripts/changes.py
+
+  offline-run:
+    name: Offline fixtures (${{ matrix.os }})
+    needs: [changes]
+    if: needs.changes.outputs.installers == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -27,8 +54,34 @@ jobs:
         run: |
           shellcheck installers/install.sh installers/bootstrap.sh
 
+  # Preserve required offline check names without booting macOS or Windows
+  # runners when pull requests skip installer checks.
+  offline:
+    needs: [changes, offline-run]
+    if: always()
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, macos-15-intel, windows-latest]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check offline fixture results
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          INSTALLERS_NEEDED: ${{ needs.changes.outputs.installers }}
+          OFFLINE_RESULT: ${{ needs.offline-run.result }}
+        run: |
+          test "$CHANGES_RESULT" = "success"
+          if [[ "$INSTALLERS_NEEDED" == "true" ]]; then
+            test "$OFFLINE_RESULT" = "success"
+          else
+            test "$OFFLINE_RESULT" = "skipped"
+          fi
+
   quick:
     name: Pipe install (${{ matrix.os }})
+    needs: [changes]
+    if: needs.changes.outputs.installers == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -59,6 +112,8 @@ jobs:
 
   windows-quick:
     name: Quick install (windows-latest)
+    needs: [changes]
+    if: needs.changes.outputs.installers == 'true'
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
@@ -74,7 +129,11 @@ jobs:
 
   beta:
     name: Install public beta (${{ matrix.os }})
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: [changes]
+    if: >-
+      needs.changes.outputs.installers == 'true' &&
+      (github.event_name == 'workflow_dispatch' ||
+       github.event.pull_request.head.repo.full_name == github.repository)
     permissions:
       contents: read
       attestations: read

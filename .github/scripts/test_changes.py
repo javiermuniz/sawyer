@@ -14,6 +14,24 @@ def shard_names(plan):
     return [shard['name'] for shard in plan['replay_shards']]
 
 
+def check_workflow_pins_and_checkouts(test, workflow_text, min_checkouts):
+    uses_matches = re.findall(r'^\s*-?\s*uses:\s*([^\s#]+)', workflow_text, re.MULTILINE)
+    test.assertTrue(uses_matches)
+    for ref in uses_matches:
+        test.assertRegex(ref, r'^[^@]+@[0-9a-f]{40}$', f'Action is not pinned to a 40-char SHA: {ref}')
+
+    checkout_blocks = re.split(
+        r'(?=^\s*-?\s*(?:name:.*\n\s*)?uses:\s*actions/checkout@)',
+        workflow_text,
+        flags=re.MULTILINE,
+    )
+    checkout_steps = [block for block in checkout_blocks if 'uses: actions/checkout@' in block]
+    test.assertGreaterEqual(len(checkout_steps), min_checkouts)
+    for block in checkout_steps:
+        snippet = block.split('\n\n', 1)[0]
+        test.assertIn('persist-credentials: false', snippet)
+
+
 class ChangesTest(unittest.TestCase):
     def test_non_pull_request_events_run_full_plan(self):
         for event in ('push', 'workflow_dispatch', ''):
@@ -24,6 +42,8 @@ class ChangesTest(unittest.TestCase):
             self.assertTrue(plan['lint'])
             self.assertTrue(plan['rust'])
             self.assertTrue(plan['replay'])
+            self.assertTrue(plan['installers'])
+            self.assertTrue(plan['website'])
             self.assertEqual(shard_names(plan), list(changes.ALL_SHARD_NAMES))
 
     def test_docs_website_and_installers_skip_all_ci_work(self):
@@ -45,29 +65,91 @@ class ChangesTest(unittest.TestCase):
         self.assertFalse(plan['rust'])
         self.assertFalse(plan['replay'])
         self.assertEqual(plan['replay_shards'], [])
+        self.assertTrue(plan['installers'])
+        self.assertTrue(plan['website'])
 
     def test_scripts_and_license_run_only_script_lint(self):
-        for path in ('.github/scripts/binaries.py', '.github/scripts/audit.py', 'LICENSE'):
+        for path in ('.github/scripts/binaries.py', '.github/scripts/audit.py'):
             plan = changes.classify([path])
             self.assertFalse(plan['fmt'])
             self.assertTrue(plan['scripts'])
             self.assertTrue(plan['lint'])
             self.assertFalse(plan['rust'])
             self.assertFalse(plan['replay'])
-            self.assertEqual(plan['replay_shards'], [])
+            self.assertFalse(plan['installers'])
+            self.assertFalse(plan['website'])
 
-    def test_full_ci_triggers_run_everything(self):
+        license_plan = changes.classify(['LICENSE'])
+        self.assertTrue(license_plan['scripts'])
+        self.assertTrue(license_plan['website'])
+        self.assertFalse(license_plan['rust'])
+        self.assertFalse(license_plan['installers'])
+
+    def test_full_triggers_run_expected_workflows(self):
         for path in (
-            '.github/workflows/ci.yml',
             '.github/scripts/changes.py',
             '.github/scripts/test_changes.py',
             'Cargo.toml',
-            'Cargo.lock',
-            'rust-toolchain.toml',
-            'clippy.toml',
             'unknown-top-level.txt',
         ):
             self.assertEqual(changes.classify([path]), changes.full_plan(), path)
+
+        for path in (
+            '.github/workflows/ci.yml',
+            'Cargo.lock',
+            'rust-toolchain.toml',
+            'clippy.toml',
+        ):
+            plan = changes.classify([path])
+            self.assertTrue(plan['fmt'], path)
+            self.assertTrue(plan['scripts'], path)
+            self.assertTrue(plan['rust'], path)
+            self.assertEqual(shard_names(plan), list(changes.ALL_SHARD_NAMES), path)
+            self.assertFalse(plan['installers'], path)
+            self.assertFalse(plan['website'], path)
+
+    def test_installer_and_website_routing(self):
+        rust_only = changes.classify(['crates/cli/src/accounts/mod.rs'])
+        self.assertTrue(rust_only['rust'])
+        self.assertFalse(rust_only['installers'])
+        self.assertFalse(rust_only['website'])
+
+        cli_args = changes.classify(['crates/cli/src/args.rs'])
+        self.assertTrue(cli_args['rust'])
+        self.assertFalse(cli_args['installers'])
+        self.assertTrue(cli_args['website'])
+
+        cli_settings = changes.classify(['crates/cli/src/config/settings.rs'])
+        self.assertTrue(cli_settings['rust'])
+        self.assertFalse(cli_settings['installers'])
+        self.assertTrue(cli_settings['website'])
+
+        site_page = changes.classify(['website/src/pages/index.astro'])
+        self.assertFalse(site_page['rust'])
+        self.assertFalse(site_page['installers'])
+        self.assertTrue(site_page['website'])
+
+        site_script = changes.classify(['website/scripts/prepare.mjs'])
+        self.assertFalse(site_script['rust'])
+        self.assertTrue(site_script['installers'])
+        self.assertTrue(site_script['website'])
+
+        installer_file = changes.classify(['installers/bootstrap.sh'])
+        self.assertFalse(installer_file['rust'])
+        self.assertTrue(installer_file['installers'])
+        self.assertTrue(installer_file['website'])
+
+        installer_helper = changes.classify(['.github/scripts/windows-quick.ps1'])
+        self.assertTrue(installer_helper['scripts'])
+        self.assertTrue(installer_helper['installers'])
+        self.assertFalse(installer_helper['website'])
+
+        private_doc = changes.classify(['docs/ACP.md'])
+        self.assertFalse(private_doc['lint'])
+        self.assertFalse(private_doc['rust'])
+        self.assertFalse(private_doc['replay'])
+        self.assertFalse(private_doc['installers'])
+        self.assertFalse(private_doc['website'])
 
     def test_crate_changes_select_only_affected_replay_shards(self):
         cli_plan = changes.classify(['crates/cli/src/args.rs'])
@@ -116,6 +198,8 @@ class ChangesTest(unittest.TestCase):
         steering = changes.classify(['specs/agent-runtime/steering.qnt'])
         self.assertFalse(steering['lint'])
         self.assertFalse(steering['rust'])
+        self.assertFalse(steering['installers'])
+        self.assertFalse(steering['website'])
         self.assertEqual(shard_names(steering), ['agent-lib'])
 
         plan_api = changes.classify(['specs/agent-runtime/plan_mode_api.qnt'])
@@ -161,23 +245,14 @@ class ChangesTest(unittest.TestCase):
         self.assertEqual(values['lint'], 'false')
         self.assertEqual(values['rust'], 'false')
         self.assertEqual(values['replay'], 'true')
+        self.assertEqual(values['installers'], 'false')
+        self.assertEqual(values['website'], 'false')
         self.assertEqual([item['name'] for item in json.loads(values['replay_shards'])], ['cli-acp-tests'])
 
     def test_ci_workflow_security_and_required_check_constraints(self):
         root = Path(__file__).resolve().parents[2]
         ci_text = (root / '.github' / 'workflows' / 'ci.yml').read_text(encoding='utf-8')
-        uses_matches = re.findall(r'^\s*-?\s*uses:\s*([^\s#]+)', ci_text, re.MULTILINE)
-        self.assertTrue(uses_matches)
-        for ref in uses_matches:
-            self.assertRegex(ref, r'^[^@]+@[0-9a-f]{40}$', f'Action is not pinned to a 40-char SHA: {ref}')
-
-        checkout_blocks = re.split(r'(?=^\s*-?\s*(?:name:.*\n\s*)?uses:\s*actions/checkout@)', ci_text, flags=re.MULTILINE)
-        checkout_steps = [block for block in checkout_blocks if 'uses: actions/checkout@' in block]
-        self.assertGreaterEqual(len(checkout_steps), 4)
-        for block in checkout_steps:
-            snippet = block.split('\n\n', 1)[0]
-            self.assertIn('persist-credentials: false', snippet)
-
+        check_workflow_pins_and_checkouts(self, ci_text, 5)
         self.assertNotIn('upload-artifact', ci_text)
         self.assertNotIn('secrets.', ci_text)
         self.assertNotIn('write', re.findall(r'^\s*permissions:\s*\n(?:\s+\S+:\s*\S+\n)+', ci_text, re.MULTILINE)[0])
@@ -190,26 +265,37 @@ class ChangesTest(unittest.TestCase):
         ):
             self.assertIn(required_name, ci_text)
 
+    def test_installers_workflow_security_and_required_check_constraints(self):
+        root = Path(__file__).resolve().parents[2]
+        text = (root / '.github' / 'workflows' / 'installers.yml').read_text(encoding='utf-8')
+        check_workflow_pins_and_checkouts(self, text, 4)
+        self.assertNotIn('upload-artifact', text)
+        self.assertNotIn('secrets.', text)
+        self.assertIsNone(re.search(r'^\s*pull_request:\s*\n\s+paths:', text, re.MULTILINE))
+        self.assertIn('\n  offline:\n', text)
+        for os_name in ('ubuntu-24.04', 'macos-15', 'macos-15-intel', 'windows-latest'):
+            self.assertIn(os_name, text)
+
+    def test_website_workflow_security_and_paths_alignment(self):
+        root = Path(__file__).resolve().parents[2]
+        website_text = (root / '.github' / 'workflows' / 'website.yml').read_text(encoding='utf-8')
+        check_workflow_pins_and_checkouts(self, website_text, 2)
+        self.assertNotIn('upload-artifact', website_text)
+        self.assertNotIn('secrets.', website_text)
+        self.assertIsNone(re.search(r'^\s*pull_request:\s*\n\s+paths:', website_text, re.MULTILINE))
+        self.assertIn('\n  preview:\n', website_text)
+
+        push_paths = re.findall(r"^      - '([^']+)'$", website_text, re.MULTILINE)
+        self.assertTrue(push_paths)
+        for entry in push_paths:
+            sample = entry[:-2] + 'example.txt' if entry.endswith('/**') else entry
+            self.assertTrue(changes.classify([sample])['website'], f'Unmapped website push path: {entry}')
+
     def test_website_deploy_workflow_security_constraints(self):
         root = Path(__file__).resolve().parents[2]
         deploy_text = (root / '.github' / 'workflows' / 'website-deploy.yml').read_text(encoding='utf-8')
         website_text = (root / '.github' / 'workflows' / 'website.yml').read_text(encoding='utf-8')
-
-        uses_matches = re.findall(r'^\s*-?\s*uses:\s*([^\s#]+)', deploy_text, re.MULTILINE)
-        self.assertTrue(uses_matches)
-        for ref in uses_matches:
-            self.assertRegex(ref, r'^[^@]+@[0-9a-f]{40}$', f'Action is not pinned to a 40-char SHA: {ref}')
-
-        checkout_blocks = re.split(
-            r'(?=^\s*-?\s*(?:name:.*\n\s*)?uses:\s*actions/checkout@)',
-            deploy_text,
-            flags=re.MULTILINE,
-        )
-        checkout_steps = [block for block in checkout_blocks if 'uses: actions/checkout@' in block]
-        self.assertEqual(len(checkout_steps), 2)
-        for block in checkout_steps:
-            snippet = block.split('\n\n', 1)[0]
-            self.assertIn('persist-credentials: false', snippet)
+        check_workflow_pins_and_checkouts(self, deploy_text, 2)
 
         top_permissions = re.search(r'^permissions:\s*\n((?:  \S+:\s*\S+\n)+)', deploy_text, re.MULTILINE)
         self.assertIsNotNone(top_permissions)

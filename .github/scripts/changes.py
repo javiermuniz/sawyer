@@ -1,4 +1,4 @@
-"""Select CI jobs and replay shards from changed repository paths."""
+"""Select CI, installer, and website jobs from changed repository paths."""
 
 import json
 import os
@@ -56,15 +56,51 @@ ALL_SHARD_NAMES = tuple(shard['name'] for shard in REPLAY_SHARDS)
 CLI_SHARDS = ('cli-code-mode-host', 'cli-plan-and-acp-bin', 'cli-acp-tests')
 CODEMODE_SHARDS = ('codemode-native', *CLI_SHARDS)
 
-FULL_CI_FILES = frozenset({
-    '.github/workflows/ci.yml',
+FULL_ALL_FILES = frozenset({
     '.github/scripts/changes.py',
     '.github/scripts/test_changes.py',
     'Cargo.toml',
+})
+
+FULL_CI_FILES = frozenset({
+    '.github/workflows/ci.yml',
     'Cargo.lock',
     'rust-toolchain.toml',
     'clippy.toml',
 })
+
+INSTALLER_FILES = frozenset({
+    '.github/workflows/installers.yml',
+    '.github/scripts/app_link.py',
+    '.github/scripts/windows-quick.ps1',
+})
+
+INSTALLER_PREFIXES = (
+    'installers/',
+    'website/scripts/',
+)
+
+WEBSITE_FILES = frozenset({
+    '.github/workflows/website.yml',
+    'crates/cli/src/args.rs',
+    'crates/cli/src/config/settings.rs',
+    'README.md',
+    'ROADMAP.md',
+    'Cargo.toml',
+    'docs/installation.md',
+    'docs/privacy.md',
+    'docs/tool-trust.md',
+    'SECURITY.md',
+    'CONTRIBUTING.md',
+    'GOVERNANCE.md',
+    'CODE_OF_CONDUCT.md',
+    'LICENSE',
+})
+
+WEBSITE_PREFIXES = (
+    'website/',
+    'installers/',
+)
 
 NON_CI_FILES = frozenset({
     '.gitattributes',
@@ -148,7 +184,7 @@ def _normalize(path):
     return text
 
 
-def _build_plan(fmt, scripts, rust, shard_names):
+def _build_plan(fmt, scripts, rust, shard_names, installers, website):
     selected = [shard for shard in REPLAY_SHARDS if shard['name'] in shard_names]
     return {
         'fmt': fmt,
@@ -157,12 +193,14 @@ def _build_plan(fmt, scripts, rust, shard_names):
         'rust': rust,
         'replay': bool(selected),
         'replay_shards': selected,
+        'installers': installers,
+        'website': website,
     }
 
 
 def full_plan():
-    """Return the full CI plan used for main pushes and fallback cases."""
-    return _build_plan(True, True, True, set(ALL_SHARD_NAMES))
+    """Return the full plan used for main pushes and fallback cases."""
+    return _build_plan(True, True, True, set(ALL_SHARD_NAMES), True, True)
 
 
 def _crate_shards(path):
@@ -208,18 +246,30 @@ def _spec_shards(path):
 
 
 def classify(paths):
-    """Classify changed repository paths into CI job flags and replay shards."""
+    """Classify changed repository paths into workflow flags and replay shards."""
     fmt = False
     scripts = False
     rust = False
     shards = set()
+    installers = False
+    website = False
 
     for raw in paths:
         path = _normalize(raw)
         if not path:
             continue
-        if path in FULL_CI_FILES:
+        if path in FULL_ALL_FILES:
             return full_plan()
+        if path in INSTALLER_FILES or path.startswith(INSTALLER_PREFIXES):
+            installers = True
+        if path in WEBSITE_FILES or path.startswith(WEBSITE_PREFIXES):
+            website = True
+        if path in FULL_CI_FILES:
+            fmt = True
+            scripts = True
+            rust = True
+            shards.update(ALL_SHARD_NAMES)
+            continue
         if path == 'LICENSE' or path.startswith('.github/scripts/'):
             scripts = True
             continue
@@ -239,7 +289,7 @@ def classify(paths):
             continue
         return full_plan()
 
-    return _build_plan(fmt, scripts, rust, shards)
+    return _build_plan(fmt, scripts, rust, shards, installers, website)
 
 
 def changed_files(base_sha, head_sha):
@@ -252,7 +302,7 @@ def changed_files(base_sha, head_sha):
 
 
 def plan_for_event(event_name, base_sha='', head_sha=''):
-    """Return the CI plan for a GitHub Actions event."""
+    """Return the workflow plan for a GitHub Actions event."""
     if event_name != 'pull_request':
         return full_plan()
     if not base_sha or not head_sha:
@@ -265,7 +315,7 @@ def plan_for_event(event_name, base_sha='', head_sha=''):
 
 
 def format_outputs(plan):
-    """Format a CI plan as GitHub Actions step output lines."""
+    """Format a workflow plan as GitHub Actions step output lines."""
     lines = [
         f"fmt={'true' if plan['fmt'] else 'false'}",
         f"scripts={'true' if plan['scripts'] else 'false'}",
@@ -273,6 +323,8 @@ def format_outputs(plan):
         f"rust={'true' if plan['rust'] else 'false'}",
         f"replay={'true' if plan['replay'] else 'false'}",
         f"replay_shards={json.dumps(plan['replay_shards'], separators=(',', ':'))}",
+        f"installers={'true' if plan['installers'] else 'false'}",
+        f"website={'true' if plan['website'] else 'false'}",
     ]
     return '\n'.join(lines) + '\n'
 
