@@ -287,7 +287,7 @@ mod tests {
         checkpoint::Checkpoint,
         protocol::{
             Arguments, Call, Content, ControlKind, ControlRecord, Event, EventKind, Id, Limits,
-            Message, Role, Terminal,
+            Message, MessageMetadata, Role, Terminal,
         },
     };
     use sawyer_runtime_session::child_record::{self, ChildReportMeta, ChildResultReceipt};
@@ -312,7 +312,7 @@ mod tests {
             id: Id("assistant-1".into()),
             role: Role::Assistant,
             content: vec![Content::Text("final summary".into())],
-            metadata: BTreeMap::new(),
+            metadata: MessageMetadata::new(),
         });
         cp.controls.push(ControlRecord {
             id: Id(steer_id.into()),
@@ -329,7 +329,7 @@ mod tests {
                 id: Id("steer-msg-1".into()),
                 role: Role::User,
                 content: vec![Content::Text(steer_text.into())],
-                metadata: BTreeMap::new(),
+                metadata: MessageMetadata::new(),
             }),
         });
         cp
@@ -431,7 +431,7 @@ mod tests {
                     metadata: BTreeMap::new(),
                 }),
             ],
-            metadata: BTreeMap::new(),
+            metadata: MessageMetadata::new(),
         });
         cp.messages.push(Message {
             id: Id("tool-terminal".into()),
@@ -444,7 +444,7 @@ mod tests {
                 }),
                 error: false,
             }],
-            metadata: BTreeMap::new(),
+            metadata: MessageMetadata::new(),
         });
         cp.messages.push(Message {
             id: Id("tool-running".into()),
@@ -457,7 +457,7 @@ mod tests {
                 }),
                 error: false,
             }],
-            metadata: BTreeMap::new(),
+            metadata: MessageMetadata::new(),
         });
 
         let consumed = consumed_results(&cp);
@@ -493,7 +493,7 @@ mod tests {
                 arguments: Arguments::Complete(json!({ "agent_id": id })),
                 metadata: BTreeMap::new(),
             })],
-            metadata: BTreeMap::new(),
+            metadata: MessageMetadata::new(),
         });
         cp.messages.push(Message {
             id: Id("tool-legacy".into()),
@@ -506,7 +506,7 @@ mod tests {
                 }),
                 error: false,
             }],
-            metadata: BTreeMap::new(),
+            metadata: MessageMetadata::new(),
         });
 
         assert!(consumed_results(&cp).contains(id));
