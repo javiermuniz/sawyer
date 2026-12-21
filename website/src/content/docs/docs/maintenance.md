@@ -3,9 +3,11 @@ title: Maintenance and privacy
 description: Upgrade, roll back, uninstall and diagnose Sawyer.
 ---
 
-## Beta installations
+## Quick installations
 
-The [quick installer](/install/) installs a manual copy at `~/.local/bin/sawyer`. It uses standard settings under `~/.sawyer`. It does not modify PATH or manage updates. On macOS, it can replace a link to an app's Sawyer executable only after you approve the displayed target. It does not change the app. Back up existing sessions before using a new version.
+The [quick installer](/install/) installs a manual copy at `~/.local/bin/sawyer` on macOS and Linux. On Windows, the stable executable is `%LOCALAPPDATA%\Sawyer\bin\sawyer.exe`. The installer does not modify PATH or manage updates. On macOS, it can replace a link to an app's Sawyer executable only after you approve the displayed target. It does not change the app. Back up existing sessions before using a new version.
+
+## Beta installations
 
 Before removal, check `type -a sawyer`. Sign out with `sawyer logout` on macOS or Linux, or `& $SAWYER logout` in PowerShell. Stop Sawyer. Remove only the executable you installed:
 
@@ -56,6 +58,8 @@ Check [tool permissions](/docs/project/trust/) and [local history](/docs/project
 Follow the [security policy](/docs/project/security/) for private reports.
 
 ## Troubleshooting
+
+For `v0.2.0`, run `sawyer doctor` to check local configuration without contacting a provider.
 
 For `v0.2.0-beta.1`, use `sawyer auth status` to inspect accounts without contacting a provider. Do not type `sawyer doctor`, `sawyer update` or `sawyer uninstall` on that version. The beta interprets those words as prompts. `sawyer auth doctor` can contact a provider for model discovery.
 

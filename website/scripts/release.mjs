@@ -3,7 +3,21 @@ import { createHash } from 'node:crypto'
 
 // Add a reviewed certificate fingerprint for each stable tag after signing.
 // Never reuse the beta certificate or infer the pin from the downloaded ZIP.
-const windowsPublishers = new Map()
+const windowsPublishers = new Map([
+  ['v0.2.0', '136bdabc343391f55c3d7db869377d692562be26ab99895d1bec04dfea8e2710'],
+])
+
+// GitHub recorded the default branch for this existing tag. Never resolve that branch.
+export function checkReleaseTarget(release, commit) {
+  if (release.tag_name === 'v0.2.0') {
+    assert.equal(release.id, 490625475)
+    assert.equal(release.immutable, true)
+    assert.equal(commit, 'e7ee8369ffd31071104005f39bb5c845380f28b3')
+    assert.equal(release.target_commitish, 'main')
+    return
+  }
+  assert.equal(release.target_commitish, commit)
+}
 
 export const repository = 'javiermuniz/sawyer'
 export const source = `https://github.com/${repository}`
@@ -52,6 +66,7 @@ export async function stable(load = get) {
   }
   const raw = await load(url(manifest), true)
   check(manifest, hash(raw))
+  if (tag === 'v0.2.0') assert.equal(hash(raw), 'sha256:e65757252cc4a0c643b3343a2e40cb1a32ddee91d5b043b6156092cdeda1399d')
   const data = JSON.parse(raw)
   assert.equal(data.schema, 1)
   assert.equal(data.protocol_version, 1)
@@ -59,7 +74,7 @@ export async function stable(load = get) {
   assert.equal(data.release, tag)
   assert.equal(`v${data.version}`, tag)
   for (const revision of [data.commit, data.runtime_commit]) assert.match(revision, /^[a-f0-9]{40}$/)
-  assert.equal(release.target_commitish, data.commit)
+  checkReleaseTarget(release, data.commit)
   assert.deepEqual(Object.keys(data.assets).sort(), Object.keys(platforms).sort())
   const text = await load(url(sums), true)
   check(sums, hash(text))

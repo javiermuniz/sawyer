@@ -48,7 +48,7 @@ SITE_MODE=public npm run build
 SITE_MODE=public npm run ui
 ```
 
-This mode uses the pinned beta inventory in `scripts/beta.mjs`. Before deployment, run `node scripts/beta.mjs` with Node 24.2 or later to check the immutable GitHub prerelease. The offline build links to GitHub for binaries. It generates a first-install script from `installers/bootstrap.sh` with pinned SHA-256 values. It omits managed stable scripts, the checklist and the rehearsal guide. Check the artifact inventory and scan it for secrets before deployment. Approve the destination separately.
+This mode uses the pinned beta inventory in `scripts/beta.mjs`. Before deployment, run `node scripts/beta.mjs` with Node 24.2 or later to check the immutable GitHub prerelease. The offline build links to GitHub for binaries. It generates a first-install script from `installers/bootstrap.sh` with pinned SHA-256 values. It omits managed stable scripts, the checklist and the rehearsal guide. Check the artifact inventory and scan it for secrets before deployment.
 
 ## Stable candidate
 
@@ -58,6 +58,8 @@ The build requests the latest published release from the public GitHub API witho
 It accepts only a stable version, schema 1, protocol 1, the public repository and six known targets.
 It compares `SHA256SUMS.txt` with GitHub asset digests. It also checks the manifest and checksum file digests.
 It never mirrors archives. This check does not replace signature or provenance checks.
+
+GitHub recorded `main` as the target for `v0.2.0`. The site checks its immutable release ID, manifest digest and exact commit instead of resolving the branch. Other releases must name the commit directly. The installer build also checks the Git tag. The deployment checks provenance for every asset.
 
 Review the complete `installers/` directory before dispatch. Stable builds check the release tag, manifest revision, and installer source against the checkout.
 They generate `/install.sh` and `/setup.ps1` with stable pins. Before promotion, check the Windows certificate against the signing record. Add its SHA-256 under the exact tag in `windowsPublishers` in `scripts/release.mjs`. Never copy a pin from an earlier version. Without a reviewed pin, the stable site build fails. They also assemble `/manage.sh` and `/install.ps1` with readable Python helpers. They fail on any source mismatch.
@@ -72,7 +74,7 @@ Fork checks use no production secrets. Inspect untrusted artifacts in isolated b
 `.github/workflows/website-deploy.yml` deploys `https://sawyer.build` to Cloudflare Workers Static Assets.
 It runs only on pushes to `main` for website paths and on manual `workflow_dispatch` runs on `main`.
 It never runs on pull requests or forks.
-For manual dispatches, set `mode` to `public` or `stable`. The default value is `public`.
+Pushes and manual dispatches default to `stable`. For an intentional rollback to the pinned beta, dispatch `public` manually. Local builds and PR previews still default to the offline beta fixture.
 
 The `verify` job runs without deployment secrets.
 It runs `npm ci --ignore-scripts`, `npm test`, `npm run build`, `npm run ui`, and `node scripts/check-downloads.mjs`.

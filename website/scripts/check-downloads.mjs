@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beta, checkBeta } from './beta.mjs'
 import { bootstrap, windowsSetup } from './installers.mjs'
-import { repository, stable } from './release.mjs'
+import { checkReleaseTarget, repository, stable } from './release.mjs'
 
 // Run on a trusted publishing machine, never inside the downloaded script.
 const gh = (...args) => execFileSync('gh', args, {
@@ -22,7 +22,7 @@ assert.equal(metadata.tag_name, tag)
 assert.equal(metadata.immutable, true)
 assert.equal(metadata.draft, false)
 assert.equal(metadata.prerelease, release === beta)
-assert.equal(metadata.target_commitish, commit)
+checkReleaseTarget(metadata, commit)
 const evidence = ['manifest.json', 'SHA256SUMS.txt', 'source.tar.gz', 'NOTICES.txt', 'sawyer.cdx.json'].map(name => {
   const matches = metadata.assets.filter(asset => asset.name === name)
   assert.equal(matches.length, 1)

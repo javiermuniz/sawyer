@@ -120,9 +120,15 @@ test('one-command installation, login and first prompt', async ({ page, context,
   await expect(windows).toContainText('Invoke-WebRequest https://sawyer.build/setup.ps1')
   await windows.getByRole('button', { name: 'Copy' }).click()
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(hash)
-  if (mode !== 'public') return
+  const { release } = JSON.parse(readFileSync('.generated/site.json', 'utf8'))
+  if (mode === 'stable') {
+    await expect(page.locator('meta[name="robots"][content*="noindex"]')).toHaveCount(0)
+    for (const route of ['/manage.sh', '/install.ps1']) expect((await request.get(route)).status()).toBe(200)
+    expect(await setup.text()).toContain(release.publisher)
+    expect(await setup.text()).not.toContain('sawyer-beta.exe')
+  }
   await page.goto('/download/')
-  await expect(page.locator('li a[href*="/releases/download/v0.2.0-beta.1/sawyer-"]')).toHaveCount(6)
+  await expect(page.locator(`li a[href*="/releases/download/${release.tag}/sawyer-"]`)).toHaveCount(6)
   await expect(page.getByRole('link', { name: 'Corresponding Source' })).toHaveAttribute('href', /\/source.tar.gz$/)
 })
 
