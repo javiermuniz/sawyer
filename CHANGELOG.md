@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1
+
+- Updated Sawyer Runtime to [0.5.0](https://github.com/javiermuniz/sawyer-runtime/tree/v0.5.0). It reuses buffers for large messages and stores replay metadata more compactly. This reduces memory use when reopening sessions with large messages or tool results.
+- The runtime can now stream active and archived history. It preserves the selected history before compaction and distinguishes summaries from ordinary messages.
+- Kept the compaction safeguards from 0.2.0. If a summary reaches the output limit, Sawyer retries once with a shorter target. After three consecutive failures, automatic compaction stops for the open session. Manual compaction remains available.
+
 ## 0.2.0
 
 - Added OpenRouter browser sign-in to the first-run menu. Interactive account prompts now share one terminal reader.
