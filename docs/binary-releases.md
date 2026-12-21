@@ -63,13 +63,16 @@ The prerelease name is `dev-<full-main-sha>`. It does not replace the latest sta
 2. Create tag rules for `v*` and `dev-*`. Restrict creation to the release operator and the required development automation respectively.
    Prohibit updates and deletion. Do not grant a general bypass. Test the rules with a disposable repository first.
 3. Enable immutable releases in repository settings before publication. Check that the setting applies to new releases. Existing releases do not change.
-4. Create `stable-release` for `v*` tags only. Create `development-release` for the `main` branch only.
-   In the public repository, also create `apple-signing`, `windows-signing` and `provenance` for `v*` tags only.
-   Require independent reviewers. Disable self-approval and administrator bypass. Never use repository secrets for signing.
-   If the plan cannot enforce these controls, do not enable publication.
+4. Restrict `stable-release`, `apple-signing`, `windows-signing` and `provenance` to the same single version tag. Do not use wildcards.
+   Require `javiermuniz` to approve only `stable-release`. Signing and provenance run automatically. Disable administrator bypass in all four environments.
+   Keep signing credentials in their separate environments. Restrict `development-release` to `main`. Keep the beta controls separate.
 5. Keep the public repository variable `PUBLIC_RELEASE_COMMIT` unset until enrollment, rules, dependency review and rehearsal are complete.
    Set it to one reviewed full SHA before the tag push. Clear it after publication or cancellation.
    This variable does not replace environment protection. GitHub can create an unprotected environment if its name does not exist.
+
+Before creating the stable tag, review the workflow and signing scripts at the selected commit. Run `python3 -I .github/scripts/configure_beta.py check --stable vX.Y.Z` with the exact tag. This read-only check requires access to the repository environments. If it fails, stop.
+
+Creating the protected tag authorizes signing and provenance after the build and evidence checks pass. Signed workflow artifacts can be accessible before publication. The single approval controls publication of the immutable GitHub release. Follow [candidate qualification](#candidate-qualification) before approving it.
 
 The stable gate checks the latest `ci.yml` main push for that SHA in the same repository.
 It requires all three OS jobs and the model replay in one successful attempt. A pull request or manual run does not qualify.
@@ -82,7 +85,7 @@ Start Apple Developer Program enrollment before scheduling a public release. Com
 Request a Developer ID Application certificate. Export its private key and certificate as a password-protected PKCS#12 file.
 Create an App Store Connect team API key with notarization access. Keep the original files in the approved key store.
 
-For `v0.2.0`, run `python3 -I .github/scripts/configure_beta.py apple --stable v0.2.0` only from a trusted local terminal. The helper checks the exact tag rule before accepting credentials. Without `--stable`, it selects the beta. Do not transfer signing keys through chat or issue trackers.
+For stable enrollment, run `python3 -I .github/scripts/configure_beta.py apple --stable vX.Y.Z` with the exact tag from a trusted local terminal. The helper checks all four stable policies before accepting credentials. Without `--stable`, it selects the beta. Do not transfer signing keys through chat or issue trackers.
 
 In `apple-signing`, set `DEVELOPER_ID_P12` and `NOTARY_P8` to single-line base64 secrets.
 Set `P12_PASSWORD` as a secret. Set `APPLE_TEAM_ID`, `DEVELOPER_ID`, `NOTARY_KEY_ID` and `NOTARY_ISSUER` as environment variables.
