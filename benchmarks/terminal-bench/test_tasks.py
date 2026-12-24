@@ -1,0 +1,158 @@
+import asyncio
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import AsyncMock
+import uuid
+
+from tasks import inspect_task, run_task, task_digest
+from worker import IMAGE, cleanup, docker
+
+
+CONFIG = f'''schema_version = "1.4"
+[environment]
+docker_image = "{IMAGE}"
+network_mode = "no-network"
+cpus = 1
+memory_mb = 256
+[agent]
+timeout_sec = 10
+[verifier]
+timeout_sec = 10
+'''
+PROMPT = 'Change status to ready.\n'
+TEST = '''#!/bin/sh
+set -eu
+test ! -e /tmp/worker-only
+test ! -e /opt/measure
+echo "checking $PWD"
+reward=0
+if [ "$(cat status)" = ready ]; then reward=1; fi
+echo "$reward" > /logs/verifier/reward.txt
+'''
+
+
+class LocalTasks(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.task = Path(temp.name) / 'task'
+        self.out = Path(temp.name) / 'output'
+        (self.task / 'tests').mkdir(parents=True)
+        (self.task / 'environment').mkdir()
+        (self.task / 'instruction.md').write_text(PROMPT)
+        (self.task / 'tests/test.sh').write_text(TEST)
+        self.config = self.task / 'task.toml'
+        self.config.write_text(CONFIG)
+
+    def rejected(self, digest):
+        solve = AsyncMock()
+        with self.assertRaises(ValueError):
+            asyncio.run(run_task(self.task, self.out, digest, solve))
+        solve.assert_not_awaited()
+
+    def test_config_policy(self):
+        for config in [CONFIG.replace('no-network', 'public'), CONFIG.replace(IMAGE, 'ubuntu:latest'),
+                       CONFIG + 'env = {TOKEN="${TOKEN}"}', CONFIG + 'network_mode = "public"',
+                       CONFIG.replace('cpus = 1', 'mcp_servers = [{ name="helper" }]'),
+                       CONFIG.replace('network_mode = "no-network"', 'allow_internet = true'),
+                       CONFIG + '[[steps]]\nname = "next"', CONFIG.replace('cpus = 1', 'cpus = 0')]:
+            with self.subTest(config=config):
+                self.config.write_text(config)
+                self.rejected(task_digest(self.task))
+
+    def test_digest_only_tracks_git_mode(self):
+        script = self.task / 'tests/test.sh'
+        script.chmod(0o644)
+        digest = task_digest(self.task)
+        script.chmod(0o664)
+        self.assertEqual(task_digest(self.task), digest)
+        script.chmod(0o755)
+        self.assertNotEqual(task_digest(self.task), digest)
+
+    def test_task_drift_and_links(self):
+        digest = task_digest(self.task)
+        (self.task / 'tests/test.sh').write_text('exit 0')
+        self.rejected(digest)
+        (self.task / 'tests/linked').symlink_to('test.sh')
+        self.rejected(digest)
+
+    @unittest.skipUnless(os.environ.get('CHECK_DOCKER') == '1', 'Set CHECK_DOCKER=1 for offline Docker tests')
+    def test_original_grader(self):
+        sidecar = 'sawyer-task-sidecar-' + uuid.uuid4().hex
+        self.addCleanup(cleanup, sidecar)
+        docker('run', '-d', '--name', sidecar, '--network=none', '--cap-drop=ALL', '--pull=never',
+               '--security-opt=no-new-privileges', IMAGE, 'sleep', '120')
+        cases = [('/work', 'ready', 1), ('/work', 'wrong', 0), ('/app', 'ready', 1),
+                 ('/app/personal-site', 'ready', 1)]
+        for directory, status, expected in cases:
+            with self.subTest(directory=directory, status=status):
+                pin = None
+                if directory.startswith('/app'):
+                    legacy = CONFIG.replace(IMAGE, 'ubuntu:24.04').replace('network_mode = "no-network"',
+                        f'allow_internet = true\nworkdir = "{directory}"\nmcp_servers = []')
+                    self.config.write_text('artifacts = []\n' + legacy + '\n[verifier.env]\n[environment.env]\n[solution.env]\n')
+                    pin = IMAGE.split('@')[1]
+                grader_id = docker('image', 'inspect', '--format', '{{.Id}}', IMAGE).stdout.strip()
+                digest = task_digest(self.task)
+                checked = inspect_task(self.task, digest, pin, grader_id)
+                name = 'sawyer-task-test-' + uuid.uuid4().hex
+                out = self.out / name
+
+                async def solve(spec):
+                    self.assertEqual(spec, checked)
+                    self.assertEqual((spec.instruction, spec.workdir, spec.image), (PROMPT, directory, IMAGE))
+                    self.assertEqual((spec.timeout_ms, spec.cpus, spec.memory_mb), (10000, 1, 256))
+                    docker('run', '--name', name, '--network', f'container:{sidecar}', '--cap-drop=ALL',
+                           '--pull=never', '--security-opt=no-new-privileges', '-w', spec.workdir, spec.image, 'sh', '-ec',
+                           'test ! -e /tests && touch /tmp/worker-only && echo pending > status && echo "$1" > status',
+                           'worker', status)
+                    return name
+
+                try:
+                    result = asyncio.run(run_task(self.task, out, digest, solve, image=pin, verifier_image=grader_id))
+                    self.assertEqual(result, expected)
+                    self.assertEqual((out / 'verifier/test-stdout.txt').read_text(), f'checking {directory}\n')
+                    self.assertEqual((self.task / 'tests/test.sh').read_text(), TEST)
+                finally:
+                    cleanup(name)
+
+    @unittest.skipUnless(os.environ.get('CHECK_DOCKER') == '1', 'Set CHECK_DOCKER=1 for offline Docker tests')
+    def test_workspace_link_never_reaches_grader(self):
+        name = 'sawyer-task-test-' + uuid.uuid4().hex
+        self.addCleanup(cleanup, name)
+
+        async def solve(spec):
+            docker('run', '--name', name, '--network=none', '--cap-drop=ALL', '--pull=never',
+                   '-w', spec.workdir, spec.image, 'ln', '-s', '/tests/test.sh', 'status')
+            return name
+
+        with self.assertRaisesRegex(ValueError, 'Unsafe workspace'):
+            asyncio.run(run_task(self.task, self.out, task_digest(self.task), solve))
+        self.assertEqual(list((self.out / 'verifier').iterdir()), [])
+
+    @unittest.skipUnless(os.environ.get('CHECK_DOCKER') == '1', 'Set CHECK_DOCKER=1 for offline Docker tests')
+    def test_zero_reward_requires_ctrf_evidence(self):
+        for ctrf in ('', '{"results":{"tests":[]}}', '{"results":{"tests":[{"status":"failed"}]}}'):
+            with self.subTest(ctrf=ctrf):
+                script = TEST + '# pytest --ctrf /logs/verifier/ctrf.json\n'
+                if ctrf:
+                    script += f"echo '{ctrf}' > /logs/verifier/ctrf.json\n"
+                (self.task / 'tests/test.sh').write_text(script)
+                name = 'sawyer-task-test-' + uuid.uuid4().hex
+
+                async def solve(spec):
+                    docker('run', '--name', name, '--network=none', '--cap-drop=ALL', '--pull=never',
+                           '-w', spec.workdir, spec.image, 'sh', '-ec', 'echo wrong > status')
+                    return name
+
+                try:
+                    attempt = run_task(self.task, self.out / name, task_digest(self.task), solve)
+                    if 'failed' in ctrf:
+                        self.assertEqual(asyncio.run(attempt), 0)
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, 'CTRF'):
+                            asyncio.run(attempt)
+                finally:
+                    cleanup(name)
