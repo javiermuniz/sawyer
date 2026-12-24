@@ -1,0 +1,9 @@
+{
+  "name": "sawyer-terminal-bench-clients",
+  "private": true,
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "1.10.0",
+    "@openai/codex": "0.179.0",
+    "node-linux-x64": "24.18.1"
+  }
+}
