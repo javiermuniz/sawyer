@@ -1,0 +1,29 @@
+name: Benchmarks
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    name: Offline benchmark tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: benchmarks/terminal-bench
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.13'
+      - name: Check the harness and measurement helper
+        run: |
+          python -m py_compile ./*.py
+          cc -std=c11 -Wall -Wextra -Werror -O2 -static measure.c -o "$RUNNER_TEMP/measure"
+      - name: Test budgets, receipts and loopback requests
+        run: python -B -m unittest -v test_budget test_receipts test_gateway

@@ -27,6 +27,8 @@ The lockfiles pin Harbor 0.30.0, Pi 1.11.0, Codex CLI 0.180.0 and Node 24.18.1. 
 
 ## Check the harness offline
 
+Benchmark CI compiles the Python files and `measure.c`. It runs `python -B -m unittest -v test_budget test_receipts test_gateway` with Python 3.13. These tests use synthetic data and loopback connections. They need no client packages, Docker, or credentials. Use the prepared worker for the full suite below.
+
 ```sh
 export HARBOR_TELEMETRY=0 LITELLM_LOCAL_MODEL_COST_MAP=True
 CHECK_DOCKER=1 .venv/bin/python -B -m unittest discover -v

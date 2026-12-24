@@ -18,6 +18,8 @@ def check_workflow_pins_and_checkouts(test, workflow_text, min_checkouts):
     uses_matches = re.findall(r'^\s*-?\s*uses:\s*([^\s#]+)', workflow_text, re.MULTILINE)
     test.assertTrue(uses_matches)
     for ref in uses_matches:
+        if ref == './.github/workflows/benchmarks.yml':
+            continue
         test.assertRegex(ref, r'^[^@]+@[0-9a-f]{40}$', f'Action is not pinned to a 40-char SHA: {ref}')
 
     checkout_blocks = re.split(
@@ -33,8 +35,8 @@ def check_workflow_pins_and_checkouts(test, workflow_text, min_checkouts):
 
 
 class ChangesTest(unittest.TestCase):
-    def test_non_pull_request_events_run_full_plan(self):
-        for event in ('push', 'workflow_dispatch', ''):
+    def test_other_events_run_full_plan(self):
+        for event in ('workflow_dispatch', ''):
             plan = changes.plan_for_event(event, 'a' * 40, 'b' * 40)
             self.assertEqual(plan, changes.full_plan())
             self.assertTrue(plan['fmt'])
@@ -53,10 +55,6 @@ class ChangesTest(unittest.TestCase):
             'installers/install.sh',
             'scripts/launch/check.py',
             'README.md',
-            '.github/workflows/website-deploy.yml',
-            '.github/workflows/website.yml',
-            '.github/workflows/installers.yml',
-            '.github/workflows/release.yml',
             '.github/ISSUE_TEMPLATE/bug.yml',
         ])
         self.assertFalse(plan['fmt'])
@@ -85,17 +83,54 @@ class ChangesTest(unittest.TestCase):
         self.assertFalse(license_plan['rust'])
         self.assertFalse(license_plan['installers'])
 
+    def test_benchmarks_do_not_replace_other_work(self):
+        bench = 'benchmarks/terminal-bench/run.py'
+        plan = changes.classify([bench, 'benchmarks/.gitattributes'])
+        self.assertTrue(plan.pop('benchmarks'))
+        self.assertFalse(any(plan.values()))
+        for path in ('crates/cli/src/args.rs', 'specs/agent-runtime/acp_runs.qnt',
+                     'installers/install.sh', 'website/index.html', 'docs/ACP.md', 'Cargo.lock'):
+            expected = changes.classify([path])
+            self.assertFalse(expected['benchmarks'])
+            expected['benchmarks'] = True
+            self.assertEqual(changes.classify([path, bench]), expected)
+            self.assertEqual(changes.classify([bench, path]), expected)
+        for path in ('benchmarks-old/run.py', ' benchmarks/run.py', 'benchmarks', 'unknown'):
+            self.assertEqual(changes.classify([bench, path]), changes.full_plan())
+
+    def test_only_pure_benchmark_pushes_skip_product_checks(self):
+        bench = 'benchmarks/test.py'
+        with patch.object(changes, 'changed_files') as diff:
+            for event in ('pull_request', 'push'):
+                diff.return_value = [bench]
+                plan = changes.plan_for_event(event, 'base', 'head')
+                diff.assert_called_with('base', 'head', push=event == 'push')
+                self.assertEqual(plan, changes.classify([bench]))
+                self.assertIn('benchmarks=true\n', changes.format_outputs(plan))
+            for paths in ([], [bench, 'docs/example.md'], ['unknown'], ['.github/workflows/ci.yml']):
+                diff.return_value = paths
+                self.assertEqual(changes.plan_for_event('push', 'base', 'head'), changes.full_plan())
+            diff.return_value = ['docs/example.md']
+            self.assertEqual(changes.plan_for_event('push', 'base', 'head'), changes.full_plan(False))
+            diff.side_effect = subprocess.CalledProcessError(1, ['git'])
+            self.assertEqual(changes.plan_for_event('push', 'base', 'head'), changes.full_plan())
+            self.assertEqual(changes.plan_for_event('push', '', 'head'), changes.full_plan())
+
     def test_full_triggers_run_expected_workflows(self):
         for path in (
             '.github/scripts/changes.py',
             '.github/scripts/test_changes.py',
             'Cargo.toml',
             'unknown-top-level.txt',
+            '.github/workflows/ci.yml',
+            '.github/workflows/benchmarks.yml',
+            '.github/workflows/website.yml',
+            '.github/workflows/installers.yml',
         ):
             self.assertEqual(changes.classify([path]), changes.full_plan(), path)
+            self.assertEqual(changes.classify(['benchmarks/test.py', path]), changes.full_plan(), path)
 
         for path in (
-            '.github/workflows/ci.yml',
             'Cargo.lock',
             'rust-toolchain.toml',
             'clippy.toml',
@@ -264,6 +299,22 @@ class ChangesTest(unittest.TestCase):
             'Replay the model traces on the real code',
         ):
             self.assertIn(required_name, ci_text)
+
+    def test_benchmark_workflow_and_protected_gates(self):
+        workflows = Path(__file__).resolve().parents[1] / 'workflows'
+        bench = (workflows / 'benchmarks.yml').read_text(encoding='utf-8')
+        check_workflow_pins_and_checkouts(self, bench, 1)
+        self.assertIn('workflow_call:', bench)
+        self.assertIn('contents: read', bench)
+        for forbidden in ('secrets', 'write', 'pull_request_target', 'npm ', 'github.token'):
+            self.assertNotIn(forbidden, bench)
+        ci = (workflows / 'ci.yml').read_text(encoding='utf-8')
+        self.assertIn('uses: ./.github/workflows/benchmarks.yml', ci)
+        self.assertIn('needs: [changes, lint, rust-check, benchmarks]', ci)
+        self.assertIn('BENCHMARKS_RESULT: ${{ needs.benchmarks.result }}', ci)
+        self.assertIn('test "$BENCHMARKS_RESULT" = "success"', ci)
+        for output in ('rust', 'replay'):
+            self.assertIn(f"always() && (github.event_name != 'push' || needs.changes.outputs.{output} == 'true')", ci)
 
     def test_installers_workflow_security_and_required_check_constraints(self):
         root = Path(__file__).resolve().parents[2]

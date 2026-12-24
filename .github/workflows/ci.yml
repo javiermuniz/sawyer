@@ -24,6 +24,7 @@ jobs:
     name: Detect changes
     runs-on: ubuntu-latest
     outputs:
+      benchmarks: ${{ steps.plan.outputs.benchmarks }}
       fmt: ${{ steps.plan.outputs.fmt }}
       scripts: ${{ steps.plan.outputs.scripts }}
       lint: ${{ steps.plan.outputs.lint }}
@@ -41,9 +42,14 @@ jobs:
         id: plan
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || (!github.event.forced && github.event.before) || '' }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.after }}
         run: python3 .github/scripts/changes.py
+
+  benchmarks:
+    needs: [changes]
+    if: needs.changes.outputs.benchmarks == 'true'
+    uses: ./.github/workflows/benchmarks.yml
 
   lint:
     name: Lint and metadata
@@ -132,8 +138,9 @@ jobs:
   # pull requests skip Rust checks.
   check:
     name: ${{ matrix.os }}
-    needs: [changes, lint, rust-check]
-    if: always()
+    needs: [changes, lint, rust-check, benchmarks]
+    # Release qualification requires successful wrappers on a full main push.
+    if: always() && (github.event_name != 'push' || needs.changes.outputs.rust == 'true')
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -146,12 +153,20 @@ jobs:
       - name: Check lint and Rust results
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
+          BENCHMARKS_NEEDED: ${{ needs.changes.outputs.benchmarks }}
+          BENCHMARKS_RESULT: ${{ needs.benchmarks.result }}
           LINT_NEEDED: ${{ needs.changes.outputs.lint }}
           LINT_RESULT: ${{ needs.lint.result }}
           RUST_NEEDED: ${{ needs.changes.outputs.rust }}
           RUST_RESULT: ${{ needs.rust-check.result }}
         run: |
           test "$CHANGES_RESULT" = "success"
+          if [[ "$BENCHMARKS_NEEDED" == "true" ]]; then
+            test "$BENCHMARKS_RESULT" = "success"
+          else
+            test "$BENCHMARKS_NEEDED" = "false"
+            test "$BENCHMARKS_RESULT" = "skipped"
+          fi
           if [[ "$LINT_NEEDED" == "true" ]]; then
             test "$LINT_RESULT" = "success"
           else
@@ -321,7 +336,7 @@ jobs:
   model-replay:
     name: Replay the model traces on the real code
     needs: [changes, prepare-quint, model-replay-shard]
-    if: always()
+    if: always() && (github.event_name != 'push' || needs.changes.outputs.replay == 'true')
     runs-on: ubuntu-latest
     steps:
       - name: Check model replay results
