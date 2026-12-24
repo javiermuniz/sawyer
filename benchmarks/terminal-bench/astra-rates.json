@@ -1,0 +1,13 @@
+{
+  "source": "https://platform.openai.com/docs/models/gpt-6.3-astra.md",
+  "effective_date": "2026-12-24",
+  "model": "gpt-6.3-astra",
+  "service_tier": "default",
+  "unit": "USD nanodollars per token",
+  "threshold": 272000,
+  "standard": [8000, 400, 10000, 40000],
+  "long": [16000, 800, 20000, 60000],
+  "max_write_rate": 40000,
+  "contextWindow": 1050000,
+  "maxTokens": 128000
+}

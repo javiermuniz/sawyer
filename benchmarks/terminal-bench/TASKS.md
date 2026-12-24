@@ -1,0 +1,37 @@
+# Reviewed filesystem tasks
+
+Use `tasks.py` only for reviewed, single-container Linux tasks that can run offline. This adapter uses Harbor 0.30.0 `Task` and `Verifier`. It does not launch a Harbor job, build images, or fetch data.
+
+## Freeze the inputs
+
+1. Review the instruction, tests, image contents, and licenses. Exclude unsafe actions, secrets, external services, and tasks that need files outside the workspace to persist.
+2. Record `task_digest(task_dir)` after review. Keep the directory immutable. The digest covers relative paths, file types, file contents, and Git executable bits. A digest does not establish safety.
+3. Pin the exact task image by repository and SHA-256 digest. For a tagged `docker_image`, supply `image` separately. A `sha256:…` argument uses the repository from `task.toml`. Never resolve the moving tag at trial time.
+4. If necessary, prepare a separate offline grader from that image. Pin `verifier_image` by repository digest or local `sha256:…` image ID. Keep dependencies outside `/app` and `/work`. Check that the original `tests/test.sh` works offline before scoring. The adapter does not patch bootstrap commands.
+5. Run `inspect_task(task_dir, digest, image, verifier_image)` before scheduling. This checks the local images and returns `TaskSpec`. It does not execute the task. Freeze all pins separately from the task directory.
+
+The adapter accepts explicit `no-network` and legacy `allow_internet` settings. Legacy `allow_internet = true` requires an explicit image pin. It never enables internet access. Task environment variables, MCP servers, Compose, multiple steps, and artifact collection are unsupported.
+
+## Callback contract
+
+```python
+reward = await run_task(task_dir, out, digest, solve, image=image, verifier_image=verifier_image)
+```
+
+The trusted coordinator implements `async def solve(spec)` and owns worker cleanup, including cancellation. It must enforce isolation **before** launch. Use the exact `spec.image`, `spec.workdir`, and `spec.instruction` from Harbor. Apply `spec.cpus`, `spec.memory_mb`, and `spec.timeout_ms`. `spec.storage_mb` records the requested storage. This adapter does not enforce a Docker disk quota.
+
+Use a fresh worker with no network except the private namespace of a `--network=none` sidecar. Do not expose host credentials, tests, solutions, or writable host paths. Keep the workspace in the container layer. Return the stopped container name. Remove it only after `run_task` finishes or raises.
+
+The grader replaces `/work` or `/app` with the complete worker tree, including deletions. For `/app/personal-site`, it copies all of `/app`. Files elsewhere do not transfer. The adapter rejects links, special files, workspace archives above 512 MiB, and verifier archives above 8 MiB.
+
+Harbor uploads the original tests into a fresh grader with no network or host mounts. The grader writes private logs under `out/verifier`, which must not exist before the trial. Only binary rewards are supported. For `--ctrf` tests, a zero reward requires a nonempty `results.tests` array in `ctrf.json`. Treat exceptions as infrastructure failures, not zero rewards.
+
+## Offline checks
+
+With the pinned Ubuntu image already installed, run:
+
+```sh
+CHECK_DOCKER=1 HARBOR_TELEMETRY=0 LITELLM_LOCAL_MODEL_COST_MAP=True .venv/bin/python -m unittest -v test_tasks
+```
+
+These checks use shell commands instead of agents. They do not need a provider or a task dataset.
