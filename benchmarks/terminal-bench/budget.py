@@ -40,7 +40,8 @@ class Admission:
         summary = parse(data, self.workload, {self.trial: self.identity}, self.provider, self.rates,
                         self.trial)[self.trial]
         check(self.provider != 'open_ai' or summary['cache_write_tokens'] == 0, 'Unknown cache retention')
-        check(summary['requests'] == self.requests and summary['route_matched'] and summary['tokens'] is not None,
+        check(summary['requests'] == self.requests and summary['route_matched']
+              and summary['tokens'] is not None and summary['reasoning_tokens'] is not None,
               'Missing request, route or usage before new dispatch')
         spent = 0
         for row in records(data, self.workload):

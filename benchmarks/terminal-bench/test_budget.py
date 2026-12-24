@@ -35,6 +35,17 @@ class BudgetTests(unittest.TestCase):
             self.assertEqual(guard.stopped, not expected)
             self.gateway.export.assert_called_once_with(WORKLOAD, TRIAL)
 
+    def test_unknown_reasoning_blocks_next_request(self):
+        for quality, value in [('missing', None), ('approximate', 2)]:
+            guard = self.reserve(10**10, 10**6)
+            self.assertTrue(guard.admit())
+            row = attempt()
+            row['tokens']['reasoning'] = dict(quality=quality, value=value)
+            self.active(row)
+            self.assertFalse(guard.admit())
+            self.assertTrue(guard.stopped)
+            self.assertEqual(guard.requests, 1)
+
     def test_never_reuse_outstanding_or_lost_reservations(self):
         pending = dict(attempt(), status='pending', completed_ms=None, route_status=None,
                        reported=None, estimate=None, upstream=None)
