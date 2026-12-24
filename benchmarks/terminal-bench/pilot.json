@@ -1,0 +1,54 @@
+{
+  "revision": "12b7565679ce5006230b820666353673a133db93",
+  "seed": 63,
+  "tasks": {
+    "cancel-async-tasks": {
+      "tests": 6,
+      "tree": "bef6464536e5cd0c22105e5e8d377ad0fbcb38d5",
+      "sha256": "1ab3bb8aadd8a0c06278e692995a2c85c0e262217c2895daebaf5070767db1b8",
+      "image": "alexgshaw/cancel-async-tasks@sha256:84c7fae6b256dcc56a350790e2a9715eefc7dad662a9d8e8a472363aa71ef18d"
+    },
+    "large-scale-text-editing": {
+      "tests": 5,
+      "tree": "c2f519a7011d73ba8a775265081405a4d1cdb98b",
+      "sha256": "0f67c86222e9e15724448df5011379e7a36df60c84f2814de6104c3073d69ba1",
+      "image": "alexgshaw/large-scale-text-editing@sha256:719adca3f1388220546ce6a155eee56eff3c4fe318183100320606a210f6b59c"
+    },
+    "log-summary-date-ranges": {
+      "tests": 2,
+      "tree": "5ede3a7233c599672ed632f4ecd1f7cc9ea28139",
+      "sha256": "524ff2a8793567fea094f11fd36e3ff147dcfeed6d00d039d6d4d342f242d65b",
+      "image": "alexgshaw/log-summary-date-ranges@sha256:cbeb6ba905c2fec294f16cd5e16e3ea7f2e04d38ac2484d51a11de262aa7dc51"
+    },
+    "overfull-hbox": {
+      "tests": 4,
+      "tree": "ae927ef2b4f2ab21fafe406ff65259950c870c69",
+      "sha256": "7f27163aa0ec01fffbd4277911895024d943bf4aaf041734ccce6a0c6a79c320",
+      "image": "alexgshaw/overfull-hbox@sha256:7dca952bb6736194a736b5110945f48842eafa8551e24468f1dddeed0daee799"
+    },
+    "regex-log": {
+      "tests": 1,
+      "tree": "1b49a7126da8cff9dcb5bd550632c368514db5f6",
+      "sha256": "a0e2bc8367429f9bd69ac956c1dd181dc95b84c10e2a1c6bc14c14edd5d89965",
+      "image": "alexgshaw/regex-log@sha256:90101b2e815323a8da20528a1439bebc407eb9761c9c68a3d557730856c878e9"
+    },
+    "polyglot-c-py": {
+      "tests": 1,
+      "tree": "2c32f675679be8cc5e0697eda588c65cb1c4ca88",
+      "sha256": "cb22f7e027dcc0a140a0add87970a4a1fac5210b98ba5b645b529264aac7f04b",
+      "image": "alexgshaw/polyglot-c-py@sha256:0f1c3b7816d70cf5551573fd6aeef76893f2ae3000be2419997b6871b5d987ed"
+    },
+    "query-optimize": {
+      "tests": 6,
+      "tree": "c04a867b98a03f27199ebd6c40d54a2f97d807ae",
+      "sha256": "4375ea546d3e03424892e72b2442c0a35e180baae2f3b99ea9b1d0da6058b3f8",
+      "image": "alexgshaw/query-optimize@sha256:28de7da87004eab5b29bd5eaf1823579bc5b73ccea4b80349a5623185770da14"
+    },
+    "fix-git": {
+      "tests": 2,
+      "tree": "d46ee4917dc83bb69df73db134a8626c3251cf33",
+      "sha256": "201df01289e5b1eb8a8e0be96fd3177b6bef72c5035ebf234841ce168676a14d",
+      "image": "alexgshaw/fix-git@sha256:389b9c8247610c2c5be080b1ac00429007c2c69bf57f7f26c79f0f75ba2d5c74"
+    }
+  }
+}

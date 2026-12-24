@@ -71,7 +71,7 @@ class Sawyer(Installed):
         return 'sawyer'
 
     def command(self, instruction):
-        return ['/opt/sawyer', '--mode', 'json', '--model-catalog-url', BASE + '/agent/model-catalog',
+        return ['/opt/sawyer', '--mode', 'json',
                 '--model', MODEL, '--thinking', 'medium', '--no-skills', '--no-context-files',
                 '--no-session', '--no-code-mode', '--tools', ','.join(self.tools), instruction]
 
@@ -91,8 +91,10 @@ class Pi(Installed):
     def name():
         return 'pi'
 
-    def settings(self):
+    def settings(self, limits=None):
         model = {k: v for k, v in MODEL_INFO.items() if k not in ('provider', 'baseUrl', 'api')}
+        if limits:
+            model.update(limits)
         provider = dict(baseUrl=BASE + '/v1', api='openai-responses', apiKey='fixture', models=[model])
         return {'pi/models.json': json.dumps({'providers': {'fixture': provider}})}
 
@@ -112,10 +114,13 @@ class Codex(Installed):
     def settings(self):
         return {'.codex/config.toml': f'''model_provider = "fixture"
 model_reasoning_effort = "medium"
+check_for_update_on_startup = false
+web_search = "disabled"
 [model_providers.fixture]
 name = "fixture"
 base_url = "{BASE}/v1"
 wire_api = "responses"
+requires_openai_auth = false
 supports_websockets = false
 '''}
 

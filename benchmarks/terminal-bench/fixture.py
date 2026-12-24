@@ -18,12 +18,18 @@ def emit(data):
     print(json.dumps(data, separators=(',', ':')), flush=True)
 
 
-def tool_request(names):
+def tool_request(names, workspace=False):
+    command = 'echo $((137 * 241))'
+    if workspace:
+        command += ' > result.txt && cat result.txt'
     if 'functions.exec' in names:
-        return dict(type='custom_tool_call', name='exec', namespace='functions', input='text(137 * 241)',
+        code = 'text(137 * 241)'
+        if workspace:
+            code = 'text(await tools.exec_command(' + json.dumps({'cmd': command}) + '))'
+        return dict(type='custom_tool_call', name='exec', namespace='functions', input=code,
                     id='ctc_1', call_id='call_1', status='completed')
     if 'bash' in names:
-        return dict(type='function_call', name='bash', arguments=json.dumps({'command': 'echo $((137 * 241))'}),
+        return dict(type='function_call', name='bash', arguments=json.dumps({'command': command}),
                     id='fc_1', call_id='call_1', status='completed')
     raise ValueError('Expected an arithmetic tool')
 
@@ -39,7 +45,7 @@ def tool_names(tools, prefix=''):
 
 def stream(turn, item, usage):
     response = dict(id=f'resp_{turn}', object='response', model=MODEL, created_at=1700000000,
-                    status='in_progress', output=[])
+                    status='in_progress', reasoning={'effort': 'medium'}, output=[])
     yield 'response.created', dict(response=response)
     fields = dict(item_id=item['id'], output_index=0)
     if item['type'] == 'custom_tool_call':
@@ -63,6 +69,9 @@ def stream(turn, item, usage):
 
 
 class Fixture(BaseHTTPRequestHandler):
+    workspace = False
+    record = staticmethod(emit)
+
     def log_message(self, *args):
         pass
 
@@ -91,16 +100,16 @@ class Fixture(BaseHTTPRequestHandler):
                    if i.get('type') in ('function_call_output', 'custom_tool_call_output')]
         read_ok = any(MARKER in json.dumps(o) for o in outputs)
         result_bytes = sum(len(json.dumps(o, ensure_ascii=False).encode()) for o in outputs)
-        usage = dict(input_tokens=100 * turn, input_tokens_details={'cached_tokens': 20 * turn},
+        usage = dict(input_tokens=100 * turn, input_tokens_details={'cached_tokens': 20 * turn, 'cache_write_tokens': 0},
                      output_tokens=10, output_tokens_details={'reasoning_tokens': 3}, total_tokens=100 * turn + 10)
-        emit(dict(request_id=f'fixture-{turn}', model=data['model'], effort=data.get('reasoning', {}).get('effort'),
+        self.record(dict(request_id=f'fixture-{turn}', model=data['model'], effort=data.get('reasoning', {}).get('effort'),
                   tools=names, schema_bytes=len(json.dumps(tools, separators=(',', ':'), ensure_ascii=False).encode()),
                   usage=usage, tool_result_ok=read_ok, tool_result_bytes=result_bytes,
                   kind='tool' if turn == 1 else 'answer'))
         # Keep even fast clients alive for at least one 50 ms RSS sample.
         time.sleep(DELAY_MS / 1000)
         if turn == 1:
-            item = tool_request(names)
+            item = tool_request(names, self.workspace)
         else:
             part = dict(type='output_text', text=MARKER if read_ok else 'wrong', annotations=[])
             item = dict(type='message', id='msg_2', status='completed', role='assistant', content=[part])

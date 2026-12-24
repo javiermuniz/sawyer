@@ -155,6 +155,14 @@ class Receipts(unittest.TestCase):
         self.assertTrue(result[TRIAL]['complete'])
         self.assertFalse(result[uid(3)]['complete'])
 
+    def test_missing_upstream_evidence(self):
+        for field in ('model', 'effort'):
+            row = attempt()
+            row['upstream'][field] = None
+            result = read(encode(row, summary()))[TRIAL]
+            self.assertTrue(result['complete'])
+            self.assertFalse(result['route_matched'])
+
     def test_invalid_routes(self):
         for name in ('requested', 'effective', 'upstream'):
             for key in ('model', 'effort', 'provider', 'api', 'billing'):

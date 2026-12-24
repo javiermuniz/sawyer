@@ -1,4 +1,4 @@
-"""Local offline backend for the Harbor agent contract. No real task code runs here."""
+"""Run measured clients and their loopback endpoint in separate Docker cgroups."""
 
 from contextlib import contextmanager
 import json
@@ -11,12 +11,15 @@ import uuid
 
 from harbor.environments.base import ExecResult
 
+from fixture import BASE
+
 ROOT = Path(__file__).resolve().parent
 TIMEOUT_MS = 30000
 MEMORY_MB = 1024
 IMAGE = 'ubuntu@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391'
-FLAGS = ['--pull=never', '--read-only', '--cap-drop=ALL', '--security-opt=no-new-privileges',
-         '--user=1000:1000', '--cpus=2', '--pids-limit=128', '--tmpfs=/tmp:mode=1777,size=64m']
+BOUNDARY = ['--pull=never', '--cap-drop=ALL', '--security-opt=no-new-privileges', '--pids-limit=128',
+            '--tmpfs=/tmp:mode=1777,size=64m', '--cgroupns=private']
+FLAGS = [*BOUNDARY, '--read-only', '--user=1000:1000', '--cpus=2']
 
 
 def docker(*args, timeout=30):
@@ -31,13 +34,17 @@ def cleanup(name):
 
 
 @contextmanager
-def endpoint():
+def endpoint(socket_path=None):
     name = 'sawyer-fixture-' + uuid.uuid4().hex
+    script, args, mounts = 'fixture.py', [], []
+    if socket_path is not None:
+        script, args = 'gateway.py', ['relay', '/opt/route.sock']
+        mounts = ['-v', f'{socket_path}:/opt/route.sock:ro']
     try:
         docker('run', '-d', '--name', name, *FLAGS, '--memory=128m', '--network=none',
-               '-v', f'{Path(sys.base_prefix).resolve()}:/opt/python:ro',
-               '-v', f'{ROOT / "fixture.py"}:/opt/fixture.py:ro', IMAGE,
-               '/opt/python/bin/python3', '-I', '-B', '/opt/fixture.py')
+               '-v', f'{Path(sys.base_prefix).resolve()}:/opt/python:ro', *mounts,
+               '-v', f'{ROOT / script}:/opt/endpoint.py:ro', IMAGE,
+               '/opt/python/bin/python3', '-I', '-B', '/opt/endpoint.py', *args)
         for _ in range(40):
             if docker('logs', name).stdout.strip() == '{"ready":true}':
                 break
@@ -86,7 +93,17 @@ class Worker:
         self.memory_mb = memory_mb
         self.name = 'sawyer-worker-' + uuid.uuid4().hex
 
-    def execute(self, argv):
+    def execute(self, argv, *, task=None):
+        """For a task, the caller must remove the stopped container after grading."""
+        flags = [*FLAGS, '--tmpfs=/work:uid=1000,gid=1000,size=32m', '-w', '/work']
+        image = IMAGE
+        if task is not None:
+            image = task.image
+            flags = [*BOUNDARY, '--cpus', str(task.cpus), '-w', task.workdir]
+            # Use the outer container as the same isolation boundary for all clients.
+            if '.codex/config.toml' in self.settings:
+                self.settings = {'.codex/config.toml': 'sandbox_mode = "danger-full-access"\n'
+                                 'approval_policy = "never"\n' + self.settings['.codex/config.toml']}
         prelude = ['set -eu', 'mkdir -p "$HOME/pi" "$HOME/.codex"']
         for name, value in self.settings.items():
             if name not in ('pi/models.json', '.codex/config.toml'):
@@ -102,15 +119,18 @@ class Worker:
             mounts.extend(['-v', f'{source}:/opt/{target}:ro'])
         memory = f'{self.memory_mb}m'
         try:
-            result = docker('run', '--name', self.name, *FLAGS, '--memory', memory, '--memory-swap', memory,
+            result = docker('run', '--name', self.name, *flags, '--memory', memory, '--memory-swap', memory,
                             '--network', f'container:{self.server}' if self.server else 'none',
-                            '--tmpfs=/home/ubuntu:uid=1000,gid=1000,size=32m',
-                            '--tmpfs=/work:uid=1000,gid=1000,size=32m', '-w', '/work',
-                            '-e', 'HOME=/home/ubuntu', '-e', 'PI_SKIP_VERSION_CHECK=1', *mounts,
-                            IMAGE, 'sh', '-c', '\n'.join(prelude), 'worker', str(self.timeout_ms), *argv,
+                            '--tmpfs=/home/ubuntu:uid=1000,gid=1000,size=32m,mode=1777',
+                            *mounts, '--entrypoint=/usr/bin/env', image, '-i',
+                            'PATH=/usr/local/bin:/usr/bin:/bin', 'HOME=/home/ubuntu', 'LANG=C.UTF-8',
+                            'PI_SKIP_VERSION_CHECK=1', 'PI_OFFLINE=1',
+                            f'SAWYER_MODEL_CATALOG_URL={BASE}/agent/model-catalog',
+                            'sh', '-c', '\n'.join(prelude), 'worker', str(self.timeout_ms), *argv,
                             timeout=self.timeout_ms / 1000 + 30)
             self.metrics, self.samples, log = parse_measurement(result.stderr)
             self.result = ExecResult(stdout=result.stdout, stderr=log, return_code=self.metrics['exit_code'])
             return self.result
         finally:
-            cleanup(self.name)
+            if task is None:
+                cleanup(self.name)

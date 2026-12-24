@@ -51,6 +51,25 @@ def _json(response):
     return result
 
 
+def profile(socket_path, model):
+    with closing(HTTPConnection(HOST, timeout=15)) as conn:
+        conn.sock = socket.socket(socket.AF_UNIX)
+        conn.sock.settimeout(15)
+        conn.sock.connect(str(socket_path))
+        conn.request('GET', CATALOG)
+        with conn.getresponse() as response:
+            if response.status != 200:
+                raise ValueError('Trial catalog unavailable')
+            entry, = _json(response)['models']
+    if (entry['id'] != model or entry['api'] != 'openai-responses' or entry['baseUrl'] != ALIAS
+            or entry['reasoning'] is not True):
+        raise ValueError('Unexpected trial catalog')
+    limits = {key: entry[key] for key in ('contextWindow', 'maxTokens')}
+    if not all(type(v) is int and v > 0 for v in limits.values()):
+        raise ValueError('Missing model limits')
+    return limits
+
+
 class Coordinator:
     def __init__(self, control_url: str, data_dir: Path, binary: Path):
         self.port, _ = _endpoint(control_url)
@@ -77,7 +96,7 @@ class Coordinator:
         return _id(self._control('', dict(account_id=account_id)).get('workload_id'))
 
     @contextmanager
-    def trial(self, workload_id, agent, version, configuration, ttl_secs):
+    def trial(self, workload_id, agent, version, configuration, ttl_secs, *, admission=None):
         path = f'/{_id(workload_id)}/trials'
         grant = self._control(path, dict(agent=agent, version=version, configuration=configuration,
                                          ttl_secs=ttl_secs))
@@ -90,8 +109,11 @@ class Coordinator:
                 socket_path = Path(directory) / 'gateway.sock'
                 with _Mapper(str(socket_path), _Request) as server:
                     server.port, server.token = port, token
-                    # Only the socket is mounted. The mode-0700 directory protects it on other host UIDs.
-                    socket_path.chmod(0o600 if socket_path.stat().st_uid == 1000 else 0o622)
+                    server.admission = admission
+                    server.dispatch = threading.Lock()
+                    # Docker can remap the relay UID. The private parent excludes other host users.
+                    # Only the relay sees the socket mount. The measured worker never sees it.
+                    socket_path.chmod(0o622)
                     thread = threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True)
                     thread.start()
                     try:
@@ -220,6 +242,14 @@ class _Request(BaseHTTPRequestHandler):
                 headers['Accept'] = 'text/event-stream'
             body = self._body(int(lengths[0]))
 
+        if target == RESPONSES and self.server.admission is not None:
+            with self.server.dispatch:
+                if not self.server.admission.admit():
+                    return self.send_error(403)
+                return self._send(target, body, headers)
+        self._send(target, body, headers)
+
+    def _send(self, target, body, headers):
         self.started = False
         try:
             with closing(HTTPConnection(HOST, self.server.port, timeout=TIMEOUT)) as conn:
@@ -228,6 +258,8 @@ class _Request(BaseHTTPRequestHandler):
                     self._reply(target, response)
         except (OSError, HTTPException, ValueError, KeyError, TypeError, RecursionError):
             # Leave a partial stream incomplete. Never append an HTTP error to an SSE event.
+            if target == RESPONSES and self.server.admission is not None:
+                self.server.admission.stopped = True
             if not self.started:
                 self.send_error(502)
 

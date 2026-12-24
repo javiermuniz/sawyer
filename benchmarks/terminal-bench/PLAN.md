@@ -1,10 +1,10 @@
 # Sawyer, Pi and Codex on GPT-6.3 Astra
 
-Status: [offline harness checks](README.md) passed on synthetic data. The gateway and real task workspaces still need integration tests. No live inference, benchmark scores or publication yet.
+Status: the [offline checks](README.md) cover four client configurations, synthetic grants, isolated edits, grading and report replay. The [pilot](pilot.json) pins eight task images. The 32 pilot trials require separate authorization. There are no paid results.
 
 ## Benchmark boundary
 
-Sawyer is a published executable under test. Lattis is the planned external tool for measurement and coordination. Apply the same measurement procedure to all four configurations.
+Sawyer is a published executable under test. Lattis is the external tool for measurement and coordination. Apply the same measurement procedure to all four configurations.
 
 - Keep the coordinator, receipt importer, pricing code, dependencies and tests under `benchmarks/`. Use separate setup commands and lockfiles. Do not add them to the product workspace, builds, tests, installers or release packages.
 - Use each published client's existing configuration interface. Do not change Sawyer or add provider preferences, host detection, special flags or runtime dependencies.

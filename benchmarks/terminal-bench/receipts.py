@@ -148,7 +148,9 @@ def summarize(trial, rows, provider, rates):
     complete = settled and None not in (inputs, output, reasoning)
     requests = len({row['request_id'] for row in rows})
     return dict(complete=complete,
-                route_matched=bool(rows) and all(row['route_status'] == 'matched' for row in rows),
+                route_matched=bool(rows) and all(row['route_status'] == 'matched'
+                                                 and row['upstream']['model'] is not None
+                                                 and row['upstream']['effort'] is not None for row in rows),
                 requests=requests, attempts=len(rows), retries=len(rows) - requests,
                 compactions=sum(row['purpose'] == 'compaction' for row in rows),
                 uncached_input_tokens=uncached, cache_read_tokens=read, cache_write_tokens=write,

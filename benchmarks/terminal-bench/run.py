@@ -60,7 +60,8 @@ def manifest(seed):
     if json.loads(pi.read_text())['version'] != Pi.client_version:
         raise ValueError('Wrong Pi version')
     files = sorted([*ROOT.glob('*.py'), ROOT / 'measure.c', ROOT / 'requirements.txt',
-                    ROOT / 'package-lock.json', ROOT / 'package.json', ROOT / 'README.md', ROOT / 'PLAN.md'])
+                    ROOT / 'package-lock.json', ROOT / 'package.json', ROOT / 'README.md', ROOT / 'PLAN.md',
+                    ROOT / 'pilot.json', ROOT / 'Grader.Dockerfile', ROOT / 'grader-requirements.txt', ROOT / 'TASKS.md'])
     cpu = next(line.split(':', 1)[1].strip() for line in Path('/proc/cpuinfo').read_text().splitlines()
                if line.startswith('model name'))
     git = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True, capture_output=True)
