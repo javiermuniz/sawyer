@@ -27,7 +27,9 @@ The lockfiles pin Harbor 0.30.0, Pi 1.11.0, Codex CLI 0.180.0 and Node 24.18.1. 
 
 ## Check the harness offline
 
-Benchmark CI compiles the Python files and `measure.c`. It runs `python -B -m unittest -v test_budget test_receipts test_gateway` with Python 3.13. These tests use synthetic data and loopback connections. They need no client packages, Docker, or credentials. Use the prepared worker for the full suite below.
+Changes confined to `benchmarks/` run benchmark CI instead of the product suites. Mixed changes retain the applicable product checks. The required PR gates reject a failed benchmark job. A benchmark-only push to `main` cannot qualify a release.
+
+Benchmark CI fetches locked npm packages without install scripts. It checks the client versions and file hashes without running the clients. It compiles the Python files and `measure.c`. It runs `python -B -m unittest -v test_pins test_budget test_receipts test_gateway` with Python 3.13. The tests need no Docker, Harbor, credentials or inference. Use the prepared worker for the full suite below.
 
 ```sh
 export HARBOR_TELEMETRY=0 LITELLM_LOCAL_MODEL_COST_MAP=True

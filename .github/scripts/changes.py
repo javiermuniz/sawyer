@@ -56,19 +56,23 @@ ALL_SHARD_NAMES = tuple(shard['name'] for shard in REPLAY_SHARDS)
 CLI_SHARDS = ('cli-code-mode-host', 'cli-plan-and-acp-bin', 'cli-acp-tests')
 CODEMODE_SHARDS = ('codemode-native', *CLI_SHARDS)
 
-FULL_ALL_FILES = frozenset({
+ROUTING_FILES = frozenset({
     '.github/scripts/changes.py',
     '.github/scripts/test_changes.py',
-    'Cargo.toml',
 })
 
+FULL_ALL_FILES = ROUTING_FILES | {'Cargo.toml'}
+BENCHMARK_FILES = ROUTING_FILES | {'.github/workflows/benchmarks.yml', '.github/workflows/ci.yml'}
+
 FULL_CI_FILES = frozenset({
+    '.github/workflows/ci.yml',
     'Cargo.lock',
     'rust-toolchain.toml',
     'clippy.toml',
 })
 
 INSTALLER_FILES = frozenset({
+    '.github/workflows/installers.yml',
     '.github/scripts/app_link.py',
     '.github/scripts/windows-quick.ps1',
 })
@@ -79,6 +83,7 @@ INSTALLER_PREFIXES = (
 )
 
 WEBSITE_FILES = frozenset({
+    '.github/workflows/website.yml',
     'crates/cli/src/args.rs',
     'crates/cli/src/config/settings.rs',
     'README.md',
@@ -105,6 +110,11 @@ NON_CI_FILES = frozenset({
     '.github/CODEOWNERS',
     '.github/dependabot.yml',
     '.github/pull_request_template.md',
+    '.github/workflows/benchmarks.yml',
+    '.github/workflows/installers.yml',
+    '.github/workflows/release.yml',
+    '.github/workflows/website-deploy.yml',
+    '.github/workflows/website.yml',
     'CHANGELOG.md',
     'CODE_OF_CONDUCT.md',
     'CONTRIBUTING.md',
@@ -247,15 +257,16 @@ def classify(paths):
     shards = set()
     installers = False
     website = False
-    benchmarks = False
+    # Find benchmark changes before a full product trigger can return early.
+    paths = tuple(paths)
+    benchmarks = any(p.startswith('benchmarks/') or p in BENCHMARK_FILES for p in paths)
 
     for raw in paths:
         if raw.startswith('benchmarks/'):
-            benchmarks = True
             continue
         path = _normalize(raw)
-        if not path or path.startswith('.github/workflows/') or path in FULL_ALL_FILES:
-            return full_plan()
+        if not path or path in FULL_ALL_FILES:
+            return full_plan(benchmarks)
         if path in INSTALLER_FILES or path.startswith(INSTALLER_PREFIXES):
             installers = True
         if path in WEBSITE_FILES or path.startswith(WEBSITE_PREFIXES):
@@ -283,7 +294,7 @@ def classify(paths):
                 scripts = True
             shards.update(_crate_shards(path))
             continue
-        return full_plan()
+        return full_plan(benchmarks)
 
     return _build_plan(fmt, scripts, rust, shards, installers, website, benchmarks)
 

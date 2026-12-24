@@ -55,6 +55,10 @@ class ChangesTest(unittest.TestCase):
             'installers/install.sh',
             'scripts/launch/check.py',
             'README.md',
+            '.github/workflows/website-deploy.yml',
+            '.github/workflows/website.yml',
+            '.github/workflows/installers.yml',
+            '.github/workflows/release.yml',
             '.github/ISSUE_TEMPLATE/bug.yml',
         ])
         self.assertFalse(plan['fmt'])
@@ -89,12 +93,14 @@ class ChangesTest(unittest.TestCase):
         self.assertTrue(plan.pop('benchmarks'))
         self.assertFalse(any(plan.values()))
         for path in ('crates/cli/src/args.rs', 'specs/agent-runtime/acp_runs.qnt',
-                     'installers/install.sh', 'website/index.html', 'docs/ACP.md', 'Cargo.lock'):
+                     'installers/install.sh', 'website/index.html', 'docs/ACP.md', 'Cargo.lock', 'Cargo.toml',
+                     '.github/workflows/website.yml', '.github/workflows/installers.yml', '.github/workflows/release.yml'):
             expected = changes.classify([path])
             self.assertFalse(expected['benchmarks'])
             expected['benchmarks'] = True
             self.assertEqual(changes.classify([path, bench]), expected)
             self.assertEqual(changes.classify([bench, path]), expected)
+        self.assertEqual(changes.classify(['.github/workflows/benchmarks.yml']), changes.classify([bench]))
         for path in ('benchmarks-old/run.py', ' benchmarks/run.py', 'benchmarks', 'unknown'):
             self.assertEqual(changes.classify([bench, path]), changes.full_plan())
 
@@ -107,7 +113,7 @@ class ChangesTest(unittest.TestCase):
                 diff.assert_called_with('base', 'head', push=event == 'push')
                 self.assertEqual(plan, changes.classify([bench]))
                 self.assertIn('benchmarks=true\n', changes.format_outputs(plan))
-            for paths in ([], [bench, 'docs/example.md'], ['unknown'], ['.github/workflows/ci.yml']):
+            for paths in ([], [bench, 'docs/example.md'], [bench, 'unknown'], ['.github/workflows/ci.yml']):
                 diff.return_value = paths
                 self.assertEqual(changes.plan_for_event('push', 'base', 'head'), changes.full_plan())
             diff.return_value = ['docs/example.md']
@@ -122,15 +128,12 @@ class ChangesTest(unittest.TestCase):
             '.github/scripts/test_changes.py',
             'Cargo.toml',
             'unknown-top-level.txt',
-            '.github/workflows/ci.yml',
-            '.github/workflows/benchmarks.yml',
-            '.github/workflows/website.yml',
-            '.github/workflows/installers.yml',
         ):
-            self.assertEqual(changes.classify([path]), changes.full_plan(), path)
+            self.assertEqual(changes.classify([path]), changes.full_plan(path in changes.ROUTING_FILES), path)
             self.assertEqual(changes.classify(['benchmarks/test.py', path]), changes.full_plan(), path)
 
         for path in (
+            '.github/workflows/ci.yml',
             'Cargo.lock',
             'rust-toolchain.toml',
             'clippy.toml',
@@ -306,7 +309,9 @@ class ChangesTest(unittest.TestCase):
         check_workflow_pins_and_checkouts(self, bench, 1)
         self.assertIn('workflow_call:', bench)
         self.assertIn('contents: read', bench)
-        for forbidden in ('secrets', 'write', 'pull_request_target', 'npm ', 'github.token'):
+        self.assertIn('npm ci --ignore-scripts --no-audit --no-fund', bench)
+        self.assertIn('test_pins', bench)
+        for forbidden in ('secrets', 'write', 'pull_request_target', 'github.token'):
             self.assertNotIn(forbidden, bench)
         ci = (workflows / 'ci.yml').read_text(encoding='utf-8')
         self.assertIn('uses: ./.github/workflows/benchmarks.yml', ci)
