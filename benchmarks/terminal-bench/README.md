@@ -23,7 +23,7 @@ tar -xzf .local/sawyer.tar.gz -C .local sawyer
 cc -std=c11 -Wall -Wextra -Werror -O2 -static measure.c -o .local/measure
 ```
 
-The lockfiles pin Harbor 0.30.0, Pi 1.10.0, Codex CLI 0.179.0 and Node 24.18.1. The runner checks the native executable digests. The npm lock also checks package integrity. The run manifest records the installed versions, file hashes and host details.
+The lockfiles pin Harbor 0.30.0, Pi 1.11.0, Codex CLI 0.180.0 and Node 24.18.1. The runner checks the native executable digests and the Pi CLI bundle. See the [release cutoff](PLAN.md#freeze-the-comparison-before-scoring) for the shared version policy. The npm lock also checks package integrity. The run manifest records the installed versions, file hashes and host details.
 
 ## Check the harness offline
 

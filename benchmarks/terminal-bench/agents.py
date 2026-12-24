@@ -85,7 +85,7 @@ class Minimal(Sawyer):
 
 
 class Pi(Installed):
-    client_version = '1.10.0'
+    client_version = '1.11.0'
 
     @staticmethod
     def name():
@@ -105,7 +105,7 @@ class Pi(Installed):
 
 
 class Codex(Installed):
-    client_version = '0.179.0'
+    client_version = '0.180.0'
 
     @staticmethod
     def name():

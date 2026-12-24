@@ -9,11 +9,11 @@ import unittest
 from harbor.models.agent.context import AgentContext
 
 from accounting import client_events, receipt_totals
-from agents import AGENTS, Sawyer
+from agents import AGENTS, CODEX, PI, Sawyer
 from fixture import MARKER, MODEL, tool_names
 from report import check_inputs, compare, digest, render, summary
-from run import grade, schedule
-from worker import Worker, parse_measurement
+from run import PINS, grade, schedule
+from worker import ROOT, Worker, parse_measurement
 
 
 def receipt(i=1, kind='answer', charge='0.025'):
@@ -74,6 +74,29 @@ class Accounting(unittest.TestCase):
     def test_codex_incremental_tools(self):
         tools = [{'type': 'namespace', 'name': 'functions', 'tools': [{'type': 'custom', 'name': 'exec'}]}]
         self.assertEqual(list(tool_names(tools)), ['functions.exec'])
+
+
+class ClientPins(unittest.TestCase):
+    def test_release_labels_match_packages(self):
+        packages = json.loads((ROOT / 'package.json').read_text())['dependencies']
+        lock = json.loads((ROOT / 'package-lock.json').read_text())['packages']
+        self.assertEqual(packages, lock['']['dependencies'])
+        for name, package, path in [('pi', '@earendil-works/pi-coding-agent', PI), ('codex', '@openai/codex', CODEX)]:
+            version = AGENTS[name].client_version
+            self.assertRegex(version, r'^\d+\.\d+\.\d+$')
+            self.assertEqual(version, packages[package])
+            self.assertEqual(version, lock['node_modules/' + package]['version'])
+            self.assertIn(path.removeprefix('/opt/'), PINS)
+        self.assertEqual(AGENTS['sawyer'].client_version, AGENTS['sawyer-minimal'].client_version)
+
+    @unittest.skipUnless(os.environ.get('CHECK_DOCKER') == '1', 'Requires pinned clients')
+    def test_platform_installed_versions(self):
+        for arm, command in [('sawyer', ['/opt/sawyer']), ('codex', [CODEX]),
+                             ('pi', ['/opt/node_modules/node-linux-x64/bin/node', PI])]:
+            with self.subTest(arm=arm):
+                result = Worker(None, {}).execute([*command, '--version'])
+                self.assertEqual(result.return_code, 0)
+                self.assertEqual(result.stdout.split()[-1], AGENTS[arm].client_version)
 
 
 class Scoring(unittest.TestCase):
