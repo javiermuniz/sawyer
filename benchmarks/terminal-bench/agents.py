@@ -8,12 +8,11 @@ from harbor.models.agent.context import AgentContext
 
 from accounting import client_events
 from fixture import BASE, MODEL, MODEL_INFO, PROMPT
+from pins import CODEX, CODEX_VERSION, PI, PI_VERSION
 from worker import IMAGE, Worker, endpoint, requests
 
 TOOLS = ('read', 'bash', 'edit', 'write')
 LOCAL = TOOLS + ('ls', 'find', 'grep')
-CODEX = '/opt/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex'
-PI = '/opt/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js'
 
 
 class Installed(BaseAgent):
@@ -85,7 +84,7 @@ class Minimal(Sawyer):
 
 
 class Pi(Installed):
-    client_version = '1.10.0'
+    client_version = PI_VERSION
 
     @staticmethod
     def name():
@@ -105,7 +104,7 @@ class Pi(Installed):
 
 
 class Codex(Installed):
-    client_version = '0.179.0'
+    client_version = CODEX_VERSION
 
     @staticmethod
     def name():

@@ -9,7 +9,7 @@ import unittest
 from harbor.models.agent.context import AgentContext
 
 from accounting import client_events, receipt_totals
-from agents import AGENTS, Sawyer
+from agents import AGENTS, CODEX, PI, Sawyer
 from fixture import MARKER, MODEL, tool_names
 from report import check_inputs, compare, digest, render, summary
 from run import grade, schedule
@@ -74,6 +74,18 @@ class Accounting(unittest.TestCase):
     def test_codex_incremental_tools(self):
         tools = [{'type': 'namespace', 'name': 'functions', 'tools': [{'type': 'custom', 'name': 'exec'}]}]
         self.assertEqual(list(tool_names(tools)), ['functions.exec'])
+
+
+class ClientPins(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get('CHECK_DOCKER') == '1', 'Requires pinned clients')
+    def test_platform_installed_versions(self):
+        self.assertEqual(AGENTS['sawyer'].client_version, AGENTS['sawyer-minimal'].client_version)
+        for arm, command in [('sawyer', ['/opt/sawyer']), ('codex', [CODEX]),
+                             ('pi', ['/opt/node_modules/node-linux-x64/bin/node', PI])]:
+            with self.subTest(arm=arm):
+                result = Worker(None, {}).execute([*command, '--version'])
+                self.assertEqual(result.return_code, 0)
+                self.assertEqual(result.stdout.split()[-1], AGENTS[arm].client_version)
 
 
 class Scoring(unittest.TestCase):

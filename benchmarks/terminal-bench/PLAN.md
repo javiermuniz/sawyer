@@ -21,18 +21,24 @@ Use Harbor with the original task graders. Do not compare scores from different 
 
 ## Freeze the comparison before scoring
 
-| Configuration | Proposed pin | Model-visible tools |
+Use the latest stable public release of each agent at one UTC cutoff. Exclude prereleases and development builds. The current cutoff is `2026-12-24T20:21:00Z`.
+
+Before the pilot and again before scoring, check all three upstream release pages together. Check Pi and Codex against the npm `latest` tags. If a version changed, update the cutoff and pins before starting. Repeat the offline checks. If a new release is incompatible, pause and disclose the issue. Do not silently select an older version.
+
+Freeze every client for the entire campaign. Record the cutoff, versions and hashes in the manifest. Do not change versions after seeing scores. Report the cutoff alongside each comparison.
+
+| Configuration | Stable pin | Model-visible tools |
 | --- | --- | --- |
 | Sawyer local | [v0.2.1](https://github.com/javiermuniz/sawyer/releases/tag/v0.2.1) | `read,bash,edit,write,ls,find,grep` |
-| Pi | [v1.10.0](https://github.com/earendil-works/pi/tree/v1.10.0) | Upstream coding tools. Check the actual list. |
-| Codex CLI | [rust-v0.179.0](https://github.com/openai/codex/tree/rust-v0.179.0) | Native noninteractive tools within the same task boundary. |
+| Pi | [v1.11.0](https://github.com/earendil-works/pi/releases/tag/v1.11.0) | Upstream coding tools. Check the actual list. |
+| Codex CLI | [rust-v0.180.0](https://github.com/openai/codex/releases/tag/rust-v0.180.0) | Native noninteractive tools within the same task boundary. |
 | Sawyer minimal | Same v0.2.1 executable | `read,bash,edit,write` |
 
 Use the first three configurations for the main comparison. Compare the two Sawyer configurations separately. Reuse the Sawyer local trials. Do not choose the better Sawyer configuration after scoring. Do not substitute a synthetic agent for Pi.
 
 - Use the published Linux x64 musl archive `sawyer-x86_64-unknown-linux-musl.tar.gz`. Its SHA-256 is `3db65e9532023b958b54ffedc0703ab25a63bef87246976cf758cc9a2779a0e9`. Sawyer commit: `58577ce6b7d2302d2c85b24898211660c558544a`. Runtime: `1e0153cc0d8cde286c610e9cd33b47e2d30715ed`.
 - Pin [Harbor v0.30.0](https://github.com/harbor-framework/harbor/tree/v0.30.0) at `90994b2f24c3f680e5e51fa583fbdd9ba691a480`. Use custom adapters for the pinned clients and the same measurement wrapper for all agents.
-- Pin Pi at `23b38e60d3506a7fefc2b31db65e680f4d7a8350` and Codex at `def35dcf1e9d26e96d542cbe87d9db15d088cb6b`. Lock their actual packages, executable hashes, dependencies and required runtimes. Check installed versions. Never install `latest` during a trial.
+- Pin Pi at `968e93846beaa5c881d32ed95dd8b7be072e323f` and Codex at `cc8ab2ea5654c15673ca3095fee461c88429a0c3`. Lock their actual packages, executable hashes, dependencies and required runtimes. Check installed versions. Never install `latest` during a trial.
 - Use [Terminal-Bench 2.1](https://github.com/harbor-framework/terminal-bench-2-1/blob/12b7565679ce5006230b820666353673a133db93/leaderboard/src/leaderboard/core/hub.py) for a versioned, independently reproducible comparison. Dataset: `terminal-bench/terminal-bench-2-1@sha256:7d7bdc1cbedad549fc1140404bd4dc45e5fd0ea7c4186773687d177ad3a0699a`.
 - Review the 89 task descriptions before execution. Select ordinary software engineering, debugging, data and shell tasks suitable for isolated execution. Exclude unsafe tasks, external credentials and unlicensed redistribution. Freeze the included IDs, exclusions and reasons before observing results. Record task revisions, image digests, graders, timeouts and resource limits. Report the exact coverage as a subset, not an official leaderboard score.
 - Use the same metered OpenAI account, HTTP Responses API, default service tier and `gpt-6.3-astra` model for every configuration. Require explicit `medium` reasoning on every call. Check the actual tool definitions in an isolated mock test. Record the returned model and run window. Do not claim a dated snapshot without evidence. Stop on model drift, unsupported settings or silent fallback. Do not mix subscriptions and metered API calls.

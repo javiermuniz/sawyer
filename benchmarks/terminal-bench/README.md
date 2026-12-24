@@ -23,9 +23,13 @@ tar -xzf .local/sawyer.tar.gz -C .local sawyer
 cc -std=c11 -Wall -Wextra -Werror -O2 -static measure.c -o .local/measure
 ```
 
-The lockfiles pin Harbor 0.30.0, Pi 1.10.0, Codex CLI 0.179.0 and Node 24.18.1. The runner checks the native executable digests. The npm lock also checks package integrity. The run manifest records the installed versions, file hashes and host details.
+The lockfiles pin Harbor 0.30.0, Pi 1.11.0, Codex CLI 0.180.0 and Node 24.18.1. The runner checks the native executable digests and the Pi CLI bundle. See the [release cutoff](PLAN.md#freeze-the-comparison-before-scoring) for the shared version policy. The npm lock also checks package integrity. The run manifest records the installed versions, file hashes and host details.
 
 ## Check the harness offline
+
+Changes confined to `benchmarks/` run benchmark CI instead of the product suites. Mixed changes retain the applicable product checks. The required PR gates reject a failed benchmark job. A benchmark-only push to `main` cannot qualify a release.
+
+Benchmark CI fetches locked npm packages without install scripts. It checks the client versions and file hashes without running the clients. It compiles the Python files and `measure.c`. It runs `python -B -m unittest -v test_pins test_budget test_receipts test_gateway` with Python 3.13. The tests need no Docker, Harbor, credentials or inference. Use the prepared worker for the full suite below.
 
 ```sh
 export HARBOR_TELEMETRY=0 LITELLM_LOCAL_MODEL_COST_MAP=True

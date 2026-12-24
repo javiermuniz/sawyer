@@ -56,11 +56,13 @@ ALL_SHARD_NAMES = tuple(shard['name'] for shard in REPLAY_SHARDS)
 CLI_SHARDS = ('cli-code-mode-host', 'cli-plan-and-acp-bin', 'cli-acp-tests')
 CODEMODE_SHARDS = ('codemode-native', *CLI_SHARDS)
 
-FULL_ALL_FILES = frozenset({
+ROUTING_FILES = frozenset({
     '.github/scripts/changes.py',
     '.github/scripts/test_changes.py',
-    'Cargo.toml',
 })
+
+FULL_ALL_FILES = ROUTING_FILES | {'Cargo.toml'}
+BENCHMARK_FILES = ROUTING_FILES | {'.github/workflows/benchmarks.yml', '.github/workflows/ci.yml'}
 
 FULL_CI_FILES = frozenset({
     '.github/workflows/ci.yml',
@@ -108,6 +110,7 @@ NON_CI_FILES = frozenset({
     '.github/CODEOWNERS',
     '.github/dependabot.yml',
     '.github/pull_request_template.md',
+    '.github/workflows/benchmarks.yml',
     '.github/workflows/installers.yml',
     '.github/workflows/release.yml',
     '.github/workflows/website-deploy.yml',
@@ -184,7 +187,7 @@ def _normalize(path):
     return text
 
 
-def _build_plan(fmt, scripts, rust, shard_names, installers, website):
+def _build_plan(fmt, scripts, rust, shard_names, installers, website, benchmarks):
     selected = [shard for shard in REPLAY_SHARDS if shard['name'] in shard_names]
     return {
         'fmt': fmt,
@@ -195,12 +198,13 @@ def _build_plan(fmt, scripts, rust, shard_names, installers, website):
         'replay_shards': selected,
         'installers': installers,
         'website': website,
+        'benchmarks': benchmarks,
     }
 
 
-def full_plan():
-    """Return the full plan used for main pushes and fallback cases."""
-    return _build_plan(True, True, True, set(ALL_SHARD_NAMES), True, True)
+def full_plan(benchmarks=True):
+    """Run all product checks. Include benchmarks on fallback."""
+    return _build_plan(True, True, True, set(ALL_SHARD_NAMES), True, True, benchmarks)
 
 
 def _crate_shards(path):
@@ -253,13 +257,16 @@ def classify(paths):
     shards = set()
     installers = False
     website = False
+    # Find benchmark changes before a full product trigger can return early.
+    paths = tuple(paths)
+    benchmarks = any(p.startswith('benchmarks/') or p in BENCHMARK_FILES for p in paths)
 
     for raw in paths:
-        path = _normalize(raw)
-        if not path:
+        if raw.startswith('benchmarks/'):
             continue
-        if path in FULL_ALL_FILES:
-            return full_plan()
+        path = _normalize(raw)
+        if not path or path in FULL_ALL_FILES:
+            return full_plan(benchmarks)
         if path in INSTALLER_FILES or path.startswith(INSTALLER_PREFIXES):
             installers = True
         if path in WEBSITE_FILES or path.startswith(WEBSITE_PREFIXES):
@@ -287,15 +294,18 @@ def classify(paths):
                 scripts = True
             shards.update(_crate_shards(path))
             continue
-        return full_plan()
+        return full_plan(benchmarks)
 
-    return _build_plan(fmt, scripts, rust, shards, installers, website)
+    return _build_plan(fmt, scripts, rust, shards, installers, website, benchmarks)
 
 
-def changed_files(base_sha, head_sha):
-    """Return paths changed between base_sha and head_sha from git."""
+def changed_files(base_sha, head_sha, *, push=False):
+    """Compare push endpoints directly. Use the merge base for pull requests."""
+    if push:
+        subprocess.run(['git', 'merge-base', '--is-ancestor', base_sha, head_sha], check=True)
+    revisions = [base_sha, head_sha] if push else [f'{base_sha}...{head_sha}']
     output = subprocess.check_output(
-        ['git', 'diff', '--name-only', '--no-renames', '-z', f'{base_sha}...{head_sha}'],
+        ['git', 'diff', '--name-only', '--no-renames', '-z', *revisions, '--'],
         stderr=subprocess.PIPE,
     )
     return [entry.decode('utf-8', 'surrogateescape') for entry in output.split(b'\0') if entry]
@@ -303,15 +313,20 @@ def changed_files(base_sha, head_sha):
 
 def plan_for_event(event_name, base_sha='', head_sha=''):
     """Return the workflow plan for a GitHub Actions event."""
-    if event_name != 'pull_request':
+    if event_name not in ('pull_request', 'push'):
         return full_plan()
     if not base_sha or not head_sha:
         return full_plan()
     try:
-        paths = changed_files(base_sha, head_sha)
+        paths = changed_files(base_sha, head_sha, push=event_name == 'push')
     except (OSError, subprocess.CalledProcessError):
         return full_plan()
-    return classify(paths)
+    if not paths:
+        return full_plan()
+    plan = classify(paths)
+    if event_name == 'push' and not all(path.startswith('benchmarks/') for path in paths):
+        return full_plan(benchmarks=plan['benchmarks'])
+    return plan
 
 
 def format_outputs(plan):
@@ -325,6 +340,7 @@ def format_outputs(plan):
         f"replay_shards={json.dumps(plan['replay_shards'], separators=(',', ':'))}",
         f"installers={'true' if plan['installers'] else 'false'}",
         f"website={'true' if plan['website'] else 'false'}",
+        f"benchmarks={'true' if plan['benchmarks'] else 'false'}",
     ]
     return '\n'.join(lines) + '\n'
 

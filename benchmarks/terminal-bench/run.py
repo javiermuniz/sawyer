@@ -20,17 +20,11 @@ from harbor.models.trial.config import TrialConfig
 from harbor.trial.trial import Trial
 
 from accounting import receipt_totals
-from agents import AGENTS, CODEX, Pi, Sawyer
+from agents import AGENTS, Pi, Sawyer
+from pins import CLIENT_CUTOFF, PINS
 from fixture import DELAY_MS, MARKER, MODEL, PROMPT
 from report import LABEL, digest, render
 from worker import FLAGS, IMAGE, MEMORY_MB, ROOT, TIMEOUT_MS, docker
-
-
-PINS = {
-    '.local/sawyer': 'e68390950cc44e0401d5dfea266482f18e2d147a623c88662178e2d609a2e32a',
-    'node_modules/node-linux-x64/bin/node': 'f3432a45b03b2da0d270095fdd8813dc34cbea73f5fc8b18c7a384b7cf9b333a',
-    CODEX.removeprefix('/opt/'): 'edfc602904a8b44824d8741ee1c38574ba880734157e17181de72aa56deac316',
-}
 
 
 def schedule(tasks, repetitions, seed):
@@ -66,7 +60,8 @@ def manifest(seed):
                if line.startswith('model name'))
     git = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True, capture_output=True)
     return dict(mode='offline', label=LABEL, model=MODEL, effort='medium', seed=seed,
-                created=datetime.now(timezone.utc).isoformat(), versions={k: c.client_version for k, c in AGENTS.items()},
+                created=datetime.now(timezone.utc).isoformat(), client_cutoff=CLIENT_CUTOFF,
+                versions={k: c.client_version for k, c in AGENTS.items()},
                 harbor=version('harbor'), python=platform.python_version(), kernel=platform.release(), cpu=cpu,
                 host_memory=Path('/proc/meminfo').read_text().splitlines()[0], architecture=platform.machine(),
                 docker=docker('version', '--format', '{{.Server.Version}}').stdout.strip(), image=IMAGE,
