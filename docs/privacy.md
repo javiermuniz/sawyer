@@ -30,7 +30,10 @@ Shell commands, MCP servers and other tools can make independent network request
 
 Treat session files as sensitive. They can include prompts, held inputs, model responses, tool arguments, results and project paths.
 Compaction changes the model context. It does not erase history. Do not assume automatic expiry or encryption.
-Use `--no-session` for temporary sessions. This does not prevent file changes, agent memory, saved script output or external logs.
+Use `--no-session` for temporary sessions. An explicit `--resume <id>` still opens a stored session.
+For OpenAI Responses and Chat Completions, Sawyer can send a `prompt_cache_key` even without a local transcript.
+Each temporary conversation has a fresh key. The provider can use it to link requests within that conversation.
+`--no-session` does not prevent file changes, agent memory, saved script output or external logs.
 
 To remove history:
 

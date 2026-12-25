@@ -18,7 +18,7 @@ use sawyer_runtime_session::{
 use super::{
     composition::{self, Composition, OpenReport},
     native_authorization,
-    native_configuration::NativeRunSettings,
+    native_configuration::{NativeModelSettings, NativeRunSettings},
     session,
 };
 
@@ -61,6 +61,8 @@ pub struct SessionLocation {
 }
 
 pub struct OpenedSession {
+    /// The checkpoint identifies the conversation even when it has no file.
+    id: String,
     pub composition: Composition,
     pub recovery: OpenReport,
     pub settings: Settings,
@@ -72,6 +74,29 @@ pub struct OpenedSession {
 }
 
 impl OpenedSession {
+    /// Bind a request to this conversation without changing the catalog or child settings.
+    pub fn inference_settings(&self, mut settings: NativeModelSettings) -> NativeModelSettings {
+        use sawyer_ai::api;
+        if self.location.is_none() {
+            if !matches!(
+                settings.model.api.as_str(),
+                api::OPENAI_RESPONSES | api::OPENAI_COMPLETIONS
+            ) {
+                settings.session.session_id = None;
+                return settings;
+            }
+            // The runtime also uses the cache key for headers and WebSocket selection.
+            // Temporary sessions need only the key in the request body.
+            if let Some(compat) = &mut settings.model.compat {
+                compat.send_session_id_header = Some(false);
+                compat.send_session_affinity_headers = Some(false);
+                compat.supports_responses_websocket = Some(false);
+            }
+        }
+        settings.session.session_id = Some(self.id.clone());
+        settings
+    }
+
     /// Restore a path selected by a long-lived caller. Keep the current lease
     /// until the destination has opened and its settings have been decoded.
     /// The caller serializes session switches with prompt execution.
@@ -274,7 +299,7 @@ impl SelectedPlan {
         let (header, settings) = composition.session_metadata()?;
         let location = folder.map(|folder| SessionLocation {
             path: location::image_path(&root.join(&folder), &header.id),
-            id: header.id,
+            id: header.id.clone(),
             folder,
         });
         if let Some(location) = &location {
@@ -282,6 +307,7 @@ impl SelectedPlan {
                 child_recovery::reconcile(root, location, &composition, run)?;
         }
         Ok(OpenedSession {
+            id: header.id,
             composition,
             recovery,
             settings,
@@ -435,8 +461,10 @@ impl ChildHistory {
                 )
                 .await
                 .map_err(|e| e.to_string())?;
-                let (_, settings) = composition.session_metadata().map_err(|e| e.to_string())?;
+                let (header, settings) =
+                    composition.session_metadata().map_err(|e| e.to_string())?;
                 Ok(OpenedSession {
+                    id: header.id,
                     composition,
                     recovery,
                     settings,

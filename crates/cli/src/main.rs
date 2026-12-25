@@ -147,14 +147,12 @@ fn resolve_model(models: &[Model], requested: Option<&str>) -> Result<ResolvedMo
     }
 }
 
-/// Resolve request settings once for the selected conversation. A child
-/// reopened as the current session sends its own id on parent model requests.
+/// Resolve model defaults. Bind the current conversation when the run starts.
 fn model_settings(
     model: Model,
     opts: &Opts,
     settings: &config::settings::Settings,
     stored_thinking: Option<&str>,
-    session_id: Option<String>,
 ) -> NativeModelSettings {
     NativeModelSettings {
         model,
@@ -167,10 +165,7 @@ fn model_settings(
         ),
         temperature: opts.temperature.or(settings.temperature),
         max_tokens: settings.max_tokens,
-        session: SessionIds {
-            session_id,
-            parent_session_id: None,
-        },
+        session: SessionIds::default(),
         subagent_tag: None,
     }
 }
@@ -954,7 +949,7 @@ async fn run(mut opts: Opts, setup: Option<modes::acp::server::Setup>) -> ExitCo
         models: &models,
         model: &request.model,
         parent_path,
-        parent_id: request.session.session_id.clone(),
+        parent_id: opened.location.as_ref().map(|location| location.id.clone()),
         enabled_models: settings.enabled_models.as_deref(),
         system_policy,
         parent_tool_cap,
@@ -1035,7 +1030,7 @@ async fn run(mut opts: Opts, setup: Option<modes::acp::server::Setup>) -> ExitCo
         let configuration = native_configuration::configuration(
             native_configuration::NativeControllerInputs {
                 provider,
-                model: request,
+                model: opened.inference_settings(request),
                 system: Arc::from(system_prompt),
                 tools,
                 tool_mode: ToolExecutionMode::Parallel,

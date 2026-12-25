@@ -45,7 +45,10 @@ impl Setup {
             opts.session_dir = Some(paths::sessions_root().to_string_lossy().into_owned());
         }
         opts.session = self.path.as_ref().map(|p| p.to_string_lossy().into_owned());
-        opts.resume_id = opts.session.is_none().then(|| self.session.clone());
+        // A generated ACP ID routes messages. Only an explicit resume overrides --no-session.
+        let exact = opts.resume_id.as_ref() == Some(&self.session);
+        opts.resume_id =
+            (opts.session.is_none() && (!opts.no_session || exact)).then(|| self.session.clone());
         for root in roots(opts, &self.params)? {
             opts.append_system_prompt.push(format!(
                 "Additional workspace directory: {}",

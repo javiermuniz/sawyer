@@ -187,6 +187,59 @@ async fn platform_idle_acp_inputs_wait_for_an_explicit_prompt() {
 }
 
 #[tokio::test]
+async fn platform_acp_temporary_conversations_have_separate_cache_keys_and_no_history() {
+    let provider = provider::Server::new("openai-responses", true);
+    let home = tempfile::tempdir().unwrap();
+    let (mut child, mut c) = start_acp_with(home.path(), &provider.url(), &["--no-session"]).await;
+    for i in 0..3 {
+        if i == 2 {
+            c.open("session/new", None).await;
+        }
+        c.prompt(json!(i), "hello", None).await;
+        c.finish(json!(i), "end_turn").await;
+        assert!(!native_path(home.path(), &c.session).exists());
+    }
+    drop(c);
+    assert!(timeout(WAIT, child.wait())
+        .await
+        .unwrap()
+        .unwrap()
+        .success());
+    let requests = provider.requests.lock().unwrap();
+    let keys: Vec<_> = requests
+        .iter()
+        .map(|r| r.body["prompt_cache_key"].as_str().unwrap())
+        .collect();
+    assert_eq!(keys.len(), 3);
+    assert!(keys.iter().all(|key| !key.is_empty()));
+    assert_eq!(keys[0], keys[1]);
+    assert_ne!(keys[0], keys[2]);
+}
+
+#[tokio::test]
+async fn platform_acp_exact_resume_overrides_temporary_mode_only_for_the_selected_session() {
+    let provider = provider::Server::new("openai-responses", true);
+    let home = tempfile::tempdir().unwrap();
+    let (mut child, mut c) = start_acp_with(
+        home.path(),
+        &provider.url(),
+        &["--no-session", "--resume", "selected"],
+    )
+    .await;
+    assert_eq!(c.session, "selected");
+    assert!(native_path(home.path(), &c.session).exists());
+    c.open("session/new", None).await;
+    assert_ne!(c.session, "selected");
+    assert!(!native_path(home.path(), &c.session).exists());
+    drop(c);
+    assert!(timeout(WAIT, child.wait())
+        .await
+        .unwrap()
+        .unwrap()
+        .success());
+}
+
+#[tokio::test]
 async fn platform_acp_switch_restores_session_choices_without_overwriting_global_settings() {
     let provider = provider::Server::new("openai-completions", true);
     let home = tempfile::tempdir().unwrap();

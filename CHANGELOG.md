@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Temporary conversations now reuse one prompt cache key across OpenAI Responses and Chat Completions requests. Each new conversation gets a different key.
+- Fixed `sawyer acp --no-session` saving a transcript for a generated session ID. An explicit `--resume <id>` still opens the selected stored session.
+
 ## 0.2.1
 
 - Updated Sawyer Runtime to [0.5.0](https://github.com/javiermuniz/sawyer-runtime/tree/v0.5.0). It reuses buffers for large messages and stores replay metadata more compactly. This reduces memory use when reopening sessions with large messages or tool results.

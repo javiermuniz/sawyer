@@ -8,6 +8,21 @@ use std::sync::{
 };
 use std::time::Duration;
 
+/// Check the conversation key separately from the fixed request fields.
+#[allow(dead_code)]
+pub fn take_cache_key(body: &mut Value) -> String {
+    let key = body
+        .as_object_mut()
+        .expect("request object")
+        .remove("prompt_cache_key")
+        .expect("prompt cache key");
+    let Value::String(key) = key else {
+        panic!("expected a string cache key");
+    };
+    assert!(!key.is_empty());
+    key
+}
+
 #[derive(Debug)]
 pub struct Request {
     pub path: String,

@@ -401,15 +401,13 @@ impl<W: tokio::io::AsyncWrite + Unpin> Session<W> {
             .fixed_tools(policy, label, tools)
             .map_err(|error| error.to_string())?;
         crate::headless_setup::live_configuration(
+            &self.session,
             NativeModelSettings {
                 model: self.model.clone(),
                 reasoning: self.reasoning,
                 temperature: self.temperature,
                 max_tokens: self.max_tokens,
-                session: sawyer_agent::SessionIds {
-                    session_id: self.session.location.as_ref().map(|s| s.id.clone()),
-                    parent_session_id: None,
-                },
+                session: sawyer_agent::SessionIds::default(),
                 subagent_tag: None,
             },
             Arc::from(self.system_prompt.as_str()),

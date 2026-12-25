@@ -54,6 +54,7 @@ pub(crate) fn bind(
 /// Build a new run from the current interactive or RPC selections. Keep the
 /// discovered remote implementations bound to the tools allowed for this run.
 pub(crate) fn live_configuration(
+    session: &OpenedSession,
     model: NativeModelSettings,
     system: Arc<str>,
     tools: sawyer_agent::native_configuration::NativeTools,
@@ -67,7 +68,7 @@ pub(crate) fn live_configuration(
     let configuration = native_configuration::configuration(
         NativeControllerInputs {
             provider,
-            model,
+            model: session.inference_settings(model),
             system,
             tools,
             tool_mode: sawyer_agent::ToolExecutionMode::Parallel,
@@ -160,10 +161,6 @@ pub(super) fn resolve_run_model(
             opts,
             settings,
             session.settings.thinking_level.as_deref(),
-            session
-                .location
-                .as_ref()
-                .map(|location| location.id.clone()),
         ),
         provider,
     })
