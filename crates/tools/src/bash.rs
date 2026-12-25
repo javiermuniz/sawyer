@@ -96,7 +96,7 @@ impl AgentTool for BashTool {
             "additionalProperties": false
         });
         if self.jobs.is_some() {
-            schema["properties"]["run_in_background"] = json!({"type":"boolean", "description":"Return a job ID immediately. Use for independent work, without shell '&'. Use manage_job for output or cancellation."});
+            schema["properties"]["run_in_background"] = json!({"type":"boolean", "description":"Return a job ID immediately. Use for independent work, without shell '&'. Output arrives automatically when done. Use manage_job to inspect or cancel."});
             schema["properties"]["yield_time_ms"] = json!({"type":"integer", "minimum":0, "description":"Return a job ID if still running after this many milliseconds. The timeout in seconds still stops the command. Omit for a normal foreground wait."});
         }
         schema

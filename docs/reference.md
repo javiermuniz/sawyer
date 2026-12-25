@@ -130,9 +130,9 @@ In the terminal, ask Sawyer to run a build in the background. During a foregroun
 
 In terminal and ACP sessions, `bash` accepts either `run_in_background: true` or `yield_time_ms`. The first returns a job ID after launch. The second waits up to the specified number of milliseconds before returning an ID. Without either option, the call waits for completion. The `timeout` in seconds stops the command, including after handoff. A job ID does not indicate success.
 
-`manage_job` accepts `list`, `status`, `output`, `wait`, and `cancel`. Supply `job_id` except for `list`. Use `tail_lines` for output and `timeout_ms` to limit a wait. A wait defaults to one hour. A wait timeout leaves the command running. Cancellation waits at most five seconds for an exit. The output tail uses the Bash limits of 2,000 lines and 50 KB. There is no full log file.
+`manage_job` accepts `list`, `status`, `output`, and `cancel`. Supply `job_id` except for `list`. Use `tail_lines` for output. Cancellation waits at most five seconds for an exit. The output tail and automatic completion notice use the Bash limits of 2,000 lines and 50 KB. There is no full log file.
 
-The terminal can resume an idle agent when a command finishes. A terminal result from `wait` or `output` consumes a pending notice. A status check does not. Stop suppresses automatic restart for current jobs. [ACP](ACP.md#background-commands) waits for a new prompt when idle.
+When a command finishes, Sawyer delivers its output automatically and the terminal can resume an idle agent. A terminal result from `output` or `cancel` consumes a pending notice. A status check does not. Stop suppresses automatic restart for current jobs. [ACP](ACP.md#background-commands) waits for a new prompt when idle.
 
 A session has four background slots. A timed foreground wait reserves a slot. Sawyer retains up to 32 reported commands in memory. Commands share the working directory. Avoid concurrent changes to the same files. Use a command that stays in the foreground of its shell, without `&`.
 

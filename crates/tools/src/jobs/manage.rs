@@ -12,7 +12,6 @@ enum Action {
     List,
     Status,
     Output,
-    Wait,
     Cancel,
 }
 
@@ -20,14 +19,13 @@ enum Action {
 struct Request {
     action: Action,
     job_id: Option<String>,
-    timeout_ms: Option<u64>,
     tail_lines: Option<usize>,
 }
 
-struct Waiter(Arc<Job>);
-impl Drop for Waiter {
+struct ActiveRead(Arc<Job>);
+impl Drop for ActiveRead {
     fn drop(&mut self) {
-        lock(&self.0.state).waiters -= 1;
+        lock(&self.0.state).readers -= 1;
         self.0.changed.notify_one();
     }
 }
@@ -38,13 +36,12 @@ impl AgentTool for ManageJob {
         "manage_job"
     }
     fn description(&self) -> &str {
-        "List or manage background shell jobs in this session. Use wait for dependent work. A wait timeout does not stop the job. Output is a bounded tail."
+        "List, inspect, or cancel background shell jobs in this session. Completed jobs deliver their output automatically when done. Output is a bounded tail."
     }
     fn parameters(&self) -> Value {
         json!({"type":"object", "additionalProperties":false, "required":["action"], "properties":{
-            "action":{"type":"string","enum":["list","status","output","wait","cancel"]},
+            "action":{"type":"string","enum":["list","status","output","cancel"]},
             "job_id":{"type":"string","description":"Required except for list"},
-            "timeout_ms":{"type":"integer","minimum":0,"maximum":3600000,"description":"Wait up to this long. Default: one hour."},
             "tail_lines":{"type":"integer","minimum":1,"maximum":2000}
         }})
     }
@@ -68,24 +65,16 @@ impl AgentTool for ManageJob {
         let id = req.job_id.ok_or_else(|| ToolError::new("Missing job_id"))?;
         let job = self.0.lookup(&id)?;
         let abort = signal.unwrap_or_default();
-        let _waiter = (req.action != Action::Status).then(|| {
-            lock(&job.state).waiters += 1;
-            Waiter(job.clone())
+        let _read = (req.action != Action::Status).then(|| {
+            lock(&job.state).readers += 1;
+            ActiveRead(job.clone())
         });
-        if matches!(req.action, Action::Wait | Action::Cancel) {
-            if req.action == Action::Cancel {
-                self.0.cancel(&id)?;
-            }
-            let limit = if req.action == Action::Cancel {
-                5000
-            } else {
-                3_600_000
-            };
-            let duration = Duration::from_millis(req.timeout_ms.unwrap_or(limit).min(limit));
+        if req.action == Action::Cancel {
+            self.0.cancel(&id)?;
             tokio::select! {
                 biased;
-                _ = abort.wait() => return Err(ToolError::new("Wait aborted")),
-                _ = tokio::time::timeout(duration, job.wait()) => (),
+                _ = abort.wait() => return Err(ToolError::new("Cancel aborted")),
+                _ = tokio::time::timeout(Duration::from_secs(5), job.wait()) => (),
             }
         }
         let mut state = lock(&job.state);
