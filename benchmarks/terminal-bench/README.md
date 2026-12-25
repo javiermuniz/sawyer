@@ -103,7 +103,7 @@ Use a dedicated machine with local disk limits. Task workers use a writable cont
 
 Lattis handles routing. The benchmark specifies the model, reasoning effort and provider, then records usage and measures performance. Before live use, repeat the [gateway checks](PLAN.md#gateway-and-receipt-checks-before-the-pilot) with all four clients and a mock provider.
 
-Use the updated local Lattis. The runner checks `lattisd 0.4.46` at revision `7a50746` and compares `/health` with the exporter build. The version number alone does not identify a compatible build. If the local update uses another revision, repeat the offline checks before changing the pin.
+Use the updated local Lattis. The runner checks `lattisd 0.4.47` at revision `3bc1455` and compares `/health` with the exporter build. The version number alone does not identify a compatible build. If the local update uses another revision, repeat the offline checks before changing the pin.
 
 - Put the matching `lattisd` on `PATH`. Set `BENCH_CONTROL` to the local `http://127.0.0.1:<port>` listener. Set `BENCH_DATA_DIR` to the data directory of that daemon. Keep the directory outside worker mounts. The host exports only the benchmark workload and its trials.
 - If the listener requires authentication, set `BENCH_TOKEN_FILE` to an owner-only file outside the checkout. Supply the daemon token on one line. Never pass it to a worker or put it in command arguments.

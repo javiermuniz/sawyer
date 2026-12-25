@@ -234,7 +234,7 @@ def main():
     binary = Path(shutil.which('lattisd') or '')
     check(binary.is_file(), 'Expected the pinned local coordinator on PATH')
     version = subprocess.check_output([binary, '--version'], text=True, timeout=10).strip()
-    check(version.startswith('lattisd 0.4.46 (7a50746 '), 'Unexpected coordinator build')
+    check(version.startswith('lattisd 0.4.47 (3bc1455 '), 'Unexpected coordinator build')
     config.update(coordinator_version=version, coordinator_sha256=digest(binary))
     token = daemon_token(os.environ.get('BENCH_TOKEN_FILE'))
     gateway = Coordinator(os.environ['BENCH_CONTROL'], Path(os.environ['BENCH_DATA_DIR']), binary, token=token)
