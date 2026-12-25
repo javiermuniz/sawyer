@@ -68,29 +68,26 @@ impl AgentTool for BashTool {
         // runs through `cmd /D /S /C`, not bash — POSIX-isms (`;` separators,
         // `$VAR`, heredocs, multi-line scripts) misbehave there.
         if cfg!(windows) {
-            "Execute a Windows cmd.exe command in the current working directory. This \
-             machine is Windows: the command runs via `cmd /D /S /C`, NOT bash — use \
-             cmd syntax (`&` to chain, `%VAR%`, no heredocs, single-line). Returns \
-             combined stdout and stderr. Output is truncated to the last 2000 lines or \
-             50KB. Optionally provide a timeout in seconds."
+            "Run Windows cmd.exe in the current directory, NOT bash. Use one line, \
+             `&` to chain, `%VAR%` and no heredocs. Return combined stdout and \
+             stderr (last 2000 lines or 50 KiB)."
         } else {
-            "Execute a bash command in the current working directory. Returns combined \
-             stdout and stderr. Output is truncated to the last 2000 lines or 50KB. \
-             Optionally provide a timeout in seconds."
+            "Run Bash in the current directory. Return combined stdout and stderr \
+             (last 2000 lines or 50 KiB)."
         }
     }
 
     fn parameters(&self) -> Value {
         let command_desc = if cfg!(windows) {
-            "Windows cmd.exe command to execute (runs via cmd /D /S /C, not bash)"
+            "Windows cmd /D /S /C, not bash"
         } else {
-            "Bash command to execute"
+            "Bash command"
         };
         let mut schema = json!({
             "type": "object",
             "properties": {
                 "command": { "type": "string", "description": command_desc },
-                "timeout": { "type": "number", "description": "Timeout in seconds (optional, no default timeout)" }
+                "timeout": { "type": "number", "description": "Seconds (default: no timeout)" }
             },
             "required": ["command"],
             "additionalProperties": false

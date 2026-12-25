@@ -38,16 +38,15 @@ impl AgentTool for WriteTool {
     }
 
     fn description(&self) -> &str {
-        "Create a new file or overwrite an existing one. Parent directories are \
-         created automatically."
+        "Create or overwrite a file at a relative or absolute path. Create missing parent directories."
     }
 
     fn parameters(&self) -> Value {
         json!({
             "type": "object",
             "properties": {
-                "path": { "type": "string", "description": "Path to the file to write (relative or absolute)" },
-                "content": { "type": "string", "description": "Content to write to the file" }
+                "path": { "type": "string" },
+                "content": { "type": "string" }
             },
             "required": ["path", "content"],
             "additionalProperties": false

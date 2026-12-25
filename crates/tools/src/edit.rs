@@ -398,25 +398,23 @@ impl AgentTool for EditTool {
     }
 
     fn description(&self) -> &str {
-        "Edit a single file using exact text replacement. Every edits[].oldText \
-         must match a unique, non-overlapping region of the file. If two changes \
-         affect the same block or nearby lines, merge them into one edit. Keep \
-         oldText as small as possible while still unique."
+        "Apply one or more exact replacements to one file (relative or absolute path). \
+         Each oldText must match once in the original. Keep it short. Merge nearby \
+         edits and never overlap them."
     }
 
     fn parameters(&self) -> Value {
         json!({
             "type": "object",
             "properties": {
-                "path": { "type": "string", "description": "Path to the file to edit (relative or absolute)" },
+                "path": { "type": "string" },
                 "edits": {
                     "type": "array",
-                    "description": "One or more exact-text replacements.",
                     "items": {
                         "type": "object",
                         "properties": {
-                            "oldText": { "type": "string", "description": "Exact text to replace; must be unique in the file." },
-                            "newText": { "type": "string", "description": "Replacement text." }
+                            "oldText": { "type": "string" },
+                            "newText": { "type": "string" }
                         },
                         "required": ["oldText", "newText"],
                         "additionalProperties": false

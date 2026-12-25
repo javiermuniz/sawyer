@@ -28,6 +28,33 @@ fn text_of(result: &AgentToolResult) -> String {
         .join("")
 }
 
+#[test]
+fn local_tool_definitions_stay_compact() {
+    // Measure the shared definitions before providers add their own fields.
+    let definitions: Vec<_> = crate::local_tools(env(std::path::Path::new(".")))
+        .iter()
+        .map(|tool| {
+            json!({
+                "name": tool.name(),
+                "description": tool.description(),
+                "parameters": tool.parameters(),
+            })
+        })
+        .collect();
+    assert_eq!(definitions.len(), 7);
+    let bytes = serde_json::to_vec(&definitions).unwrap().len();
+    assert!(bytes <= 3400, "local tool definitions: {bytes} bytes");
+}
+
+#[test]
+fn search_descriptions_distinguish_hidden_files() {
+    let e = env(std::path::Path::new("."));
+    assert!(FindTool::new(e.clone())
+        .description()
+        .contains("Skip dotfiles"));
+    assert!(GrepTool::new(e).description().contains("Include dotfiles"));
+}
+
 #[tokio::test]
 async fn write_then_read_roundtrip() {
     let dir = tempdir().unwrap();
@@ -890,11 +917,12 @@ async fn find_matches_glob() {
 }
 
 #[tokio::test]
-async fn find_skips_heavy_dirs() {
+async fn find_skips_heavy_dirs_and_dotfiles() {
     let dir = tempdir().unwrap();
     let e = env(dir.path());
     write_file(&e, "src/lib.rs", "1").await;
     write_file(&e, "target/debug/build.rs", "2").await;
+    write_file(&e, ".hidden.rs", "3").await;
 
     let res = FindTool::new(e)
         .execute("1", json!({ "pattern": "*.rs" }), None, None)
@@ -903,6 +931,7 @@ async fn find_skips_heavy_dirs() {
     let text = text_of(&res);
     assert!(text.contains("lib.rs"));
     assert!(!text.contains("build.rs")); // target/ is skipped
+    assert!(!text.contains(".hidden.rs"));
 }
 
 #[tokio::test]

@@ -94,20 +94,18 @@ impl AgentTool for ReadTool {
     }
 
     fn description(&self) -> &str {
-        "Read the contents of a file. Supports text files and images (jpg, png, \
-         gif, webp); images are returned as attachments. Text output is truncated \
-         to 2000 lines or 50KB (whichever is hit first). Use offset/limit for \
-         large files; continue with offset until complete when you need the whole \
-         file."
+        "Read a file by relative or absolute path. Return JPG, PNG, GIF and WebP as \
+         attachments. Text stops at 2000 lines or 50 KiB, whichever comes first. \
+         Continue with offset to read the whole file."
     }
 
     fn parameters(&self) -> Value {
         json!({
             "type": "object",
             "properties": {
-                "path": { "type": "string", "description": "Path to the file to read (relative or absolute)" },
-                "offset": { "type": "number", "description": "Line number to start reading from (1-indexed)" },
-                "limit": { "type": "number", "description": "Maximum number of lines to read" }
+                "path": { "type": "string" },
+                "offset": { "type": "number", "description": "First line (1-based)" },
+                "limit": { "type": "number", "description": "Max lines" }
             },
             "required": ["path"],
             "additionalProperties": false
