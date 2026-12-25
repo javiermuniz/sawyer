@@ -2,7 +2,7 @@
 
 This separate project implements the offline checks and the eight-task pilot in the [comparison plan](PLAN.md). It uses published clients without changes. No product command requires these files. Use a Git checkout because product archives omit this directory.
 
-`run.py` runs only synthetic trials. `pilot.py` checks the pinned inputs by default. Only `pilot.py --execute` permits paid inference. Neither synthetic checks nor pilot scores count toward the main comparison.
+**Live pilot paused.** Do not use `pilot.py --execute`. It still expects the retired inference grants. `pilot.py` without that flag checks local inputs only. `run.py` runs synthetic trials. Neither synthetic checks nor pilot scores count toward the main comparison.
 
 ## Prepare a Linux x64 worker
 
@@ -41,7 +41,7 @@ Use a new directory for every run. The runner refuses to overwrite an earlier ru
 
 The Docker tests allocate memory in short-lived containers. One test deliberately exceeds a 96 MiB container limit. Another starts a detached child that retains the output descriptors. The tests check the timeout, memory charge and container removal. Without `CHECK_DOCKER=1`, the unit tests skip these and the other container checks.
 
-`test_pilot.py` issues synthetic grants. Four real clients write and read a file through native tools. A separate Harbor verifier checks the result. The test checks grant revocation, usage, private markers, interrupted accounting and report replay. This test does not start Lattis or prove provider behavior.
+`test_pilot.py` simulates the previous grant interface. Four real client configurations write and read a file through native tools. A separate Harbor verifier checks the result. The test covers usage, private markers, interrupted accounting and report replay. It does not exercise the new Lattis routing or recording interface.
 
 Harbor creates a local trial for each configuration. Its agent factory loads the custom adapter. The adapter invokes the real client in a separate worker and transfers the final answer to the task container. Harbor runs the synthetic grader there without network access. The runner records the grader reward separately from the protocol and measurement checks. No account, real API key or external model is involved.
 
@@ -99,30 +99,17 @@ The worker uses the original image. Each separate grader uses that image with st
 
 Use a dedicated machine with local disk limits. Task workers use a writable container layer and the task image user, usually root. They have no added capabilities, host write mounts, provider credentials or external network. The outer Docker boundary applies to every client. For task trials only, Codex uses `sandbox_mode = "danger-full-access"` and `approval_policy = "never"` **inside that boundary**. The nested sandbox could not create namespaces here. Never run that configuration directly on the host.
 
-## Paid pilot controls
+## Before live inference
 
-Do not start inference without separate authorization and independently enforced account limits. An alert or an expiring grant is not a spending cap. Use a dedicated, private Lattis 0.4.46 (`1879b58`) instance outside the measured groups. Restrict access to its control listener and storage. Pin one metered OpenAI API account. Never use a personal daemon. See the [gateway checks](PLAN.md#gateway-and-receipt-checks-before-the-pilot).
+The [migration plan](PLAN.md#gateway-and-receipt-checks-before-the-pilot) requires normal HTTP Responses requests with independent routing pins and trial recording. The relay, receipt reader and budget checks still need that migration. The offline preflight above does not check provider eligibility or spending limits.
 
-Set `BENCH_CONTROL` to its loopback control URL. Set `BENCH_DATA_DIR` to the dedicated ledger directory and `BENCH_ACCOUNT_ID` to the local account identifier. Do not supply a provider key to the runner. Put `lattisd` on `PATH`. Use a private directory outside Git for `PILOT_OUT`.
+A provider pin allows fallback between eligible accounts. It cannot guarantee subscription use. Keep the pilot paused until independent controls exclude paid fallback and overages. The old six-send reserve does not cover multiple candidates. Recording can stop while inference continues.
 
-Check [astra-rates.json](astra-rates.json) against the [provider rates](https://platform.openai.com/docs/models/gpt-6.3-astra.md) before execution. The snapshot date is the date of the price check. Each tier lists uncached input, cache reads, 30-minute cache writes and output in USD nanodollars per token. Above 272,000 input tokens, apply the long tier to the entire dispatch. The export does not identify cache retention. Stop if the live route reports separate cache writes. Reserve the higher 12-hour rate until the next receipt.
-
-Only after approval, set `MAX_NANOS` and `MAX_TOKENS` to the authorized totals. Check the external caps before using `--external-caps-active`. The flag records the operator decision. It cannot configure or check the account.
-
-```sh
-umask 077
-.venv/bin/python -B pilot.py --tasks .local/tasks-src/tasks --graders .local/graders.json \
-  --rates astra-rates.json --max-nanos "$MAX_NANOS" --max-tokens "$MAX_TOKENS" --out "$PILOT_OUT" \
-  --execute --external-caps-active
-```
-
-Each scheduled trial gets a new inference grant. The private host maps a socket to that grant. Only the network-disabled relay mounts the socket. Clients use a fixed loopback alias. The pilot checks the scoped model limits and configures Pi with those limits. Codex uses its native model settings. The runner revokes each grant before grading.
-
-`budget.py` reserves the full context plus maximum output at the highest category prices for six sends, including five possible retries. It serializes requests and prices prior dispatches before admitting another request. The elapsed time includes this check. At the pinned limits, each request requires 7,068,000 tokens and USD 298.08 of available headroom. This is a safety reserve, not expected spend. The bounds depend on the pinned transport, model limits and frozen rates. Stop if any bound changes. `receipts.py` checks every attempt ID, including retries that share a request ID. Missing evidence stops the run. Keep `admissions.jsonl`, `measurements.jsonl`, `incomplete.jsonl` if present, and private logs for reconciliation. Never resume a partial run by replacing a failed trial.
+Check [astra-rates.json](astra-rates.json) against the [provider rates](https://platform.openai.com/docs/models/gpt-6.3-astra.md) before execution. Each tier lists uncached input, cache reads, 30-minute cache writes and output in USD nanodollars per token. Above 272,000 input tokens, apply the long tier to the entire dispatch. If cache retention is unknown, do not assume a write price. API-equivalent costs are estimates, not subscription charges.
 
 ## Rebuild pilot numbers offline
 
-Use the exact Git revision and reviewed numeric files. This command needs only Python 3.13 and no network, account, Docker or Lattis installation.
+Use the reader from the exact Git revision that produced the reviewed numeric files. The current reader expects the previous receipt format. This command needs only Python 3.13 and no network, account, Docker or Lattis installation.
 
 ```sh
 python3 -B pilot_report.py "$NUMERIC_EXPORT" "$REBUILT_REPORT"
