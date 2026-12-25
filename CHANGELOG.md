@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Shortened the default system prompt and the edit instructions. Custom system prompts are unchanged.
 - Temporary conversations now reuse one prompt cache key across OpenAI Responses and Chat Completions requests. Each new conversation gets a different key.
 - Fixed `sawyer acp --no-session` saving a transcript for a generated session ID. An explicit `--resume <id>` still opens the selected stored session.
 
