@@ -43,6 +43,10 @@ const ERROR_PREVIEW_LINES: usize = 6;
 /// (`draw_editor` keeps the cursor row in view).
 const EDITOR_ROWS: u16 = 4;
 
+fn footer_extra_rows(app: &App) -> u16 {
+    u16::from(app.running_jobs > 0) + u16::from(app.has_active_subagents())
+}
+
 /// Measure the content currently owned by the live dock. Transcript rows stay
 /// outside this reservation; an idle one-line composer needs only four rows.
 /// Live output and overlays may use up to half the terminal, while very short
@@ -51,10 +55,9 @@ pub fn dock_height(app: &App, term_rows: u16, term_width: u16) -> u16 {
     if term_rows == 0 {
         return 0;
     }
-    let footer = 1 + u16::from(app.has_active_subagents());
-    let ceiling = (term_rows / 2)
-        .max(4 + u16::from(app.has_active_subagents()))
-        .min(term_rows);
+    let extra = footer_extra_rows(app);
+    let footer = 1 + extra;
+    let ceiling = (term_rows / 2).max(4 + extra).min(term_rows);
     let modal_rows = match &app.mode {
         Mode::Ask(state) => {
             let bordered = term_width >= 4 && ceiling >= 3;
@@ -369,20 +372,17 @@ pub fn draw_dock(frame: &mut Frame, app: &App, cache: &mut ViewCache) {
         return;
     }
     let width = composer_text_width(area.width);
-    let max_editor = area
-        .height
-        .saturating_sub(3 + u16::from(app.has_active_subagents()))
-        .max(1);
+    let extra = footer_extra_rows(app);
+    let max_editor = area.height.saturating_sub(3 + extra).max(1);
     let editor_h =
         (app.editor.visual_lines(width).len() as u16).clamp(1, EDITOR_ROWS.min(max_editor));
-    let fleet_glance: u16 = if app.has_active_subagents() { 1 } else { 0 };
 
     let [overlay, rule_top, editor_area, rule_bot, footer_area] = Layout::vertical([
         Constraint::Min(0),
         Constraint::Length(1),
         Constraint::Length(editor_h),
         Constraint::Length(1),
-        Constraint::Length(1 + fleet_glance),
+        Constraint::Length(1 + extra),
     ])
     .areas(area);
 
@@ -731,6 +731,31 @@ fn status_spinner_line(turn: &ActiveTurn, width: usize) -> Line<'static> {
         theme::DIM,
     );
     Line::from(spans)
+}
+
+/// One-line background job glance rendered in the footer while shell jobs run.
+fn jobs_glance_line(running_jobs: usize, width: usize) -> Line<'static> {
+    let noun = if running_jobs == 1 { "job" } else { "jobs" };
+    let mut spans = vec![
+        Span::styled(
+            "● ".to_string(),
+            Style::default()
+                .fg(theme::ACCENT)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            format!("{running_jobs} background {noun} running"),
+            Style::default().fg(theme::TEXT),
+        ),
+    ];
+    let hint = Span::styled(
+        "  (/tasks to view)".to_string(),
+        Style::default().fg(theme::DIM),
+    );
+    if spans_width(&spans) + hint.width() <= width {
+        spans.push(hint);
+    }
+    Line::from(truncate_spans(spans, width))
 }
 
 /// The one-line fleet glance rendered at the bottom of the footer whenever a
@@ -1895,13 +1920,6 @@ fn shortcut_line(app: &App, width: usize) -> Line<'static> {
     };
     let mut spans = Vec::new();
     let mut used = 0;
-    if app.running_jobs > 0 && app.mode.is_normal() {
-        let label = format!("  /tasks: {} running", app.running_jobs);
-        if label.width() <= width {
-            used = label.width();
-            spans.push(Span::styled(label, Style::default().fg(theme::TEXT)));
-        }
-    }
     for (key, label) in hints {
         let gap = if spans.is_empty() { "  " } else { "  │  " };
         let size = gap.width() + key.width() + label.width() + 1;
@@ -1929,6 +1947,9 @@ fn shortcut_line(app: &App, width: usize) -> Line<'static> {
 fn draw_footer(frame: &mut Frame, app: &App, area: Rect) {
     let width = area.width as usize;
     let mut lines = vec![shortcut_line(app, width)];
+    if app.running_jobs > 0 {
+        lines.push(jobs_glance_line(app.running_jobs, width));
+    }
     if app.has_active_subagents() {
         lines.push(fleet_glance_line(app));
     }

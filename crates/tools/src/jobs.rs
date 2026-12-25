@@ -198,6 +198,16 @@ impl Jobs {
         lock(&self.0.entries).retain(|job| !lock(&job.state).reported);
     }
 
+    pub fn running_count(&self) -> usize {
+        lock(&self.0.entries)
+            .iter()
+            .filter(|job| {
+                let state = lock(&job.state);
+                state.background && state.outcome.is_none()
+            })
+            .count()
+    }
+
     pub fn list(&self) -> Vec<String> {
         lock(&self.0.entries)
             .iter()
