@@ -2,7 +2,7 @@
 
 This separate project implements the offline checks and the eight-task pilot in the [comparison plan](PLAN.md). It uses published clients without changes. No product command requires these files. Use a Git checkout because product archives omit this directory.
 
-**Live pilot paused.** Do not use `pilot.py --execute`. It still expects the retired inference grants. `pilot.py` without that flag checks local inputs only. `run.py` runs synthetic trials. Neither synthetic checks nor pilot scores count toward the main comparison.
+`pilot.py` checks local inputs by default. Only `pilot.py --execute` starts live inference. `run.py` runs synthetic trials. Neither synthetic checks nor pilot scores count toward the main comparison.
 
 ## Prepare a Linux x64 worker
 
@@ -41,7 +41,7 @@ Use a new directory for every run. The runner refuses to overwrite an earlier ru
 
 The Docker tests allocate memory in short-lived containers. One test deliberately exceeds a 96 MiB container limit. Another starts a detached child that retains the output descriptors. The tests check the timeout, memory charge and container removal. Without `CHECK_DOCKER=1`, the unit tests skip these and the other container checks.
 
-`test_pilot.py` simulates the previous grant interface. Four real client configurations write and read a file through native tools. A separate Harbor verifier checks the result. The test covers usage, private markers, interrupted accounting and report replay. It does not exercise the new Lattis routing or recording interface.
+`test_pilot.py` uses a local substitute for the daemon and exporter. All four real client configurations use the trial relay to write and read a file through native tools. A separate Harbor verifier checks the result. The test checks the request headers, receipt counts, credential isolation, interrupted recording and byte-exact report replay. It does not start Lattis or contact a provider.
 
 Harbor creates a local trial for each configuration. Its agent factory loads the custom adapter. The adapter invokes the real client in a separate worker and transfers the final answer to the task container. Harbor runs the synthetic grader there without network access. The runner records the grader reward separately from the protocol and measurement checks. No account, real API key or external model is involved.
 
@@ -71,7 +71,7 @@ The report uses only the Python standard library. It checks input digests before
 | `report/` | Joined `results.csv`, `summary.json` and `report.md`. Blank CSV values and JSON nulls mean unavailable. |
 | `SHA256SUMS` | Checksums for the complete run, excluding this file. |
 
-The runner records provider-style input totals inclusive of cached input. Reasoning is part of output. Missing actual charges remain unknown. It never treats synthetic usage or client price estimates as billed cost. Unit tests exercise missing usage, retries and compaction with distinct synthetic receipts. They do not establish live billing coverage.
+The runner records input totals inclusive of cached input. Reasoning is part of output. Unit tests exercise missing usage, retries and compaction with distinct synthetic receipts.
 
 The monitor runs as PID 1. It measures elapsed time from immediately before the client fork to process exit or enforced timeout. It samples direct client RSS every 50 ms. Very short processes can have no sample. The group peak includes client descendants, charged file cache and small container startup costs. The initial group peak is recorded separately. The fixture and grader run outside the measured group. Shared file mappings can make RSS larger than the cgroup charge. Do not subtract the initial peak or add the two measures.
 
@@ -101,22 +101,40 @@ Use a dedicated machine with local disk limits. Task workers use a writable cont
 
 ## Before live inference
 
-The [migration plan](PLAN.md#gateway-and-receipt-checks-before-the-pilot) requires normal HTTP Responses requests with independent routing pins and trial recording. The relay, receipt reader and budget checks still need that migration. The offline preflight above does not check provider eligibility or spending limits.
+Lattis handles routing. The benchmark specifies the model, reasoning effort and provider, then records usage and measures performance. Before live use, repeat the [gateway checks](PLAN.md#gateway-and-receipt-checks-before-the-pilot) with all four clients and a mock provider.
 
-A provider pin allows fallback between eligible accounts. It cannot guarantee subscription use. Keep the pilot paused until independent controls exclude paid fallback and overages. The old six-send reserve does not cover multiple candidates. Recording can stop while inference continues.
+Use the updated local Lattis. The runner checks `lattisd 0.4.47` at revision `3bc1455` and compares `/health` with the exporter build. The version number alone does not identify a compatible build. If the local update uses another revision, repeat the offline checks before changing the pin.
 
-Check [astra-rates.json](astra-rates.json) against the [provider rates](https://platform.openai.com/docs/models/gpt-6.3-astra.md) before execution. Each tier lists uncached input, cache reads, 30-minute cache writes and output in USD nanodollars per token. Above 272,000 input tokens, apply the long tier to the entire dispatch. If cache retention is unknown, do not assume a write price. API-equivalent costs are estimates, not subscription charges.
+- Put the matching `lattisd` on `PATH`. Set `BENCH_CONTROL` to the local `http://127.0.0.1:<port>` listener. Set `BENCH_DATA_DIR` to the data directory of that daemon. Keep the directory outside worker mounts. The host exports only the benchmark workload and its trials.
+- If the listener requires authentication, set `BENCH_TOKEN_FILE` to an owner-only file outside the checkout. Supply the daemon token on one line. Never pass it to a worker or put it in command arguments.
+- The host creates an empty workload and one recording interval per scheduled attempt. It attaches the three pins and `X-Lattis-Trial` only to `POST /v1/responses`. Each worker sees only the selected catalog entry and a fixed loopback address.
+- After the worker exits, the relay stops new requests and drains active requests before closing the trial. The runner compares each trial export with the final workload export. If recording fails, keep the incomplete run for review. Never combine partial campaigns.
+
+Check [astra-rates.json](astra-rates.json) against the [provider rates](https://platform.openai.com/docs/models/gpt-6.3-astra.md) before execution. Each tier lists uncached input, cache reads, 30-minute cache writes and output in USD nanodollars per token. Above 272,000 input tokens, apply the long tier to the entire dispatch. If cache retention is unknown, do not assume a write price. Apply the same rates to all four configurations.
+
+### Authorized pilot only
+
+Before execution, check the release cutoff, campaign limits and external controls for outstanding sends. The runner checks available headroom between requests. It cannot limit retries inside Lattis. `--external-caps-active` records the operator's check. It does not configure external limits.
+
+Set `MAX_NANOS` and `MAX_TOKENS` to the approved campaign ceilings. Use a new private `PILOT_OUT` directory outside the checkout. This command starts live inference:
+
+```sh
+umask 077
+.venv/bin/python -B pilot.py --tasks .local/tasks-src/tasks --graders .local/graders.json \
+  --rates astra-rates.json --max-nanos "$MAX_NANOS" --max-tokens "$MAX_TOKENS" --out "$PILOT_OUT" \
+  --execute --external-caps-active
+```
 
 ## Rebuild pilot numbers offline
 
-Use the reader from the exact Git revision that produced the reviewed numeric files. The current reader expects the previous receipt format. This command needs only Python 3.13 and no network, account, Docker or Lattis installation.
+Use the reader from the exact Git revision that produced the reviewed numeric files. The current reader checks the routing pins and JSONL v1 receipts. This command needs only Python 3.13 and no network, account, Docker or Lattis installation.
 
 ```sh
 python3 -B pilot_report.py "$NUMERIC_EXPORT" "$REBUILT_REPORT"
 diff -ru "$REFERENCE_REPORT" "$REBUILT_REPORT"
 ```
 
-`checksums.json` covers `manifest.json`, `trials.jsonl`, `receipts.jsonl` and `memory.csv`. Check the trusted export checksum separately. The reader checks pairings, samples, rewards, usage, rates and limits. It generates `results.csv`, `summary.json` and `report.md`. An estimate is not an invoice. Keep raw outputs private. Review the numeric export before publication. No command uploads results.
+`checksums.json` covers `manifest.json`, `trials.jsonl`, `receipts.jsonl` and `memory.csv`. Check the trusted export checksum separately. The reader checks pairings, samples, rewards, usage, rates and limits. It generates `results.csv`, `summary.json` and `report.md`. Keep raw outputs private. Review the numeric export before publication. No command uploads results.
 
 ## Sources and licenses
 

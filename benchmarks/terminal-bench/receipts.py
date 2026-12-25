@@ -66,15 +66,15 @@ def counter(obj, pending):
 
 
 def check_route(row, provider):
-    target = dict(model='gpt-6.3-astra', effort='medium', provider=provider, api='responses', billing='api')
+    target = dict(model='gpt-6.3-astra', effort='medium', provider=provider, api='responses')
     for name in ('requested', 'effective', 'upstream'):
         route = row[name]
         if name == 'upstream' and row['status'] == 'pending':
             check(route is None, 'Unexpected upstream evidence')
             continue
-        fields(route, 'model effort provider api billing')
+        fields(route, 'model effort provider api')
         for key, value in route.items():
-            if value is None and (name == 'upstream' or (name == 'requested' and key in ('provider', 'billing'))):
+            if value is None and (name == 'upstream' or (name == 'requested' and key == 'provider')):
                 continue
             check(value == target[key], f'Wrong {name} {key}')
 

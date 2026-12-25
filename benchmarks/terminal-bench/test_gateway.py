@@ -1,5 +1,6 @@
 """Use only synthetic loopback listeners and a temporary exporter."""
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager, redirect_stderr
 from http.client import HTTPConnection, IncompleteRead
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -81,16 +82,19 @@ def mock(reply):
 
 class GatewayTests(unittest.TestCase):
     def setUp(self):
-        self.driven = self.enterContext(mock(lambda *_: (200, b'{}')))
-        self.base = self.driven.url + '/t/' + TOKEN
         self.control = self.enterContext(mock(self.reply))
-        self.coordinator = gateway.Coordinator(self.control.url, Path('.'), Path('unused'))
+        self.coordinator = gateway.Coordinator(self.control.url, Path('.'), Path('unused'), token=TOKEN)
+        self.result = dict(trial_id=TRIAL)
+        self.content = (200, b'{}')
+        self.model = dict(id='gpt-6.3-astra', baseUrl=self.control.url)
 
     def reply(self, method, path):
         if (method, path) == ('POST', ROOT):
             return 201, dict(workload_id=WORKLOAD)
         if (method, path) == ('POST', TRIALS):
-            return 200, dict(trial_id=TRIAL, base_url=self.base)
+            return 200, self.result
+        if path in (gateway.CATALOG, gateway.RESPONSES):
+            return self.content
         if (method, path) == DELETE:
             return 204, b''
         return 404, TOKEN.encode()
@@ -108,7 +112,7 @@ class GatewayTests(unittest.TestCase):
 
     def test_control_and_exception_cleanup(self):
         with patch.dict(os.environ, {'http_proxy': 'http://127.0.0.1:1', 'no_proxy': ''}):
-            self.assertEqual(self.coordinator.create('synthetic'), WORKLOAD)
+            self.assertEqual(self.coordinator.create(), WORKLOAD)
             with self.assertRaises(KeyboardInterrupt):
                 with self.trial() as (trial, path):
                     self.assertEqual(trial, TRIAL)
@@ -117,11 +121,13 @@ class GatewayTests(unittest.TestCase):
                     self.assertNotIn(TOKEN, str(path))
                     raise KeyboardInterrupt
         self.assertFalse(path.exists())
-        create, issue, revoke = self.control.calls
-        self.assertEqual(json.loads(create[3]), dict(account_id='synthetic'))
+        create, issue, finish = self.control.calls
+        self.assertEqual(json.loads(create[3]), {})
         self.assertEqual(json.loads(issue[3]), dict(agent='sawyer', version='0.2.1', configuration='minimal', ttl_secs=60))
-        self.assertEqual(revoke[:2], DELETE)
+        self.assertEqual(finish[:2], DELETE)
         for _, _, headers, _ in self.control.calls:
+            self.assertEqual(headers['Authorization'], 'Bearer ' + TOKEN)
+            self.assertNotIn('X-Lattis-Trial', headers)
             self.assertNotIn('Origin', headers)
             self.assertEqual(headers['Content-Type'], 'application/json')
 
@@ -131,19 +137,42 @@ class GatewayTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 gateway.Coordinator(url, Path('.'), Path('unused'))
 
-    def test_revoke_setup_failure(self):
-        for url in ['http://localhost:9000', self.control.url, 'http://127.0.0.1:9000@elsewhere',
-                    'http://127.0.0.1:9000/../control', 'https://127.0.0.1:9000']:
-            self.base = url + '/t/' + TOKEN
-            with self.assertRaises(ValueError) as error, self.trial():
-                self.fail('Accepted invalid grant')
-            self.assertNotIn(TOKEN, str(error.exception))
-            self.assertEqual(self.control.calls[-1][:2], DELETE)
+    def test_invalid_token_or_lifetime(self):
+        for token in ['', TOKEN + '\r\nX-Test: forged', ' ' + TOKEN]:
+            with self.assertRaises(ValueError):
+                gateway.Coordinator(self.control.url, Path('.'), Path('unused'), token=token)
+        for ttl in (0, 3601, True):
+            with self.assertRaises(ValueError), self.coordinator.trial(WORKLOAD, 'pi', '1.11.0', 'pi', ttl):
+                self.fail('Accepted invalid trial lifetime')
+        self.assertFalse(self.control.calls)
 
-    def test_control_failure_and_revoke_failure(self):
+    def test_close_on_retired_response(self):
+        self.result['base_url'] = self.control.url + '/t/' + TOKEN
+        with self.assertRaises(ValueError) as error, self.trial():
+            self.fail('Accepted retired response')
+        self.assertNotIn(TOKEN, str(error.exception))
+        self.assertEqual(self.control.calls[-1][:2], DELETE)
+
+    def test_matching_build_required(self):
+        self.control.reply = lambda *_: (200, dict(status='ok', version='1', build='abc date'))
+        self.coordinator.check_build('lattisd 1 (abc date)')
+        with self.assertRaises(ValueError):
+            self.coordinator.check_build('lattisd 1 (def date)')
+        self.assertNotIn('Authorization', self.control.calls[0][2])
+
+    def test_expired_recording(self):
+        with patch('gateway.time') as clock:
+            clock.monotonic.return_value = 1
+            client = self.connect()
+            clock.monotonic.return_value = 61
+            client.request('POST', gateway.RESPONSES, b'{}')
+            self.assertEqual(client.getresponse().status, 403)
+        self.assertEqual(len(self.control.calls), 1)
+
+    def test_control_failure_and_close_failure(self):
         self.control.reply = lambda *_: (307, TOKEN.encode())
         with self.assertRaises(RuntimeError) as error:
-            self.coordinator.create('synthetic')
+            self.coordinator.create()
         self.assertNotIn(TOKEN, str(error.exception))
         self.assertEqual(len(self.control.calls), 1)
         self.control.reply = self.reply
@@ -152,16 +181,26 @@ class GatewayTests(unittest.TestCase):
         self.assertEqual(self.control.calls[-1][:2], DELETE)
 
     def test_catalog(self):
-        self.driven.reply = lambda *_: (200, dict(version=1, models=[dict(id='test', baseUrl=self.base)]))
+        self.content = 200, dict(version=1, models=[dict(id='unrelated'), self.model])
         client = self.connect()
         client.request('GET', gateway.CATALOG)
         response = client.getresponse()
         self.assertNotIn(TOKEN, response.reason + str(response.headers))
-        self.assertEqual(json.load(response), dict(version=1, models=[dict(id='test', baseUrl=gateway.ALIAS)]))
-        self.assertEqual(self.driven.calls[0][:2], ('GET', '/t/' + TOKEN + gateway.CATALOG))
+        self.assertEqual(json.load(response), dict(version=1, models=[dict(self.model, baseUrl=gateway.ALIAS)]))
+        method, path, headers, _ = self.control.calls[-1]
+        self.assertEqual((method, path), ('GET', gateway.CATALOG))
+        self.assertEqual(headers['Authorization'], 'Bearer ' + TOKEN)
+        self.assertFalse(any(k.startswith('X-Lattis-') for k in headers))
+
+    def test_ambiguous_or_missing_model(self):
+        client = self.connect()
+        for models in ([], [self.model, self.model]):
+            self.content = 200, dict(version=1, models=models)
+            client.request('GET', gateway.CATALOG)
+            self.assertEqual(client.getresponse().status, 502)
 
     def test_unexpected_catalog_secret(self):
-        self.driven.reply = lambda *_: (200, dict(models=[dict(baseUrl=self.base, debug=TOKEN)]))
+        self.content = 200, dict(version=1, models=[dict(self.model, debug=TOKEN)])
         client = self.connect()
         client.request('GET', gateway.CATALOG)
         response = client.getresponse()
@@ -169,32 +208,72 @@ class GatewayTests(unittest.TestCase):
         self.assertEqual(response.read(), b'')
 
     def test_stream_before_completion(self):
-        self.driven.reply = lambda *_: (200, (EVENT, DONE))
-        self.driven.proceed.clear()
+        self.content = 200, (EVENT, DONE)
+        self.control.proceed.clear()
         client = self.connect()
         body = b'{ "prompt_cache_key": "unchanged", "store": false }'
         try:
-            client.request('POST', gateway.RESPONSES, body, {'Authorization': 'private', 'Host': 'elsewhere',
-                                                            'Cookie': 'private', 'Accept': 'text/event-stream'})
+            forged = dict.fromkeys(gateway.PINS, 'private')
+            forged.update({'Authorization': 'private', 'Host': 'elsewhere', 'Cookie': 'private',
+                           'Accept': 'text/event-stream', 'x-lattis-trial': 'private', 'X-Lattis-Trial': 'fake'})
+            client.request('POST', gateway.RESPONSES, body, forged)
             response = client.getresponse()
             self.assertEqual(response.read(len(EVENT)), EVENT)
         finally:
-            self.driven.proceed.set()
+            self.control.proceed.set()
         self.assertEqual(response.read(), DONE)
         self.assertNotIn(TOKEN, response.reason + str(response.headers))
-        (method, path, headers, payload), = self.driven.calls
-        self.assertEqual((method, path, payload), ('POST', '/t/' + TOKEN + gateway.RESPONSES, body))
-        self.assertNotIn('private', str(headers))
-        self.assertEqual(headers['Host'], self.driven.url[7:])
+        method, path, headers, payload = self.control.calls[-1]
+        self.assertEqual((method, path, payload), ('POST', gateway.RESPONSES, body))
+        self.assertEqual(headers['Host'], self.control.url[7:])
+        self.assertNotIn('Cookie', headers)
+        expected = {'X-Lattis-Trial': TRIAL, 'X-Lattis-Pin-Model': 'gpt-6.3-astra',
+                    'X-Lattis-Pin-Provider': 'openai', 'X-Lattis-Pin-Effort': 'medium',
+                    'Authorization': 'Bearer ' + TOKEN}
+        for key, value in expected.items():
+            self.assertEqual(headers.get_all(key), [value])
+
+    def test_close_waits_for_stream(self):
+        self.content = 200, (EVENT, DONE)
+        self.control.proceed.clear()
+        closing_mapper = threading.Event()
+        close = gateway._Mapper.server_close
+
+        def drain(server):
+            closing_mapper.set()
+            close(server)
+
+        with patch.object(gateway._Mapper, 'server_close', drain), ThreadPoolExecutor(1) as pool:
+            trial = self.trial()
+            _, path = trial.__enter__()
+            relay = gateway._Loopback(('127.0.0.1', 0), gateway._Relay)
+            relay.path = str(path)
+            self.enterContext(serve(relay))
+            client = self.enterContext(closing(HTTPConnection(*relay.server_address, timeout=3)))
+            try:
+                client.request('POST', gateway.RESPONSES, b'{}')
+                response = client.getresponse()
+                self.assertEqual(response.read(len(EVENT)), EVENT)
+            finally:
+                finished = pool.submit(trial.__exit__, None, None, None)
+            try:
+                self.assertTrue(closing_mapper.wait(2))
+                self.assertFalse(finished.done())
+                self.assertNotIn(DELETE, [call[:2] for call in self.control.calls])
+            finally:
+                self.control.proceed.set()
+            self.assertEqual(response.read(), DONE)
+            finished.result(timeout=2)
+        self.assertEqual(self.control.calls[-1][:2], DELETE)
 
     def test_json_bytes_and_zstd(self):
         data = b' { "usage" : {"input_tokens":123} }\n'
-        self.driven.reply = lambda *_: (200, data)
+        self.content = 200, data
         client = self.connect()
         client.request('POST', gateway.RESPONSES, b'opaque', {'Content-Encoding': 'zstd'})
         self.assertEqual(client.getresponse().read(), data)
-        self.assertEqual(self.driven.calls[0][2]['Content-Encoding'], 'zstd')
-        self.assertEqual(self.driven.calls[0][3], b'opaque')
+        self.assertEqual(self.control.calls[-1][2]['Content-Encoding'], 'zstd')
+        self.assertEqual(self.control.calls[-1][3], b'opaque')
 
     def test_reject_other_routes_and_ambiguous_framing(self):
         client = self.connect()
@@ -209,22 +288,21 @@ class GatewayTests(unittest.TestCase):
             client.request('POST', gateway.RESPONSES, b'{}', {'Transfer-Encoding': 'chunked', 'Content-Length': '2'})
             self.assertEqual(client.getresponse().status, 400)
         self.assertEqual(logs.getvalue(), '')
-        self.assertFalse(self.driven.calls)
         self.assertEqual(len(self.control.calls), 1)
 
     def test_no_redirect_or_secret_error(self):
         client = self.connect()
         for status in (307, 403):
-            self.driven.reply = lambda *_: (status, self.base.encode())
+            self.content = status, TOKEN.encode()
             client.request('POST', gateway.RESPONSES, b'{}')
             response = client.getresponse()
             self.assertEqual(response.status, 502 if status == 307 else status)
             self.assertNotIn(TOKEN, response.reason + str(response.headers))
             self.assertEqual(response.read(), b'')
-        self.assertEqual(len(self.driven.calls), 2)
+        self.assertEqual(len(self.control.calls), 3)
 
     def test_secret_across_stream_chunks(self):
-        self.driven.reply = lambda *_: (200, (EVENT + TOKEN[:8].encode(), TOKEN[8:].encode()))
+        self.content = 200, (EVENT + TOKEN[:8].encode(), TOKEN[8:].encode())
         client = self.connect()
         client.request('POST', gateway.RESPONSES, b'{}')
         with self.assertRaises(IncompleteRead) as error:

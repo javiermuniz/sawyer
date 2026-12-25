@@ -43,11 +43,12 @@ def summary(rows):
                 'reasoning_tokens', 'uncached_input_tokens', 'requests', 'retries', 'compactions',
                 'tool_calls', 'schema_bytes', 'tool_result_bytes'):
         result[key] = total(row[key] for row in rows)
-    charges = [Decimal(r['billed_usd']) for r in rows if r['billed_usd'] is not None]
-    amount = sum(charges) if len(charges) == len(rows) else None
-    result['billed_attempts'] = len(charges)
-    result['billed_usd'] = str(amount) if amount is not None else None
-    result['usd_per_solve'] = str(amount / solved) if amount is not None and solved else None
+    if any('billed_usd' in row for row in rows):
+        charges = [Decimal(r['billed_usd']) for r in rows if r['billed_usd'] is not None]
+        amount = sum(charges) if len(charges) == len(rows) else None
+        result['billed_attempts'] = len(charges)
+        result['billed_usd'] = str(amount) if amount is not None else None
+        result['usd_per_solve'] = str(amount / solved) if amount is not None and solved else None
     result['tokens_per_solve'] = result['tokens'] / solved if solved and result['tokens'] is not None else None
     result['seconds_per_solve'] = sum(r['elapsed_ns'] for r in rows) / 1e9 / solved if solved else None
     for key, name, divisor in [('elapsed_ns', 'seconds', 1e9), ('peak_bytes', 'group_mib', 2**20),

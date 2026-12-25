@@ -6,6 +6,7 @@ from decimal import Decimal
 import json
 from pathlib import Path
 
+from gateway import PINS
 from receipts import check, parse, total
 from report import compare, digest, read_rows, summary
 
@@ -21,7 +22,6 @@ def calculate(rows):
     stats['estimated_usd_per_solve'] = (str(Decimal(dollars(cost)) / stats['solved'])
                                         if cost is not None and stats['solved'] else None)
     stats['dispatches'] = sum(r['attempts'] for r in rows)
-    stats['reported_usd'] = dollars(total([r['reported_nanos'] for r in rows]))
     stats['usage_complete_trials'] = sum(r['complete'] for r in rows)
     return stats
 
@@ -31,6 +31,8 @@ def labels(arm, versions):
 
 
 def joined(source, manifest):
+    check(manifest['routing_pins'] == PINS and manifest['model'] == PINS['X-Lattis-Pin-Model']
+          and manifest['effort'] == PINS['X-Lattis-Pin-Effort'], 'Unexpected routing pins')
     versions = manifest['versions']
     check(set(versions) == {'sawyer', 'sawyer-minimal', 'pi', 'codex'}, 'Missing client')
     plan = manifest['schedule']
@@ -49,7 +51,7 @@ def joined(source, manifest):
     for record, planned in zip(rows, plan, strict=True):
         check({k: record[k] for k in planned} == planned, 'Unexpected trial')
         key = record['trial_id']
-        check(key not in expected, 'Duplicate grant')
+        check(key not in expected, 'Duplicate trial ID')
         check(peaks.pop(record['trial'], None) == record['rss_peak_bytes'] and record['rss_peak_bytes']
               and record['peak_bytes'] > 0 and record['elapsed_ns'] > 0, 'Invalid measurements')
         check(record['model_limits'] == rows[0]['model_limits'], 'Model limits changed')
@@ -61,16 +63,15 @@ def joined(source, manifest):
     check(len(pairs) == len(rows) and pairs == {(task, arm) for task in manifest['tasks'] for arm in versions},
           'Missing or repeated task configuration')
     check(manifest['mode'] in ('pilot', 'probe'), 'Unexpected campaign mode')
-    provider = 'open_ai' if manifest['mode'] == 'pilot' else 'mock'
-    if provider == 'open_ai':
+    if manifest['mode'] == 'pilot':
         check(len(manifest['tasks']) == 8, 'Expected eight pilot tasks')
     receipts = parse((source / 'receipts.jsonl').read_bytes(), manifest['workload_id'], expected,
-                     provider, manifest['rates'])
+                     'open_ai', manifest['rates'])
     for row in rows:
         item = receipts[row['trial_id']]
         check(item['complete'] and item['route_matched'], 'Missing usage or route evidence')
-        if provider == 'open_ai':
-            check(item['cache_write_tokens'] == 0, 'Unknown cache retention')
+        check(item['cache_write_tokens'] == 0, 'Unknown cache retention')
+        if manifest['mode'] == 'pilot':
             tests = row['tests']
             check(tests['passed'] + tests['failed'] == manifest['tasks'][row['task']]['tests']
                   and row['harbor_reward'] == int(tests['failed'] == 0), 'Inconsistent grader results')
@@ -80,8 +81,9 @@ def joined(source, manifest):
             match = row['native_tokens'] == [item['input_tokens'], item['output_tokens'], item['cache_read_tokens']]
             check(row['native_match'] is match and (match or item['retries'] or item['compactions']),
                   'Unexpected native token counts')
-        # The receipt format does not measure tool schema bytes or prove invoice charges.
-        row.update(item, billed_usd=None, tool_calls=None, schema_bytes=None, tool_result_bytes=None)
+        # Compare all arms with the same frozen prices.
+        item.pop('reported_nanos')
+        row.update(item, tool_calls=None, schema_bytes=None, tool_result_bytes=None)
     check(sum(r['estimated_nanos'] for r in rows) <= manifest['budget']['max_nanos']
           and sum(r['tokens'] for r in rows) <= manifest['budget']['max_tokens'], 'Budget exceeded')
     return rows
@@ -106,7 +108,7 @@ def render_pilot(source, output):
         writer = csv.DictWriter(f, fieldnames=sorted(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
-    lines = ['# ' + title, '', 'The API cost is an estimate, not an invoice.', '',
+    lines = ['# ' + title, '', 'Estimated API-equivalent costs use the frozen rate table.', '',
              '| Agent | Solved | Trials | Tokens | Estimated USD | Median seconds | Peak group MiB |',
              '|---|---:|---:|---:|---:|---:|---:|']
     for name, values in stats.items():

@@ -19,11 +19,11 @@ ZERO = dict(nanos=0, currency='usd', price_version=None)
 
 
 def attempt(n=1, request=1, counts=(7, 5, 2, 11, 4), provider='mock', trial=TRIAL):
-    route = dict(provider=provider, api='responses', billing='api', model='gpt-6.3-astra', effort='medium')
+    route = dict(provider=provider, api='responses', model='gpt-6.3-astra', effort='medium')
     keys = ['uncached_input', 'cache_read', 'cache_write', 'output', 'reasoning']
     return dict(schema_version=1, type='attempt', workload_id=WORKLOAD, trial_id=trial, **LABELS,
                 request_id=uid(100 + request), attempt_id=uid(200 + n), purpose='inference',
-                requested=dict(route, provider=None, billing=None), effective=route, upstream=dict(route),
+                requested=dict(route, provider=None), effective=route, upstream=dict(route),
                 route_status='matched', dispatched_ms=10, completed_ms=20, status='succeeded',
                 tokens={k: dict(quality='exact', value=v) for k, v in zip(keys, counts)},
                 reported=dict(ZERO), estimate=dict(ZERO, nanos=99))
@@ -165,7 +165,7 @@ class Receipts(unittest.TestCase):
 
     def test_invalid_routes(self):
         for name in ('requested', 'effective', 'upstream'):
-            for key in ('model', 'effort', 'provider', 'api', 'billing'):
+            for key in ('model', 'effort', 'provider', 'api', 'unexpected_field'):
                 with self.subTest(name=name, key=key), self.assertRaises(ValueError):
                     row = attempt()
                     row[name][key] = 'unexpected'
