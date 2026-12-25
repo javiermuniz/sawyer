@@ -1,4 +1,4 @@
-"""Exercise the complete driver with a synthetic grant issuer and no provider account."""
+"""Exercise the complete driver with synthetic Responses and a local trial recorder."""
 
 import asyncio
 from contextlib import contextmanager
@@ -9,50 +9,49 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
 import unittest
+from unittest.mock import Mock, patch
 from uuid import uuid4
 
 from budget import Admission
-from pilot import ROOT, campaign, check_grade, configuration, limits, review
+from pilot import ROOT, campaign, check_grade, configuration, daemon_token, limits, review, snapshot
 from agents import LOCAL, TOOLS
-from fixture import Fixture, MARKER, MODEL, PROMPT
-from gateway import Coordinator
-from pilot_report import render_pilot
+from fixture import Fixture, MARKER, MODEL, MODEL_INFO, PROMPT
+from gateway import Coordinator, PINS
+from pilot_report import joined, render_pilot
+from test_receipts import EXPECTED, TRIAL, WORKLOAD, attempt, encode, summary
 from run import prepare_task
 from tasks import task_digest
 from worker import IMAGE
 
 
 RATES = dict(standard=[2000, 250, 2500, 8000], long=[4000, 500, 5000, 12000],
-             threshold=272000, source='synthetic', effective_date='fixture')
+             threshold=272000, source='synthetic', effective_date='fixture',
+             contextWindow=MODEL_INFO['contextWindow'], maxTokens=MODEL_INFO['maxTokens'])
 
 
 def new_id():
     return str(uuid4())
 
 
-class LocalGrant(Coordinator):
+class LocalRecording(Coordinator):
     def __init__(self):
-        self.port = 1
         self.batches = {}
-        self.markers = []
         self.active = None
 
-    def create(self, account_id):
+    def create(self):
         self.workload = new_id()
         return self.workload
 
     def _control(self, path, payload=None):
         if payload is None:
             if not path.endswith('/' + self.active):
-                raise ValueError('Wrong revocation')
+                raise ValueError('Wrong trial closure')
             self.active = None
             return
         self.active = key = new_id()
         self.batches[key] = (payload, [])
-        self.markers.append(uuid4().hex)
         self.server.turn = 0
-        url = f'http://127.0.0.1:{self.server.server_port}/t/{self.markers[-1]}'
-        return dict(trial_id=key, base_url=url)
+        return dict(trial_id=key)
 
     @contextmanager
     def serve(self):
@@ -64,16 +63,18 @@ class LocalGrant(Coordinator):
             def parse_request(self):
                 if not super().parse_request() or not issuer.active:
                     return False
-                route = '/t/' + issuer.markers[-1]
-                if not self.path.startswith(route + '/'):
-                    return False
-                self.path = self.path[len(route):]
-                return True
+                expected = dict(issuer.auth)
+                if self.command == 'POST':
+                    expected.update(PINS)
+                    expected['X-Lattis-Trial'] = issuer.active
+                return all(self.headers.get_all(k) == [v] for k, v in expected.items())
 
             def record(self, row):
                 issuer.batches[issuer.active][1].append(row)
 
         with HTTPServer(('127.0.0.1', 0), Response) as self.server:
+            super().__init__(f'http://127.0.0.1:{self.server.server_port}', Path('.'), Path('unused'),
+                             token=uuid4().hex)
             thread = Thread(target=self.server.serve_forever, daemon=True)
             thread.start()
             try:
@@ -95,7 +96,7 @@ class LocalGrant(Coordinator):
                                invalidated=False,
                                attempt_count=len(events), rejections=[]))
             for i, event in enumerate(events):
-                route = dict(model=event['model'], provider='mock', billing='api', api='responses', effort=event['effort'])
+                route = dict(model=event['model'], provider='open_ai', api='responses', effort=event['effort'])
                 u = event['usage']
                 cached = u['input_tokens_details']['cached_tokens']
                 counts = dict(uncached_input=u['input_tokens'] - cached, cache_read=cached, cache_write=0,
@@ -111,6 +112,38 @@ class LocalGrant(Coordinator):
 
 
 class PilotTests(unittest.TestCase):
+    def test_private_token_file(self):
+        self.assertIsNone(daemon_token(None))
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / 'token'
+            value = uuid4().hex
+            path.write_text(value + '\n')
+            path.chmod(0o644)
+            with self.assertRaises(ValueError):
+                daemon_token(path)
+            path.chmod(0o600)
+            self.assertEqual(daemon_token(path), value)
+            path.write_bytes(b'x' * 4098)
+            with self.assertRaises(ValueError):
+                daemon_token(path)
+
+    @patch('pilot.time.sleep')
+    def test_late_completion(self, sleep):
+        gateway = Mock()
+        final = attempt()
+        pending = dict(final, status='pending', completed_ms=None, route_status=None,
+                       reported=None, estimate=None, upstream=None,
+                       tokens=dict.fromkeys(final['tokens'], dict(quality='missing', value=None)))
+        settled = encode(final, dict(summary(), trial_id=TRIAL))
+        gateway.export.side_effect = [encode(pending, dict(summary(complete=False), trial_id=TRIAL,
+                                                           pending_count=1)), settled]
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / 'trial.jsonl'
+            result = snapshot(gateway, WORKLOAD, TRIAL, EXPECTED, 'mock', RATES, path)
+            self.assertEqual(result['attempts'], 1)
+            self.assertEqual(path.read_bytes(), settled)
+            self.assertEqual(sleep.call_count, 2)
+
     def test_budget_and_rate_checks(self):
         for prices, cost, tokens in [(RATES, 0, 1), (RATES, 1, -1), (dict(RATES, source=''), 1, 1),
                                      (dict(RATES, long=[1, 2, None, 4]), 1, 1), (dict(RATES, long=None), 1, 1)]:
@@ -119,9 +152,9 @@ class PilotTests(unittest.TestCase):
 
     def test_frozen_rates_and_capacity(self):
         rates = json.loads((ROOT / 'astra-rates.json').read_text())
-        guard = Admission(limits(rates, 298080000000, 7068000), rates, 0, 0)
+        guard = Admission(limits(rates, 49680000000, 1178000), rates, 0, 0)
         guard.configure(rates, None, None, None, None, 'open_ai')
-        self.assertEqual(guard.reserve, (298080000000, 7068000))
+        self.assertEqual(guard.reserve, (49680000000, 1178000))
         with self.assertRaisesRegex(ValueError, 'Model limits'):
             guard.configure(dict(rates, maxTokens=4096), None, None, None, None, 'open_ai')
 
@@ -142,8 +175,8 @@ class PilotTests(unittest.TestCase):
             review(Path('.'), dict.fromkeys(pins))
 
     @unittest.skipUnless(os.environ.get('CHECK_DOCKER') == '1', 'Requires pinned, isolated worker images')
-    def test_platform_grants_workspace_and_receipts(self):
-        with TemporaryDirectory() as temp, LocalGrant().serve() as gateway:
+    def test_recording_workspace_and_receipts(self):
+        with TemporaryDirectory() as temp, LocalRecording().serve() as gateway:
             root = Path(temp)
             task = root / 'edit'
             prepare_task(task)
@@ -154,7 +187,7 @@ class PilotTests(unittest.TestCase):
             pins = dict(tasks={'edit': pin}, seed=63)
             config = configuration(pins, RATES, limits(RATES, 10**10, 1000000), 'probe')
             out = root / 'run'
-            asyncio.run(campaign(out, root, config, gateway, 'fixture'))
+            asyncio.run(campaign(out, root, config, gateway))
             self.assertEqual(len(gateway.batches), 4)
             self.assertIsNone(gateway.active)
             for payload, events in gateway.batches.values():
@@ -169,10 +202,12 @@ class PilotTests(unittest.TestCase):
                 self.assertEqual(stats['solved'], 1)
                 self.assertEqual(stats['tokens'], 320)
                 self.assertEqual(stats['estimated_usd'], '0.000655')
-                self.assertIsNone(stats['reported_usd'])
+                self.assertNotIn('reported_usd', stats)
             for path in out.rglob('*'):
                 if path.is_file():
-                    self.assertFalse(any(marker.encode() in path.read_bytes() for marker in gateway.markers))
+                    self.assertNotIn(gateway.token.encode(), path.read_bytes())
+            with self.assertRaisesRegex(ValueError, 'routing pins'):
+                joined(out, dict(config, routing_pins={}))
             render_pilot(out, root / 'rebuilt')
             for path in (out / 'report').iterdir():
                 self.assertEqual(path.read_bytes(), (root / 'rebuilt' / path.name).read_bytes())
@@ -181,7 +216,7 @@ class PilotTests(unittest.TestCase):
             original = gateway.export
             gateway.export = lambda *args: original(*args) if gateway.active else b''
             with self.assertRaisesRegex(ValueError, 'Missing final newline'):
-                asyncio.run(campaign(interrupted, root, config, gateway, 'fixture'))
+                asyncio.run(campaign(interrupted, root, config, gateway))
             self.assertIsNone(gateway.active)
             self.assertEqual(len(gateway.batches), 1)
             failure = json.loads((interrupted / 'incomplete.jsonl').read_text())

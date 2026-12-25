@@ -1,4 +1,4 @@
-"""Host trial controller and unprivileged sidecar relay. Only the host sees the grant."""
+"""Host trial controller and unprivileged sidecar relay. Only the host authenticates to Lattis."""
 
 from contextlib import closing, contextmanager
 from http.client import HTTPConnection, HTTPException
@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 
 HOST = '127.0.0.1'
@@ -20,6 +21,8 @@ PORT = 8181
 ALIAS = f'http://{HOST}:{PORT}'
 CATALOG = '/agent/model-catalog'
 RESPONSES = '/v1/responses'
+PINS = {'X-Lattis-Pin-Provider': 'openai', 'X-Lattis-Pin-Model': 'gpt-6.3-astra',
+        'X-Lattis-Pin-Effort': 'medium'}
 TIMEOUT = 300
 BLOCK = 65536
 
@@ -31,13 +34,12 @@ def _id(value):
     return value
 
 
-def _endpoint(url, grant=False):
+def _endpoint(url):
     # Do not normalize userinfo, escapes, whitespace or alternate host names.
-    suffix = r'/t/([A-Za-z0-9_-]{1,256})' if grant else '/?'
-    match = isinstance(url, str) and re.fullmatch(r'http://127\.0\.0\.1:([1-9][0-9]{0,4})' + suffix, url)
+    match = isinstance(url, str) and re.fullmatch(r'http://127\.0\.0\.1:([1-9][0-9]{0,4})/?', url)
     if not match or int(match[1]) > 65535:
         raise ValueError('Invalid local endpoint')
-    return int(match[1]), match[2] if grant else None
+    return int(match[1])
 
 
 def _json(response):
@@ -71,10 +73,22 @@ def profile(socket_path, model):
 
 
 class Coordinator:
-    def __init__(self, control_url: str, data_dir: Path, binary: Path):
-        self.port, _ = _endpoint(control_url)
+    def __init__(self, control_url: str, data_dir: Path, binary: Path, *, token=None):
+        self.port = _endpoint(control_url)
         self.data_dir = data_dir.resolve()
         self.binary = binary.resolve()
+        if token is not None and not re.fullmatch(r'[!-~]{12,4096}', token):
+            raise ValueError('Invalid daemon token')
+        self.token = token
+        self.auth = {'Authorization': 'Bearer ' + token} if token else {}
+
+    def check_build(self, version):
+        with closing(HTTPConnection(HOST, self.port, timeout=15)) as conn:
+            conn.request('GET', '/health')
+            with conn.getresponse() as response:
+                info = _json(response) if response.status == 200 else {}
+        if info.get('status') != 'ok' or version != f"lattisd {info.get('version')} ({info.get('build')})":
+            raise ValueError('Daemon and exporter builds differ')
 
     def _control(self, path, payload=None):
         # HTTPConnection uses neither environment proxies nor redirect handlers.
@@ -82,7 +96,8 @@ class Coordinator:
         body = None if payload is None else json.dumps(payload).encode()
         try:
             with closing(HTTPConnection(HOST, self.port, timeout=15)) as conn:
-                conn.request(method, '/control/workloads' + path, body, {'Content-Type': 'application/json'})
+                conn.request(method, '/control/workloads' + path, body,
+                             {**self.auth, 'Content-Type': 'application/json'})
                 with conn.getresponse() as response:
                     if method == 'DELETE' and response.status == 204:
                         return
@@ -92,23 +107,30 @@ class Coordinator:
             pass
         raise RuntimeError(f'Workload control {method} failed')
 
-    def create(self, account_id: str) -> str:
-        return _id(self._control('', dict(account_id=account_id)).get('workload_id'))
+    def create(self) -> str:
+        return _id(self._control('', {}).get('workload_id'))
 
     @contextmanager
     def trial(self, workload_id, agent, version, configuration, ttl_secs, *, admission=None):
         path = f'/{_id(workload_id)}/trials'
-        grant = self._control(path, dict(agent=agent, version=version, configuration=configuration,
-                                         ttl_secs=ttl_secs))
-        trial_id = _id(grant.get('trial_id'))
+        if type(ttl_secs) is not int or not 1 <= ttl_secs <= 3600:
+            raise ValueError('Invalid recording interval')
+        deadline = time.monotonic() + ttl_secs
+        result = self._control(path, dict(agent=agent, version=version, configuration=configuration,
+                                          ttl_secs=ttl_secs))
+        trial_id = _id(result.get('trial_id'))
         try:
-            port, token = _endpoint(grant.get('base_url'), grant=True)
-            if port == self.port:
-                raise ValueError('Grant must use a separate listener')
+            if result.keys() != {'trial_id'}:
+                raise ValueError('Unexpected trial response')
             with tempfile.TemporaryDirectory(dir='/tmp') as directory:
                 socket_path = Path(directory) / 'gateway.sock'
                 with _Mapper(str(socket_path), _Request) as server:
-                    server.port, server.token = port, token
+                    server.port, server.auth = self.port, self.auth
+                    server.trial_id, server.deadline = trial_id, deadline
+                    server.markers = [trial_id.encode(), f'{HOST}:{self.port}'.encode()]
+                    if self.token:
+                        server.markers.append(self.token[:12].encode())
+                    server.closing = threading.Event()
                     server.admission = admission
                     server.dispatch = threading.Lock()
                     # Docker can remap the relay UID. The private parent excludes other host users.
@@ -119,8 +141,11 @@ class Coordinator:
                     try:
                         yield trial_id, socket_path
                     finally:
+                        server.closing.set()
                         server.shutdown()
                         thread.join()
+                if admission is not None and time.monotonic() >= deadline:
+                    admission.stopped = True
         finally:
             self._control(f'{path}/{trial_id}')
 
@@ -164,7 +189,11 @@ class _Bounded(socketserver.ThreadingMixIn):
 
 
 class _Mapper(_Bounded, socketserver.UnixStreamServer):
-    pass
+    # server_close joins outstanding handlers before the controller closes the trial.
+    daemon_threads = False
+
+    def active(self):
+        return not self.closing.is_set() and time.monotonic() < self.deadline
 
 
 def _checked_blocks(response, markers):
@@ -224,7 +253,8 @@ class _Request(BaseHTTPRequestHandler):
         lengths = self.headers.get_all('Content-Length', [])
         if 'Transfer-Encoding' in self.headers or len(lengths) > 1:
             return self.send_error(400)
-        headers = {'Connection': 'close'}
+        # Build fresh headers. Never forward worker credentials, pins or attribution.
+        headers = {**self.server.auth, 'Connection': 'close'}
         body = None
         if target == CATALOG:
             if lengths not in ([], ['0']):
@@ -241,19 +271,26 @@ class _Request(BaseHTTPRequestHandler):
             if self.headers.get('Accept') == 'text/event-stream':
                 headers['Accept'] = 'text/event-stream'
             body = self._body(int(lengths[0]))
+            headers.update(PINS)
+            headers['X-Lattis-Trial'] = self.server.trial_id
 
-        if target == RESPONSES and self.server.admission is not None:
-            with self.server.dispatch:
-                if not self.server.admission.admit():
-                    return self.send_error(403)
-                return self._send(target, body, headers)
-        self._send(target, body, headers)
+        if target == CATALOG:
+            return self._send(target, body, headers)
+        with self.server.dispatch:
+            if not self.server.active():
+                return self.send_error(403)
+            if self.server.admission is not None and not self.server.admission.admit():
+                return self.send_error(403)
+            self._send(target, body, headers)
 
     def _send(self, target, body, headers):
+        # The ledger export can outlast the remaining recording interval.
+        if not self.server.active():
+            return self.send_error(403)
         self.started = False
         try:
             with closing(HTTPConnection(HOST, self.server.port, timeout=TIMEOUT)) as conn:
-                conn.request(self.command, f'/t/{self.server.token}{target}', body, headers)
+                conn.request(self.command, target, body, headers)
                 with conn.getresponse() as response:
                     self._reply(target, response)
         except (OSError, HTTPException, ValueError, KeyError, TypeError, RecursionError):
@@ -267,12 +304,14 @@ class _Request(BaseHTTPRequestHandler):
         if response.status != 200 or response.getheader('Content-Encoding', 'identity') != 'identity':
             return self.send_error(response.status if 400 <= response.status <= 599 else 502)
         media = response.headers.get_content_type()
-        markers = (self.server.token[:12].encode(), f'{HOST}:{self.server.port}'.encode())
+        markers = self.server.markers
         if target == CATALOG:
             catalog = _json(response)
-            for model in catalog['models']:
-                model['baseUrl'] = ALIAS
-            data = json.dumps(catalog).encode()
+            if catalog.get('version') != 1:
+                raise ValueError('Unsupported catalog')
+            # The ordinary catalog can include unrelated or private model names.
+            model, = (m for m in catalog['models'] if m['id'] == PINS['X-Lattis-Pin-Model'])
+            data = json.dumps(dict(version=1, models=[dict(model, baseUrl=ALIAS)])).encode()
             if any(marker in data for marker in markers):
                 return self.send_error(502)
             blocks = [data]

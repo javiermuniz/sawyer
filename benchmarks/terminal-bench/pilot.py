@@ -1,4 +1,4 @@
-"""Check the eight pinned tasks by default. Execution requires a separate, capped account."""
+"""Check the eight pinned tasks by default. Execution requires approved campaign limits."""
 
 import argparse
 import asyncio
@@ -9,13 +9,14 @@ from pathlib import Path
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import time
 
 from run import AGENTS, MODEL, ROOT, append, manifest, schedule
 from accounting import client_events
-from budget import Admission, MAX_SENDS
-from gateway import Coordinator, profile
+from budget import Admission
+from gateway import Coordinator, PINS, profile
 from pilot_report import labels, render_pilot
 from receipts import check, check_rates, parse, records
 from report import digest
@@ -31,7 +32,7 @@ def review(tasks, graders):
     for name, pin in pins['tasks'].items():
         check(Path(name).name == name and name not in ('.', '..'), 'Invalid task name')
         spec = inspect_task(tasks / name, pin['sha256'], pin['image'], graders[name])
-        check(spec.timeout_ms <= 3_540_000, 'Grant lifetime is too short')
+        check(spec.timeout_ms <= 3_540_000, 'Recording interval is too short')
         pin.update(verifier_image=graders[name], timeout_ms=spec.timeout_ms,
                    cpus=spec.cpus, memory_mb=spec.memory_mb, workdir=spec.workdir)
     return pins
@@ -75,16 +76,18 @@ def configuration(pins, rates, budget, mode):
     config = manifest(pins['seed'])
     for key in ('label', 'fixture_delay_ms', 'memory_mb', 'timeout_ms'):
         del config[key]
-    config.update(pins, mode=mode, rates=rates, budget=budget, flags=BOUNDARY, max_sends=MAX_SENDS,
+    check(config['model'] == PINS['X-Lattis-Pin-Model'] and config['effort'] == PINS['X-Lattis-Pin-Effort'],
+          'Client and relay settings differ')
+    config.update(pins, mode=mode, rates=rates, budget=budget, flags=BOUNDARY, routing_pins=PINS,
                   schedule=list(schedule(list(pins['tasks']), 1, pins['seed'])))
     return config
 
 
-async def campaign(out, task_root, config, gateway, account):
+async def campaign(out, task_root, config, gateway):
     out = out.resolve()
     out.mkdir(mode=0o700, parents=True, exist_ok=False)
-    provider = 'mock' if config['mode'] == 'probe' else 'open_ai'
-    workload = config['workload_id'] = gateway.create(account)
+    provider = 'open_ai'
+    workload = config['workload_id'] = gateway.create()
     (out / 'manifest.json').write_text(json.dumps(config, indent=2, sort_keys=True) + '\n')
     with (out / 'schedule.csv').open('x', newline='') as f:
         schedule_csv = csv.DictWriter(f, fieldnames=list(config['schedule'][0]))
@@ -127,20 +130,19 @@ async def campaign(out, task_root, config, gateway, account):
                     settings = client.settings(current) if arm == 'pi' else client.settings()
                     with endpoint(socket_path) as server:
                         worker = Worker(server, settings, spec.timeout_ms, spec.memory_mb)
-                        # The controller holds the grant until the measured process exits.
                         result = worker.execute(client.command(spec.instruction), task=spec)
                         record.update(worker.metrics)
                         writer.writerows((ident, ns, rss) for ns, rss in worker.samples)
                         samples.flush()
                         append(out / 'measurements.jsonl', record)
                 usage = snapshot(gateway, workload, trial_id, expected, provider, config['rates'], log / 'receipts.jsonl')
-                check(provider != 'open_ai' or usage['cache_write_tokens'] == 0, 'Unknown cache retention')
+                check(usage['cache_write_tokens'] == 0, 'Unknown cache retention')
                 record['admitted_requests'] = admission.requests
                 check(not admission.stopped and admission.requests == usage['requests'],
                       'Stopped admission or missing dispatches')
                 collected[trial_id] = usage
                 check(record['rss_peak_bytes'] and record['peak_bytes'], 'Incomplete memory measurement')
-                # Do not persist task conversations. Native totals are a cross-check, not billing evidence.
+                # Compare native totals without retaining task conversations.
                 if not result.return_code:
                     _, native = client_events(arm, result.stdout)
                     record['native_tokens'] = native
@@ -155,7 +157,7 @@ async def campaign(out, task_root, config, gateway, account):
             try:
                 reward = await run_task(task_root / task, log / 'grade', pin['sha256'], solve,
                                         image=pin['image'], verifier_image=pin['verifier_image'])
-                if provider == 'open_ai':
+                if config['mode'] == 'pilot':
                     record['tests'] = check_grade(log / 'grade', pin['tests'], reward)
             except BaseException as exc:
                 append(out / 'incomplete.jsonl', dict(record, failure=type(exc).__name__))
@@ -192,11 +194,23 @@ async def campaign(out, task_root, config, gateway, account):
                 print(f'{digest(path)}  {path.relative_to(out)}', file=f)
 
 
+def daemon_token(path):
+    if path is None:
+        return None
+    with Path(path).open('rb') as f:
+        info = os.fstat(f.fileno())
+        check(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and not info.st_mode & 0o077,
+              'Expected a private token file')
+        value = f.read(4098)
+    check(len(value) <= 4097 and value.isascii(), 'Invalid token file')
+    return value.removesuffix(b'\n').decode('ascii')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--tasks', type=Path, required=True)
     parser.add_argument('--graders', type=Path, required=True)
-    parser.add_argument('--execute', action='store_true', help='Start paid inference. Requires prior authorization.')
+    parser.add_argument('--execute', action='store_true', help='Start live inference. Requires prior authorization.')
     parser.add_argument('--external-caps-active', action='store_true')
     parser.add_argument('--max-nanos', type=int)
     parser.add_argument('--max-tokens', type=int)
@@ -220,15 +234,18 @@ def main():
     binary = Path(shutil.which('lattisd') or '')
     check(binary.is_file(), 'Expected the pinned local coordinator on PATH')
     version = subprocess.check_output([binary, '--version'], text=True, timeout=10).strip()
-    check(version.startswith('lattisd 0.4.46 (1879b58 '), 'Unexpected coordinator build')
+    check(version.startswith('lattisd 0.4.46 (7a50746 '), 'Unexpected coordinator build')
     config.update(coordinator_version=version, coordinator_sha256=digest(binary))
-    gateway = Coordinator(os.environ['BENCH_CONTROL'], Path(os.environ['BENCH_DATA_DIR']), binary)
+    token = daemon_token(os.environ.get('BENCH_TOKEN_FILE'))
+    gateway = Coordinator(os.environ['BENCH_CONTROL'], Path(os.environ['BENCH_DATA_DIR']), binary, token=token)
+    gateway.check_build(version)
+
     def interrupt(*_):
         raise KeyboardInterrupt
 
     signal.signal(signal.SIGINT, interrupt)
     signal.signal(signal.SIGTERM, interrupt)
-    asyncio.run(campaign(args.out, args.tasks, config, gateway, os.environ['BENCH_ACCOUNT_ID']))
+    asyncio.run(campaign(args.out, args.tasks, config, gateway))
 
 
 if __name__ == '__main__':
