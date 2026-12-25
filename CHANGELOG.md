@@ -2,8 +2,9 @@
 
 ## Unreleased
 
+- Sawyer now appends call description instructions once to the system prompt when tools are available. Each tool still requires a description.
 - Shortened the seven local tool definitions sent to the model. The `grep` description now reflects its existing behavior: it searches dotfiles but skips `.git`.
-- Shortened the default system prompt and the edit instructions. Custom system prompts are unchanged.
+- Shortened the default system prompt and the edit instructions. Custom prompts still replace the default prompt body.
 - Temporary conversations now reuse one prompt cache key across OpenAI Responses and Chat Completions requests. Each new conversation gets a different key.
 - Fixed `sawyer acp --no-session` saving a transcript for a generated session ID. An explicit `--resume <id>` still opens the selected stored session.
 
