@@ -2326,6 +2326,74 @@ fn fleet_glance_hidden_when_empty() {
     assert!(!text.contains("fleet"), "glance hidden with no sub-agents");
 }
 
+#[test]
+fn jobs_glance_hidden_when_zero() {
+    let app = app_with(system_lines(1));
+    assert_eq!(dock_height(&app, 40, 80), 4);
+    let text = buf_text(&render_dock(&app, 80, dock_height(&app, 40, 80)));
+    assert!(
+        !text.contains("background job"),
+        "jobs glance hidden with no running jobs: {text:?}"
+    );
+}
+
+#[test]
+fn jobs_glance_in_footer_shows_singular_and_plural() {
+    let mut app = app_with(system_lines(1));
+    app.running_jobs = 1;
+    let h = dock_height(&app, 40, 80);
+    assert_eq!(h, 5);
+    let text = buf_text(&render_dock(&app, 80, h));
+    assert!(
+        text.contains("● 1 background job running  (/tasks to view)"),
+        "singular jobs glance renders below shortcuts: {text:?}"
+    );
+    assert!(
+        !text.contains("/tasks: 1 running"),
+        "shortcut row stays free of the old inline counter: {text:?}"
+    );
+
+    app.running_jobs = 2;
+    let text = buf_text(&render_dock(&app, 80, dock_height(&app, 40, 80)));
+    assert!(
+        text.contains("● 2 background jobs running  (/tasks to view)"),
+        "plural jobs glance renders: {text:?}"
+    );
+}
+
+#[test]
+fn jobs_glance_drops_hint_on_narrow_width() {
+    let mut app = app_with(system_lines(1));
+    app.running_jobs = 1;
+    let text = buf_text(&render_dock(&app, 32, dock_height(&app, 40, 32)));
+    assert!(
+        text.contains("● 1 background job running"),
+        "count fits on narrow width: {text:?}"
+    );
+    assert!(
+        !text.contains("(/tasks to view)"),
+        "hint drops before truncating the count: {text:?}"
+    );
+}
+
+#[test]
+fn jobs_glance_coexists_with_fleet_glance_and_grows_dock() {
+    let mut app = app_with(system_lines(1));
+    app.running_jobs = 2;
+    app.subagents = vec![running_view("a1")];
+    let h = dock_height(&app, 40, 100);
+    assert_eq!(h, 6);
+    let text = buf_text(&render_dock(&app, 100, h));
+    assert!(
+        text.contains("● 2 background jobs running  (/tasks to view)"),
+        "jobs glance renders alongside fleet glance: {text:?}"
+    );
+    assert!(
+        text.contains("● fleet"),
+        "fleet glance renders alongside jobs glance: {text:?}"
+    );
+}
+
 // --- M7: tool ledger overlay ---
 
 #[test]

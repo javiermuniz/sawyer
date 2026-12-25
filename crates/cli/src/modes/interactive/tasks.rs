@@ -82,16 +82,12 @@ impl InteractiveShell {
                     continue;
                 }
             }
-            if event.status == "running" {
-                self.app.running_jobs += 1;
-            } else {
-                self.app.running_jobs = self.app.running_jobs.saturating_sub(1);
-            }
             self.app.items.push(Item::System(format!(
                 "{}: {} · /tasks {}",
                 event.id, event.status, event.id
             )));
         }
+        self.app.running_jobs = self.jobs.running_count();
         if wake && self.active.is_none() {
             self.parent
                 .start(&mut self.app, &mut self.active, ParentTurn::Child);

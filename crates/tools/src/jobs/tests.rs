@@ -217,12 +217,15 @@ async fn platform_cancel_and_shutdown_reap_commands_and_bound_slots() {
     for _ in 0..MAX_RUNNING {
         ids.push(run(&tool, args.clone()).await.unwrap().details["id"].clone());
     }
+    assert_eq!(jobs.running_count(), MAX_RUNNING);
     assert!(run(&tool, args).await.is_err());
     let cancelled = manage(&jobs, json!({"action":"cancel", "job_id":ids[0]})).await;
     assert_eq!(cancelled.details["status"], "cancelled");
+    assert_eq!(jobs.running_count(), MAX_RUNNING - 1);
     let events = tokio::time::timeout(Duration::from_secs(5), jobs.shutdown())
         .await
         .unwrap();
+    assert_eq!(jobs.running_count(), 0);
     assert_eq!(
         events
             .iter()
