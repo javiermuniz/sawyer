@@ -53,9 +53,9 @@ impl AgentTool for GrepTool {
     }
 
     fn description(&self) -> &str {
-        "Search file contents for a regex (or literal) pattern, recursively from \
-         the given path. Skips VCS/build/dependency directories and dotfiles. \
-         Optionally filter files by glob and show surrounding context lines."
+        "Search text in a file or directory tree. Include dotfiles but skip .git, \
+         build and dependency directories. Defaults: current directory, case-sensitive \
+         regex, 100 matches."
     }
 
     fn parameters(&self) -> Value {
@@ -63,12 +63,12 @@ impl AgentTool for GrepTool {
             "type": "object",
             "properties": {
                 "pattern": { "type": "string", "description": "Search pattern (regex or literal string)" },
-                "path": { "type": "string", "description": "Directory or file to search (default: current directory)" },
-                "glob": { "type": "string", "description": "Filter files by glob pattern, e.g. '*.rs' or '**/*.test.ts'" },
-                "ignoreCase": { "type": "boolean", "description": "Case-insensitive search (default: false)" },
-                "literal": { "type": "boolean", "description": "Treat pattern as a literal string instead of regex (default: false)" },
-                "context": { "type": "number", "description": "Lines of context to show before and after each match (default: 0)" },
-                "limit": { "type": "number", "description": "Maximum number of matches to return (default: 100)" }
+                "path": { "type": "string" },
+                "glob": { "type": "string", "description": "File filter, e.g. '*.rs'" },
+                "ignoreCase": { "type": "boolean" },
+                "literal": { "type": "boolean" },
+                "context": { "type": "number", "description": "Lines before and after each match (default 0)" },
+                "limit": { "type": "number" }
             },
             "required": ["pattern"],
             "additionalProperties": false

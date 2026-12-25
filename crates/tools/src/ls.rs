@@ -47,16 +47,16 @@ impl AgentTool for LsTool {
     }
 
     fn description(&self) -> &str {
-        "List directory contents. Returns entries sorted alphabetically, with a \
-         '/' suffix for directories. Includes dotfiles."
+        "List entries alphabetically, including dotfiles. Directories end in '/'. \
+         Defaults: current directory, 500 entries."
     }
 
     fn parameters(&self) -> Value {
         json!({
             "type": "object",
             "properties": {
-                "path": { "type": "string", "description": "Directory to list (default: current directory)" },
-                "limit": { "type": "number", "description": "Maximum number of entries to return (default: 500)" }
+                "path": { "type": "string" },
+                "limit": { "type": "number" }
             },
             "additionalProperties": false
         })

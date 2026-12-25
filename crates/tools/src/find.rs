@@ -43,18 +43,17 @@ impl AgentTool for FindTool {
     }
 
     fn description(&self) -> &str {
-        "Find files and directories whose name matches a glob pattern (e.g. \
-         '*.rs', '**/*.test.ts'). Searches recursively from the given path, \
-         skipping VCS/build/dependency directories and dotfiles."
+        "Recursively find files and directories by glob. Skip dotfiles and \
+         VCS/build/dependency directories. Defaults: current directory, 1000 results."
     }
 
     fn parameters(&self) -> Value {
         json!({
             "type": "object",
             "properties": {
-                "pattern": { "type": "string", "description": "Glob pattern to match against file names (or paths when it contains '/')." },
-                "path": { "type": "string", "description": "Directory to search in (default: current directory)" },
-                "limit": { "type": "number", "description": "Maximum number of results (default: 1000)" }
+                "pattern": { "type": "string", "description": "Match names (*.rs) or relative paths if the glob contains '/'." },
+                "path": { "type": "string" },
+                "limit": { "type": "number" }
             },
             "required": ["pattern"],
             "additionalProperties": false
