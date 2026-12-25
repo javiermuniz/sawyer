@@ -134,7 +134,7 @@ A script has a limit of 200 tool calls. Thus one script cannot read each file of
 
 On Linux, build the CLI with `cargo build -p sawyer-cli`. Run `python3 -B crates/codebench/background.py target/debug/sawyer` from the repository root. Use `--yield-ms 200` for a short run. The default is 15 seconds.
 
-This benchmark uses the terminal because the one-shot JSON runner has no background jobs. A local scripted provider requests a slow command and an independent command in separate rounds. It compares foreground execution, explicit handoff with `wait`, timed handoff with `wait`, and timed handoff with a completion notice. It checks one launch, the result, and the request count. The report gives elapsed seconds, provider requests, and request bytes. It does not measure model decisions, tokens, or billing.
+This benchmark uses the terminal because the one-shot JSON runner has no background jobs. A local scripted provider requests a slow command and an independent command in separate rounds. It compares foreground execution, explicit handoff with a completion notice, and timed handoff with a completion notice. It checks one launch, the result, and the request count. The report gives elapsed seconds, provider requests, and request bytes. It does not measure model decisions, tokens, or billing.
 
 ### The shell group
 

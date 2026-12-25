@@ -20,7 +20,7 @@ mod tests;
 
 const MAX_RUNNING: usize = 4;
 const MAX_RETAINED: usize = 32;
-const FULL: &str = "Four background commands are already running. Wait for one or cancel it.";
+const FULL: &str = "Four background commands are already running. Let one finish or cancel it.";
 
 fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
     value.lock().unwrap_or_else(|e| e.into_inner())
@@ -65,7 +65,7 @@ struct State {
     progress: Option<ToolProgressSender>,
     output: String,
     outcome: Option<Outcome>,
-    waiters: usize,
+    readers: usize,
     consumed: bool,
     reported: bool,
     stopped: bool,
@@ -240,8 +240,8 @@ impl Jobs {
         self.0.changed.notified().await;
     }
 
-    /// Only the session owner drains the events. A waiter can claim a terminal
-    /// result until the owner takes it. An interrupted wait releases the claim.
+    /// Only the session owner drains the events. A terminal output or cancel read
+    /// can claim a result before delivery. An aborted cancel releases the claim.
     pub fn events(&self) -> Vec<JobEvent> {
         self.drain(false)
     }
@@ -272,9 +272,9 @@ impl Jobs {
                     wake: false,
                 });
             }
-            if let Some(outcome) = state.outcome.filter(|_| closing || state.waiters == 0) {
+            if let Some(outcome) = state.outcome.filter(|_| closing || state.readers == 0) {
                 state.reported = true;
-                let tail = truncate_tail(&state.output, 12, 2048).text;
+                let tail = truncate_tail(&state.output, DEFAULT_MAX_LINES, DEFAULT_MAX_BYTES).text;
                 events.push(JobEvent {
                     id: job.id.clone(),
                     status: outcome.status,
@@ -427,8 +427,8 @@ impl Jobs {
         }
         job.changed.notify_one();
         let mut result = AgentToolResult::text(format!(
-            "Started background job {}. This is not the exit result. Continue independent work. \
-             You will receive a completion notice. If blocked, use manage_job wait. Do not poll.",
+            "Started background job {}. This is not the exit result. Continue independent work, \
+             or finish your turn. You will receive the output automatically when it finishes. Do not poll.",
             job.id
         ));
         result.details = json!({"kind":"shell_job", "id":job.id, "status":"running"});

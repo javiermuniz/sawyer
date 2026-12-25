@@ -26,6 +26,24 @@ async fn manage(jobs: &Jobs, args: Value) -> AgentToolResult {
 }
 
 #[test]
+fn manage_job_schema_lists_supported_actions() {
+    let tool = ManageJob(registry());
+    let schema = tool.parameters();
+    assert_eq!(
+        schema["properties"]["action"]["enum"],
+        json!(["list", "status", "output", "cancel"])
+    );
+    let mut keys: Vec<_> = schema["properties"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(keys, ["action", "job_id", "tail_lines"]);
+}
+
+#[test]
 fn only_supervised_shells_advertise_jobs() {
     let env = Arc::new(NativeEnv::new("."));
     assert!(BashTool::new(env.clone()).parameters()["properties"]
@@ -99,7 +117,7 @@ async fn platform_manual_handoff_keeps_one_process_and_one_result() {
     parent.abort();
     assert!(rx.next().await.is_none());
     assert!(registry().output(&id).is_err());
-    let snapshot = manage(&jobs, json!({"action":"wait", "job_id":id, "timeout_ms":0})).await;
+    let snapshot = manage(&jobs, json!({"action":"output", "job_id":id})).await;
     assert_eq!(snapshot.details["status"], "running");
     assert_eq!(snapshot.details["terminal_read"], false);
     std::fs::write(dir.path().join("release"), "").unwrap();
@@ -180,8 +198,9 @@ async fn platform_yield_does_not_replace_the_process_timeout() {
     )
     .await
     .unwrap();
-    let id = &started.details["id"];
-    let end = manage(&jobs, json!({"action":"wait", "job_id":id})).await;
+    let id = started.details["id"].as_str().unwrap();
+    jobs.lookup(id).unwrap().wait().await;
+    let end = manage(&jobs, json!({"action":"output", "job_id":id})).await;
     assert_eq!(end.details["status"], "timed_out");
     assert_eq!(end.details["terminal_read"], true);
     let events = jobs.events();
@@ -216,12 +235,32 @@ async fn platform_cancel_and_shutdown_reap_commands_and_bound_slots() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn platform_wait_abort_releases_delivery_without_killing_job() {
+async fn platform_completion_notice_delivers_full_bounded_tail() {
     let jobs = registry();
     let tool = shell(&jobs, std::path::Path::new("."));
     let result = run(
         &tool,
-        json!({"command":"sleep .2; yes x | head -c 100000; echo tail", "run_in_background":true}),
+        json!({"command":"yes x | head -c 100000; echo tail", "run_in_background":true}),
+    )
+    .await
+    .unwrap();
+    let id = result.details["id"].as_str().unwrap();
+    jobs.lookup(id).unwrap().wait().await;
+    let events = jobs.events();
+    assert!(events[1].wake && !events[1].consumed);
+    assert!(events[1].summary.contains("tail"));
+    assert!(events[1].summary.len() > 2048);
+    assert!(events[1].summary.len() < 52000);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn platform_cancel_abort_releases_delivery() {
+    let jobs = registry();
+    let tool = shell(&jobs, std::path::Path::new("."));
+    let result = run(
+        &tool,
+        json!({"command":"sleep 30", "run_in_background":true}),
     )
     .await
     .unwrap();
@@ -230,16 +269,15 @@ async fn platform_wait_abort_releases_delivery_without_killing_job() {
     signal.abort();
     assert!(ManageJob(jobs.clone())
         .execute(
-            "wait",
-            json!({"action":"wait","job_id":id}),
+            "cancel",
+            json!({"action":"cancel","job_id":id}),
             Some(signal),
             None
         )
         .await
         .is_err());
     jobs.lookup(id).unwrap().wait().await;
-    let output = jobs.output(id).unwrap();
-    assert!(output.contains("tail") && output.len() < 52000);
     let events = jobs.events();
-    assert!(events[1].wake && !events[1].consumed);
+    assert_eq!(events[1].status, "cancelled");
+    assert!(!events[1].wake && !events[1].consumed);
 }

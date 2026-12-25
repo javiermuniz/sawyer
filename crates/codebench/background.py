@@ -4,7 +4,6 @@ import http.server
 import json
 import os
 from pathlib import Path
-import re
 import sys
 import tempfile
 import threading
@@ -36,9 +35,6 @@ class Provider(http.server.BaseHTTPRequestHandler):
                 args['yield_time_ms'] = delay
         elif index == 2:
             args = {'command': 'sleep 0.7; echo independent'}
-        elif index == 3 and mode in ('explicit', 'yield'):
-            name = 'manage_job'
-            args = {'action': 'wait', 'job_id': re.search(r'job_[0-9a-f]+', str(messages))[0]}
         else:
             reason = 'stop'
             text = 'bench-complete' if 'finished-42' in str(messages) else 'bench-independent-done'
@@ -91,6 +87,6 @@ if __name__ == '__main__':
     with http.server.HTTPServer(('127.0.0.1', 0), Provider) as server:
         server.delay_ms = args.yield_ms
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        for mode in ('foreground', 'explicit', 'yield', 'notification'):
+        for mode in ('foreground', 'explicit', 'yield'):
             print(json.dumps(measure(str(args.binary.resolve()), server, mode)), flush=True)
         server.shutdown()

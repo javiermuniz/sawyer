@@ -49,7 +49,7 @@ fn tool_snippet(name: &str) -> Option<&'static str> {
         "write" => "create or overwrite a file",
         "edit" => "apply exact-match edits to a file",
         "bash" => "run a shell command",
-        "manage_job" => "inspect, wait for, or cancel background shell commands. Continue independent work after launch. Wait for required results before reporting success. Do not poll or start duplicate copies.",
+        "manage_job" => "list, inspect, or cancel background shell commands. Continue independent work or end your turn after launch. Completed commands return their output automatically. Do not poll or start duplicate copies.",
         "grep" => "search file contents by regex",
         "find" => "find files by glob",
         "ls" => "list a directory",
