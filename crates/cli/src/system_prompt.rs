@@ -321,9 +321,10 @@ mod tests {
         let p = build_system_prompt(&opts(None, &[], &tools, &[]));
         assert!(p.contains("Use read to examine files instead of cat or sed."));
         assert!(p.contains("Use write only for new files or complete rewrites."));
-        assert!(p.contains("edits[].oldText must match exactly"));
-        assert!(p.contains("use one edit call with multiple entries in edits[]"));
-        assert!(p.contains("Keep edits[].oldText as small as possible"));
+        assert!(p.contains("use one edit call per file with all replacements in edits[]"));
+        assert!(p.contains("edits[].oldText must match exactly once in the original file"));
+        assert!(p.contains("Keep it short and unique."));
+        assert!(p.contains("Merge nearby changes. Do not overlap or nest edits."));
     }
 
     #[test]
@@ -439,7 +440,8 @@ mod tests {
             "Be concise.",
             "Use standard technical vocabulary and do not define it.",
             "Proceed without a question on routine, reversible actions",
-            "Never smooth them over.",
+            "Skip routine narration.",
+            "If you disagree, explain why once. Then follow the user's decision.",
             "Follow project instructions and repository rules.",
         ] {
             assert!(p.contains(rule), "missing default guidance: {rule}");
@@ -454,20 +456,22 @@ mod tests {
         assert_eq!(p.matches("Authorization:").count(), 1);
         assert!(!p.contains("Autonomy:"));
         for rule in [
-            "The user's request authorizes the actions it names and the routine steps necessary to complete them within scope.",
-            "Use repository settings and task context to resolve routine choices.",
-            "If a material choice remains unclear, use ask_user to ask only about that choice.",
+            "Stay within the authorized workspace and scope.",
+            "The request authorizes named actions and the routine steps necessary to complete them within scope.",
+            "Resolve routine choices from repository settings and task context.",
+            "For an unclear material choice, use ask_user only for that choice.",
+            "Include options and a recommendation.",
             "Use ask_user before you expand scope.",
             "Always ask for separate confirmation before destructive or hard-to-reverse actions",
             "a force push or deletion of a remote branch",
-            "If the user explicitly waives a project rule they control, follow that instruction.",
-            "If any other project rule blocks the request, explain the conflict and ask how to proceed.",
+            "State the risk in one sentence.",
+            "Honor explicit waivers of rules the user controls.",
+            "For other blocking rules, explain the conflict and ask how to proceed.",
             "If the runtime requires approval, use its approval flow without a duplicate question.",
-            "Never switch tools to bypass approval or denial.",
-            "Do not bypass required tool approvals or access controls.",
-            "If the user requests a commit, push, and pull request, complete all three when the target is clear and return the PR URL.",
-            "If the user requests only a commit, stop after the commit.",
-            "A request to open a PR authorizes a push of the intended source branch if necessary. It does not authorize a merge.",
+            "Never bypass tool approvals, denials or access controls. Do not switch tools to bypass them.",
+            "If asked to commit, push and open a PR, do all three when the target is clear.",
+            "Return the PR URL. For a commit alone, stop after the commit.",
+            "A PR request authorizes pushing the intended source branch if necessary, not merging.",
         ] {
             assert!(p.contains(rule), "missing authorization rule: {rule}");
         }
@@ -498,8 +502,20 @@ mod tests {
         assert!(p.contains("or a blocker prevents further authorized work."));
         assert!(p.contains("Stop if the user asks you to stop."));
         assert!(p.contains("Do not end a turn just to report a milestone."));
-        assert!(p.contains("Report any blocker and the steps already complete."));
-        assert!(p.contains("State failed tests, skipped steps, and partial work plainly."));
+        assert!(p.contains("Continue after progress updates."));
+        assert!(p.contains("Report blockers and completed steps."));
+        assert!(p.contains("State failed tests, skipped steps and partial work plainly."));
+    }
+
+    #[test]
+    fn default_coding_prompt_stays_compact() {
+        let tools = ["read", "bash", "edit", "write", "ls", "find", "grep"].map(String::from);
+        let prompt = build_system_prompt_on(&opts(None, &[], &tools, &[]), "2026-12-25");
+        assert!(
+            prompt.len() <= 3000,
+            "default prompt: {} bytes",
+            prompt.len()
+        );
     }
 
     #[test]
