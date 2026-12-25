@@ -98,16 +98,14 @@ impl Parent {
         // The list of the mode gives the tools and the plan mode text.
         let tools = self.apply_mode(app)?;
         crate::headless_setup::live_configuration(
+            &self.session,
             NativeModelSettings {
                 model: app.model.clone(),
                 reasoning: app.thinking,
                 temperature: self.model.temperature,
                 max_tokens: self.model.max_tokens,
                 subagent_tag: self.model.subagent_tag.clone(),
-                session: sawyer_agent::SessionIds {
-                    session_id: self.session.location.as_ref().map(|l| l.id.clone()),
-                    parent_session_id: self.model.session.parent_session_id.clone(),
-                },
+                session: self.model.session.clone(),
             },
             self.system.clone(),
             tools,

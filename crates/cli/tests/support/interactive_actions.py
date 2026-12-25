@@ -124,6 +124,7 @@ def check(binary, cwd, env, server):
 
 def check_plan(binary, cwd, env, server):
     args = [binary, "-i", "--no-session", "--no-skills", "--no-context-files", "--tools", "read,write"]
+    previous_key = None
     for approve in (False, True):
         first = len(server.requests)
         with Terminal([*args, "ready-for-plan"], cwd, env) as term:
@@ -153,6 +154,10 @@ def check_plan(binary, cwd, env, server):
             term.send(b"\x04")
             term.wait_success()
             assert len(server.requests) == first + 3
+            key = server.requests[first]["prompt_cache_key"]
+            assert key and key != previous_key
+            assert all(r["prompt_cache_key"] == key for r in server.requests[first:])
+            previous_key = key
 
 
 def wait_for(term, ready, what):

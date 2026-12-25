@@ -26,6 +26,10 @@ pub fn assert_request(
         })
         .cloned()
         .collect();
+    let mut body = body.clone();
+    if case == "ephemeral" && matches!(wire, "openai-completions" | "openai-responses") {
+        super::server::take_cache_key(&mut body);
+    }
     assert_eq!(
         json!({ "path": path, "body": body, "identity": identity }),
         fixtures[wire][case],

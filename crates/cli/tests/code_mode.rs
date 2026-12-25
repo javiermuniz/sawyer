@@ -347,10 +347,14 @@ fn platform_cli_runs_one_exec_call_end_to_end() {
 
 #[test]
 fn platform_code_mode_off_leaves_the_tool_list_and_the_system_prompt_unchanged() {
-    // All runs use one directory, so that only code mode changes the request.
+    // Check the fresh key before comparing all other fields in the same directory.
     let home = tempfile::tempdir().unwrap();
-    let first_request =
-        |settings: &str, extra: &[&str]| first_request(home.path(), settings, extra);
+    let mut keys = std::collections::HashSet::new();
+    let mut first_request = |settings: &str, extra: &[&str]| {
+        let mut body = first_request(home.path(), settings, extra);
+        assert!(keys.insert(fixture::take_cache_key(&mut body)));
+        body
+    };
     let off = first_request("{}", &[]);
     let off_tools = tool_names(&off);
     let off_system = system_prompt(&off);

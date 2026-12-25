@@ -74,6 +74,75 @@ async fn invoke(cmd: &mut Command) -> (i32, String, String) {
 }
 
 #[tokio::test]
+async fn platform_responses_cache_key_follows_the_conversation_across_tool_calls() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    std::fs::write(home.join("input.txt"), "fixture data").unwrap();
+    let provider = fixture::Server::with_sse("openai-responses", "fixture", |round| {
+        if round == 2 {
+            return Some(fixture::response("openai-responses", true));
+        }
+        let call = json!({"type":"function_call","id":"fc_1","call_id":"call_1",
+            "name":"read","arguments":json!({"path":"input.txt"}).to_string(),"status":"completed"});
+        let done = json!({"type":"response.output_item.done","output_index":0,"item":call});
+        let end = json!({"type":"response.completed","response":{"id":"fixture",
+            "status":"completed","model":"fixture","output":[call]}});
+        Some(format!("data: {done}\n\ndata: {end}\n\n"))
+    });
+    let mut model = profile(&provider.url());
+    model["api"] = json!("openai-responses");
+    settings(&home.join("user"), model);
+    let mut keys = std::collections::HashSet::new();
+    let mut baseline = None;
+    for stored in [false, false, true] {
+        let mut cmd = command(home);
+        if stored {
+            cmd.args(["--resume", "stored"]);
+        } else {
+            cmd.arg("--no-session");
+        }
+        let result = invoke(cmd.args([
+            "-p",
+            "--no-skills",
+            "--no-context-files",
+            "--tools",
+            "read",
+            "Read input.txt",
+        ]))
+        .await;
+        assert_eq!(result.0, 0, "{result:?}");
+        let requests = std::mem::take(&mut *provider.requests.lock().unwrap());
+        assert_eq!(requests.len(), 2);
+        let mut first = requests[0].body.clone();
+        let key = fixture::take_cache_key(&mut first);
+        assert!(keys.insert(key.clone()));
+        if let Some(expected) = &baseline {
+            assert_eq!(&first, expected);
+        } else {
+            baseline = Some(first);
+        }
+        assert_eq!(requests[1].body["prompt_cache_key"], key);
+        assert_eq!(requests[0].body["tools"], requests[1].body["tools"]);
+        assert!(requests[1].body["input"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| {
+                item["type"] == "function_call_output"
+                    && item["output"].to_string().contains("fixture data")
+            }));
+        for request in &requests {
+            assert_eq!(request.body["store"], false);
+        }
+        if stored {
+            assert_eq!(key, "stored");
+        } else {
+            assert!(!home.join("sessions").exists());
+        }
+    }
+}
+
+#[tokio::test]
 async fn platform_only_a_user_profile_can_select_a_direct_provider() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path();

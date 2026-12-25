@@ -566,9 +566,14 @@ async fn platform_selected_settings_reach_a_real_provider_for_child_and_ephemera
                     &mut output,
                 )
                 .unwrap();
+                let mut request = selected.settings;
+                if case == "ephemeral" && wire == "openai-responses" {
+                    let compat = request.model.compat.as_mut().unwrap();
+                    compat.supports_responses_websocket = Some(true);
+                }
                 let config = configuration(
                     NativeControllerInputs {
-                        model: selected.settings,
+                        model: session.inference_settings(request),
                         provider: selected.provider,
                         tools: sawyer_agent::native_configuration::NativeTools::none(),
                         tool_mode: ToolExecutionMode::Parallel,
@@ -592,6 +597,10 @@ async fn platform_selected_settings_reach_a_real_provider_for_child_and_ephemera
                 let mut requests = server.requests.lock().unwrap();
                 assert_eq!(requests.len(), 1);
                 let request = requests.pop().unwrap();
+                if wire.starts_with("openai-") {
+                    let header = session.composition.session_metadata().unwrap().0;
+                    assert_eq!(request.body["prompt_cache_key"], header.id);
+                }
                 model_request_fixture::assert_request(
                     wire,
                     case,

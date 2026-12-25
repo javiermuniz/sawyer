@@ -1,5 +1,5 @@
 //! Native caller oracle before U5.4a switches modes. Request fixtures come from
-//! PROVIDER_BASELINE_V2; only date/cwd are normalized, never model/tool fields.
+//! PROVIDER_BASELINE_V2. Check the generated cache key, date and cwd separately.
 //! Wire EOF is a provider Transport Error, not J177's missing host final event.
 use serde_json::{json, Value};
 use std::{path::Path, process::Stdio, time::Duration};
@@ -121,6 +121,7 @@ async fn case(wire: &'static str, complete: bool, mode: &str) {
     {
         let requests = fake.requests.lock().expect("lock requests");
         assert_eq!(requests.len(), expected_count, "{wire}/{mode}");
+        let mut first_key = None;
         for request in requests.iter() {
             assert_eq!(
                 request.path,
@@ -135,12 +136,16 @@ async fn case(wire: &'static str, complete: bool, mode: &str) {
                 &cwd,
                 "SYNTHETIC SYSTEM\nCurrent date: {DATE}\nCurrent working directory: {CWD}",
             );
+            if matches!(wire, "openai-completions" | "openai-responses") {
+                let key = server::take_cache_key(&mut body);
+                assert_eq!(first_key.get_or_insert_with(|| key.clone()), &key);
+            }
             assert_eq!(body, fixtures[wire]["body"], "{wire}/{mode}");
-            // Check the actual Sawyer identity header names; no-session
-            // must not synthesize a transport session or cache affinity.
+            // A temporary cache key must not add transport headers.
             for name in [
                 "x-sawyer-session-id",
                 "x-sawyer-parent-session-id",
+                "x-sawyer-responses-session",
                 "x-session-affinity",
             ] {
                 assert!(!request.headers.iter().any(|(key, _)| key == name));
