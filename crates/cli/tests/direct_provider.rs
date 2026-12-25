@@ -105,8 +105,9 @@ async fn platform_responses_cache_key_follows_the_conversation_across_tool_calls
             "-p",
             "--no-skills",
             "--no-context-files",
+            "--no-code-mode",
             "--tools",
-            "read",
+            "read,ls",
             "Read input.txt",
         ]))
         .await;
@@ -133,6 +134,25 @@ async fn platform_responses_cache_key_follows_the_conversation_across_tool_calls
             }));
         for request in &requests {
             assert_eq!(request.body["store"], false);
+            let system = request.body["input"][0]["content"].as_str().unwrap();
+            assert_eq!(
+                system
+                    .matches(sawyer_ai::call_description::guidance())
+                    .count(),
+                1
+            );
+            let tools = request.body["tools"].as_array().unwrap();
+            assert_eq!(tools.len(), 2);
+            for tool in tools {
+                let params = &tool["parameters"];
+                let key = sawyer_ai::call_description::CALL_DESCRIPTION;
+                assert_eq!(params["properties"][key], json!({"type": "string"}));
+                assert!(params["required"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|name| name == key));
+            }
         }
         if stored {
             assert_eq!(key, "stored");
