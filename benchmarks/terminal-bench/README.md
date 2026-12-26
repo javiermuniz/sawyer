@@ -97,7 +97,7 @@ python3 -m pip download --require-hashes --only-binary=:all: --no-deps -r grader
 
 The worker uses the original image. Each separate grader uses that image with staged Python, uv and pinned wheels. The original scripts still try online installation. Those commands can fail offline. Check that the original pytest tests run and produce CTRF evidence. A provisioning failure is not a score. Check an untouched workspace for each task before accepting the grader images.
 
-Use a dedicated machine with local disk limits. Task workers use a writable container layer and the task image user, usually root. They have no added capabilities, host write mounts, provider credentials or external network. The outer Docker boundary applies to every client. For task trials only, Codex uses `sandbox_mode = "danger-full-access"` and `approval_policy = "never"` **inside that boundary**. The nested sandbox could not create namespaces here. Never run that configuration directly on the host.
+Use a dedicated machine with local disk limits. Task workers use a writable container layer and the task image user, usually root. They use Docker's default capabilities without writable host mounts or provider credentials. Tasks that permit internet access use a fresh rootless Docker bridge. Use a dedicated host without access to private services. Other tasks and synthetic fixtures keep their isolated loopback network. The outer Docker boundary applies to every client. For task trials only, Codex uses `sandbox_mode = "danger-full-access"` and `approval_policy = "never"` **inside that boundary**. The nested sandbox could not create namespaces here. Never run that configuration directly on the host.
 
 ## Before live inference
 
