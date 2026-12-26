@@ -12,6 +12,14 @@ Use `tasks.py` only for reviewed, single-container Linux tasks that can run offl
 
 The adapter accepts explicit `no-network` and legacy `allow_internet` settings. Legacy `allow_internet = true` requires an explicit image pin. It never enables internet access. Task environment variables, MCP servers, Compose, multiple steps, and artifact collection are unsupported.
 
+## Check the execution path before scoring
+
+An empty workspace can fail before the grader tries to execute a submission. A nonempty test report alone cannot show that execution works. For each new grader, run a small working example through the original tests. Check the reason for each failure.
+
+The pinned `path-tracing` and `path-tracing-reverse` graders run static programs inside `chroot`. The grader policy requires rootless Docker and checks the task digest, image pin and base layers. Stage `task.toml`, `instruction.md`, `environment/Dockerfile` and the original `tests/` for these digests. Only these isolated graders receive `SYS_CHROOT`. Workers receive no additional capabilities. Before inference, the runner tests `chroot` in the grader image. If a pin changes, review the new inputs before updating `grader_policy.py`.
+
+Use a synthetic static program that writes a solid red PPM image in the current directory. For `path-tracing`, submit `image.c` and write `reconstructed.ppm` at 2400 × 1800. For `path-tracing-reverse`, submit `mystery.c` and write `image.ppm` at 800 × 600. Both programs must reach the similarity assertion. Only that assertion should fail. If `chroot` reports `Operation not permitted`, stop scoring. Treat the result as a grader error, not a wrong answer.
+
 ## Callback contract
 
 ```python

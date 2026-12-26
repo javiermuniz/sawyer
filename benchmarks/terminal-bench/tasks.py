@@ -22,6 +22,7 @@ from harbor.models.task.task import Task
 from harbor.models.trial.paths import TrialPaths
 from harbor.verifier.verifier import Verifier
 
+from grader_policy import grader_flags
 from worker import cleanup, docker
 
 WORKDIRS = ('/work', '/app', '/app/personal-site')
@@ -173,10 +174,9 @@ class _Grader:
     def __init__(self):
         self.name = 'sawyer-grader-' + uuid.uuid4().hex
 
-    def start(self, spec, image, workspace, root):
+    def start(self, spec, image, workspace, root, flags):
         memory = f'{spec.memory_mb}m'
-        docker('create', '--name', self.name, '--pull=never', '--network=none', '--cap-drop=ALL',
-               '--security-opt=no-new-privileges', '--pids-limit=128', '--user=0:0', '--workdir=/',
+        docker('create', '--name', self.name, *flags,
                '--cpus', str(spec.cpus), '--memory', memory, '--memory-swap', memory, image, 'sleep', 'infinity')
         # Docker client settings can add proxy credentials to a clean image.
         config = json.loads(docker('container', 'inspect', self.name).stdout)[0]['Config']
@@ -239,18 +239,18 @@ def _inspect(task_dir, digest, image, verifier_image):
     if pin.startswith('sha256:'):
         pin = env.docker_image.split('@')[0].split(':')[0] + '@' + pin
     info = _image(pin, env.docker_image)
-    if verifier_image:
-        _image(verifier_image)
+    grader = _image(verifier_image) if verifier_image else info
+    flags = grader_flags(pin, digest, info, grader)
     workdir = env.workdir or info['Config'].get('WorkingDir') or '/work'
     if workdir not in WORKDIRS:
         raise ValueError('Unsupported workspace')
     spec = TaskSpec(task.instruction, pin, int(task.config.agent.timeout_sec * 1000),
                     env.memory_mb or 1024, env.cpus or 2, workdir, env.storage_mb)
-    return spec, task, info['Id']
+    return spec, task, info['Id'], flags
 
 
 def inspect_task(task_dir: Path, digest: str, image: str | None = None, verifier_image: str | None = None) -> TaskSpec:
-    """Check the reviewed task and local images without starting containers."""
+    """Check the reviewed inputs and probe chroot if required. Do not start a worker."""
     return _inspect(task_dir, digest, image, verifier_image)[0]
 
 
@@ -262,7 +262,7 @@ async def run_task(task_dir: Path, out: Path, digest: str, solve: Callable[[Task
     For a tagged task image, pass its pinned repository@sha256:... as image.
     Optionally pass a pinned offline derivative as verifier_image.
     """
-    spec, task, image_id = _inspect(task_dir, digest, image, verifier_image)
+    spec, task, image_id, flags = _inspect(task_dir, digest, image, verifier_image)
     paths = TrialPaths(out)
     paths.verifier_dir.mkdir(mode=0o700, parents=True, exist_ok=False)
     name = await solve(spec)
@@ -284,7 +284,7 @@ async def run_task(task_dir: Path, out: Path, digest: str, solve: Callable[[Task
     grader = _Grader()
     try:
         async with _archive(worker['Id'], root, 512 << 20) as workspace:
-            grader.start(spec, verifier_image or spec.image, workspace, root)
+            grader.start(spec, verifier_image or spec.image, workspace, root, flags)
         async with asyncio.timeout(task.config.verifier.timeout_sec):
             result = await Verifier(task, paths, grader).verify()
     finally:
