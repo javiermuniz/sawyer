@@ -3,9 +3,10 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 import uuid
 
+from grader_policy import JAILS, grader_flags
 from tasks import inspect_task, run_task, task_digest
 from worker import IMAGE, cleanup, docker
 
@@ -51,6 +52,52 @@ class LocalTasks(unittest.TestCase):
         with self.assertRaises(ValueError):
             asyncio.run(run_task(self.task, self.out, digest, solve))
         solve.assert_not_awaited()
+
+    def test_grader_permissions(self):
+        base = {'RootFS': {'Layers': ['base']}}
+        grader = {'RootFS': {'Layers': ['base', 'offline']}, 'Id': 'test-image'}
+        with patch('grader_policy.docker') as command:
+            flags = grader_flags(IMAGE, 'unrelated', base, grader)
+            self.assertIn('--cap-drop=ALL', flags)
+            self.assertFalse(any(f.startswith('--cap-add') for f in flags))
+            command.assert_not_called()
+            for repo, (digest, image) in JAILS.items():
+                pin = f'{repo}@{image}'
+                with self.assertRaises(ValueError):
+                    grader_flags(pin, 'changed', base, grader)
+                with self.assertRaises(ValueError):
+                    grader_flags(repo + '@sha256:' + '0' * 64, digest, base, grader)
+                with self.assertRaises(ValueError):
+                    grader_flags(pin, digest, base, {'RootFS': {'Layers': ['unrelated']}})
+                command.return_value.stdout = '[]'
+                with self.assertRaisesRegex(RuntimeError, 'rootless'):
+                    grader_flags(pin, digest, base, grader)
+                command.return_value.stdout = '["name=rootless"]'
+                isolated = grader_flags(pin, digest, base, grader)
+                self.assertEqual(isolated, [*flags, '--cap-add=SYS_CHROOT'])
+                self.assertIn('--network=none', isolated)
+                self.assertIn('--security-opt=no-new-privileges', isolated)
+                self.assertEqual(command.call_args.args[-3:], ('test-image', '/', '/bin/true'))
+
+    @unittest.skipUnless(os.environ.get('CHECK_DOCKER') == '1', 'Set CHECK_DOCKER=1 for offline Docker tests')
+    def test_chroot_grader_only(self):
+        if 'name=rootless' not in docker('info', '--format', '{{json .SecurityOptions}}').stdout:
+            self.skipTest('Requires rootless Docker')
+        name = 'sawyer-jail-test-' + uuid.uuid4().hex
+        self.addCleanup(cleanup, name)
+        script = TEST.replace('echo "checking $PWD"', 'chroot / /bin/true')
+        (self.task / 'tests/test.sh').write_text(script)
+        digest = task_digest(self.task)
+        repo, image = IMAGE.split('@')
+
+        async def solve(spec):
+            docker('run', '--name', name, '--network=none', '--cap-drop=ALL', '--pull=never',
+                   '--security-opt=no-new-privileges', '-w', spec.workdir, spec.image, 'sh', '-ec',
+                   'if chroot / /bin/true 2>/dev/null; then exit 1; fi; echo ready > status')
+            return name
+
+        with patch.dict(JAILS, {repo: (digest, image)}):
+            self.assertEqual(asyncio.run(run_task(self.task, self.out, digest, solve)), 1)
 
     def test_config_policy(self):
         for config in [CONFIG.replace('no-network', 'public'), CONFIG.replace(IMAGE, 'ubuntu:latest'),
