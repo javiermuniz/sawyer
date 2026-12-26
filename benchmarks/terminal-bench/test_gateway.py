@@ -7,6 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
 import os
+import socket
 from pathlib import Path
 import tempfile
 import threading
@@ -265,6 +266,31 @@ class GatewayTests(unittest.TestCase):
             self.assertEqual(response.read(), DONE)
             finished.result(timeout=2)
         self.assertEqual(self.control.calls[-1][:2], DELETE)
+
+    def test_worker_timeout_drains_final_usage(self):
+        self.content = 200, (b'data: start\n\n', b'data: more\n\n', EVENT, DONE)
+        self.control.proceed.clear()
+        seen = []
+        checked = gateway._checked_blocks
+
+        def observe(response, markers):
+            for block in checked(response, markers):
+                seen.append(block)
+                yield block
+
+        with patch.object(gateway, '_checked_blocks', observe), self.trial() as (_, path):
+            with closing(HTTPConnection('localhost', timeout=2)) as client:
+                client.sock = socket.socket(socket.AF_UNIX)
+                client.sock.settimeout(2)
+                client.sock.connect(str(path))
+                client.request('POST', gateway.RESPONSES, b'{}')
+                with client.getresponse() as response:
+                    self.assertEqual(response.read(13), b'data: start\n\n')
+            # The worker is gone. Only the host can still receive the final usage.
+            self.control.proceed.set()
+        self.assertEqual(b''.join(seen), b''.join(self.content[1]))
+        self.assertEqual(self.control.calls[-1][:2], DELETE)
+        self.assertEqual(sum(path == gateway.RESPONSES for _, path, _, _ in self.control.calls), 1)
 
     def test_json_bytes_and_zstd(self):
         data = b' { "usage" : {"input_tokens":123} }\n'

@@ -10,7 +10,7 @@ Use `tasks.py` only for reviewed, single-container Linux tasks. Graders can use 
 4. If necessary, prepare a separate offline grader from that image. Pin `verifier_image` by repository digest or local `sha256:…` image ID. Keep dependencies outside `/app` and `/work`. Check that the original `tests/test.sh` works with all inputs before scoring. The adapter does not patch bootstrap commands.
 5. Run `inspect_task(task_dir, digest, image, verifier_image)` before scheduling. This checks the local images and returns `TaskSpec`. It does not execute the task. Freeze all pins separately from the task directory.
 
-The adapter accepts explicit `no-network` and legacy `allow_internet` settings. Legacy `allow_internet = true` requires an explicit image pin. It never enables internet access. Task environment variables, MCP servers, Compose, multiple steps, and artifact collection are unsupported.
+The adapter accepts `public`, `no-network` and legacy `allow_internet` settings. Legacy `allow_internet = true` requires an explicit image pin. Record the resolved `internet` flag in each task pin. An isolated grader does not imply an offline worker. Task environment variables, MCP servers, Compose, multiple steps, and artifact collection are unsupported.
 
 ## Check the execution path before scoring
 
@@ -50,9 +50,15 @@ reward = await run_task(task_dir, out, digest, solve, image=image, verifier_imag
 
 The trusted coordinator implements `async def solve(spec)` and owns worker cleanup, including cancellation. It must enforce isolation **before** launch. Use the exact `spec.image`, `spec.workdir`, and `spec.instruction` from Harbor. Apply `spec.cpus`, `spec.memory_mb`, and `spec.timeout_ms`. `spec.storage_mb` records the requested storage. This adapter does not enforce a Docker disk quota.
 
-Use a fresh worker with no network except the private namespace of a `--network=none` sidecar. Do not expose host credentials, tests, solutions, or writable host paths. Keep the workspace in the container layer. Return the stopped container name. Remove it only after `run_task` finishes or raises.
+Use a fresh worker for each attempt. If `spec.internet` is true, create a separate rootless Docker bridge with `task_network(True)`. Otherwise use `task_network(False)` to select `none`. Pass the network to `endpoint`. The worker shares only the relay's network namespace. Use Docker's default worker capabilities and a writable container layer for `/tmp` and the home directory. Do not expose host credentials, tests, solutions, or writable host paths. Keep the workspace in the container layer. Return the stopped container name. Remove it only after `run_task` finishes or raises.
 
-The grader replaces `/work` or `/app` with the complete worker tree, including deletions. For `/app/personal-site`, it copies all of `/app`. Files elsewhere do not transfer. The adapter rejects links, special files, workspace archives above 512 MiB, and verifier archives above 8 MiB.
+The grader replaces `/work`, `/workspace` or `/app` with the worker tree, including deletions. For `/app/personal-site`, it copies all of `/app`. Files elsewhere do not transfer. The adapter rejects links and special files. The workspace archive limit follows `storage_mb` in MiB, or 10 GiB if absent. The verifier archive limit is 8 MiB.
+
+## Replace a failed environment
+
+Before scoring, test the required operations in a disposable worker. For example, test a package installation in an image without a video decoder. Discard this worker. Do not stage its installed tools in a scored worker.
+
+If an environment error invalidates a result, preserve its measurements separately. Record the affected positions, cause and change before rerunning. Use the original image, task, prompt, model settings and deadlines. Start a fresh client and recording interval. Never attach prior answers, traces, test output or diagnostic notes. Use the replacement result even if it is worse. Report results from mixed environments separately from a uniform clean run.
 
 Harbor uploads the original tests into a fresh grader with no network or host mounts. The grader writes private logs under `out/verifier`, which must not exist before the trial. Only binary rewards are supported. For `--ctrf` tests, a zero reward requires a nonempty `results.tests` array in `ctrf.json`. Treat exceptions as infrastructure failures, not zero rewards.
 

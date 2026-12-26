@@ -20,6 +20,7 @@ IMAGE = 'ubuntu@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503e
 BOUNDARY = ['--pull=never', '--cap-drop=ALL', '--security-opt=no-new-privileges', '--pids-limit=128',
             '--tmpfs=/tmp:mode=1777,size=64m', '--cgroupns=private']
 FLAGS = [*BOUNDARY, '--read-only', '--user=1000:1000', '--cpus=2']
+TASK_FLAGS = ['--pull=never', '--cgroupns=private', '--security-opt=no-new-privileges']
 
 
 def docker(*args, timeout=30):
@@ -34,14 +35,31 @@ def cleanup(name):
 
 
 @contextmanager
-def endpoint(socket_path=None):
+def task_network(enabled):
+    if not enabled:
+        yield 'none'
+        return
+    security = json.loads(docker('info', '--format', '{{json .SecurityOptions}}').stdout)
+    if 'name=rootless' not in security:
+        raise RuntimeError('Expected the rootless task engine')
+    name = 'sawyer-net-' + uuid.uuid4().hex
+    # Only the relay joins this bridge. Its worker shares the same network namespace.
+    docker('network', 'create', '--driver=bridge', name)
+    try:
+        yield name
+    finally:
+        docker('network', 'rm', name)
+
+
+@contextmanager
+def endpoint(socket_path=None, *, network='none'):
     name = 'sawyer-fixture-' + uuid.uuid4().hex
     script, args, mounts = 'fixture.py', [], []
     if socket_path is not None:
         script, args = 'gateway.py', ['relay', '/opt/route.sock']
         mounts = ['-v', f'{socket_path}:/opt/route.sock:ro']
     try:
-        docker('run', '-d', '--name', name, *FLAGS, '--memory=128m', '--network=none',
+        docker('run', '-d', '--name', name, *FLAGS, '--memory=128m', '--network='+network,
                '-v', f'{Path(sys.base_prefix).resolve()}:/opt/python:ro', *mounts,
                '-v', f'{ROOT / script}:/opt/endpoint.py:ro', IMAGE,
                '/opt/python/bin/python3', '-I', '-B', '/opt/endpoint.py', *args)
@@ -99,7 +117,7 @@ class Worker:
         image = IMAGE
         if task is not None:
             image = task.image
-            flags = [*BOUNDARY, '--cpus', str(task.cpus), '-w', task.workdir]
+            flags = [*TASK_FLAGS, '--cpus', str(task.cpus), '-w', task.workdir]
             # Use the outer container as the same isolation boundary for all clients.
             if '.codex/config.toml' in self.settings:
                 self.settings = {'.codex/config.toml': 'sandbox_mode = "danger-full-access"\n'
@@ -121,10 +139,10 @@ class Worker:
         try:
             result = docker('run', '--name', self.name, *flags, '--memory', memory, '--memory-swap', memory,
                             '--network', f'container:{self.server}' if self.server else 'none',
-                            '--tmpfs=/home/ubuntu:uid=1000,gid=1000,size=32m,mode=1777',
+                            *([] if task else ['--tmpfs=/home/ubuntu:uid=1000,gid=1000,size=32m,mode=1777']),
                             *mounts, '--entrypoint=/usr/bin/env', image, '-i',
                             'PATH=/usr/local/bin:/usr/bin:/bin', 'HOME=/home/ubuntu', 'LANG=C.UTF-8',
-                            'PI_SKIP_VERSION_CHECK=1', 'PI_OFFLINE=1',
+                            'PI_SKIP_VERSION_CHECK=1', *([] if task and task.internet else ['PI_OFFLINE=1']),
                             f'SAWYER_MODEL_CATALOG_URL={BASE}/agent/model-catalog',
                             'sh', '-c', '\n'.join(prelude), 'worker', str(self.timeout_ms), *argv,
                             timeout=self.timeout_ms / 1000 + 30)

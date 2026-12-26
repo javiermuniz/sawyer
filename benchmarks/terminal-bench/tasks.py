@@ -26,7 +26,7 @@ from grader_inputs import HTML, check_execution, inputs, stage_html
 from grader_policy import grader_flags
 from worker import cleanup, docker
 
-WORKDIRS = ('/work', '/app', '/app/personal-site')
+WORKDIRS = ('/work', '/app', '/app/personal-site', '/workspace')
 IMAGE_ENV = {'PATH', 'LANG', 'LC_ALL', 'DEBIAN_FRONTEND', 'TZ', 'PYTHON_VERSION', 'PYTHON_SHA256',
              'PYTHONDONTWRITEBYTECODE', 'PYTHONUNBUFFERED', 'PYTHONPATH', 'VIRTUAL_ENV', 'UV_OFFLINE',
              'UV_CACHE_DIR', 'UV_PYTHON_DOWNLOADS', 'PIP_NO_INDEX'}
@@ -41,6 +41,7 @@ class TaskSpec:
     cpus: int
     workdir: str = '/work'
     storage_mb: int | None = None
+    internet: bool = False
 
 
 def task_digest(task_dir: Path) -> str:
@@ -89,8 +90,8 @@ def _load(task_dir, digest, image):
     if legacy:
         if type(env['allow_internet']) is not bool or (env['allow_internet'] and not image):
             raise ValueError('Legacy internet tasks require an explicit offline image pin')
-    elif env.get('network_mode') != 'no-network' or 'allow_internet' in env:
-        raise ValueError('Only offline tasks are supported')
+    elif env.get('network_mode') not in ('no-network', 'public') or 'allow_internet' in env:
+        raise ValueError('Unknown network requirement')
     if any('compose' in p.name.lower() for p in (task_dir / 'environment').rglob('*')):
         raise ValueError('Compose tasks are unsupported')
     task = Task(task_dir)
@@ -101,7 +102,7 @@ def _load(task_dir, digest, image):
         raise ValueError('Expected a single Linux filesystem task')
     for phase in ('agent', 'verifier'):
         seconds = raw[phase].get('timeout_sec')
-        if type(seconds) not in (float, int) or not 1 <= seconds <= 3600 or seconds != int(seconds):
+        if type(seconds) not in (float, int) or not 1 <= seconds or seconds != int(seconds):
             raise ValueError('Expected a bounded timeout in whole seconds')
     for field, minimum, maximum in [('cpus', 1, 8), ('memory_mb', 128, 16384), ('storage_mb', 1, 102400)]:
         value = env.get(field, minimum)
@@ -200,8 +201,9 @@ class _Grader:
         # Harbor runs chmod as root. Do not grant CAP_FOWNER or copy host ownership.
         data = io.BytesIO()
         with tarfile.open(fileobj=data, mode='w') as archive:
+            # Each entry references its archive. A deep copy would duplicate all preceding entries.
             archive.add(source_dir, arcname='.', filter=lambda entry: entry.replace(
-                uid=0, gid=0, uname='root', gname='root'))
+                uid=0, gid=0, uname='root', gname='root', deep=False))
         subprocess.run(['docker', 'cp', '-', f'{self.name}:{target_dir}'], input=data.getvalue(),
                        check=True, timeout=30)
 
@@ -252,8 +254,10 @@ def _inspect(task_dir, digest, image, verifier_image):
     workdir = env.workdir or info['Config'].get('WorkingDir') or '/work'
     if workdir not in WORKDIRS:
         raise ValueError('Unsupported workspace')
+    original = tomllib.loads((task_dir / 'task.toml').read_text())['environment']
+    online = original.get('allow_internet', original.get('network_mode') == 'public')
     spec = TaskSpec(task.instruction, pin, int(task.config.agent.timeout_sec * 1000),
-                    env.memory_mb or 1024, env.cpus or 2, workdir, env.storage_mb)
+                    env.memory_mb or 1024, env.cpus or 2, workdir, env.storage_mb, online)
     return spec, task, info['Id'], flags
 
 
@@ -291,7 +295,7 @@ async def run_task(task_dir: Path, out: Path, digest: str, solve: Callable[[Task
         raise ValueError('Task changed during execution')
     grader = _Grader(digest)
     try:
-        async with _archive(worker['Id'], root, 512 << 20) as workspace:
+        async with _archive(worker['Id'], root, (spec.storage_mb or 10240) << 20) as workspace:
             grader.start(spec, verifier_image or spec.image, workspace, root, flags)
         async with asyncio.timeout(task.config.verifier.timeout_sec):
             result = await Verifier(task, paths, grader).verify()

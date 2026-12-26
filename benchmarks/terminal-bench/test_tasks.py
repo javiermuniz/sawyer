@@ -10,7 +10,7 @@ import uuid
 from grader_inputs import HTML, PIPELINE, check_execution, inputs
 from grader_policy import JAILS, grader_flags
 from tasks import inspect_task, run_task, task_digest
-from worker import IMAGE, cleanup, docker
+from worker import IMAGE, TASK_FLAGS, cleanup, docker, task_network
 
 
 CONFIG = f'''schema_version = "1.4"
@@ -139,8 +139,32 @@ class LocalTasks(unittest.TestCase):
         with patch.dict(JAILS, {repo: (digest, image)}):
             self.assertEqual(asyncio.run(run_task(self.task, self.out, digest, solve)), 1)
 
+    def test_task_network(self):
+        self.assertFalse(any(flag.startswith(('--pids-limit', '--tmpfs', '--cap-drop')) for flag in TASK_FLAGS))
+        with patch('worker.docker') as command:
+            with task_network(False) as network:
+                self.assertEqual(network, 'none')
+            command.assert_not_called()
+            command.return_value.stdout = '[]'
+            with self.assertRaisesRegex(RuntimeError, 'rootless'):
+                with task_network(True):
+                    self.fail('Unexpected bridge')
+            command.return_value.stdout = '["name=rootless"]'
+            with self.assertRaisesRegex(ValueError, 'synthetic'):
+                with task_network(True) as network:
+                    command.assert_called_with('network', 'create', '--driver=bridge', network)
+                    raise ValueError('synthetic')
+            command.assert_called_with('network', 'rm', network)
+
+    def test_public_network_and_long_task(self):
+        self.config.write_text(CONFIG.replace('no-network', 'public').replace('timeout_sec = 10', 'timeout_sec = 7200'))
+        with patch('tasks._image', return_value={'Id': 'local', 'Config': {}}):
+            spec = inspect_task(self.task, task_digest(self.task))
+            self.assertTrue(spec.internet)
+            self.assertEqual(spec.timeout_ms, 7200000)
+
     def test_config_policy(self):
-        for config in [CONFIG.replace('no-network', 'public'), CONFIG.replace(IMAGE, 'ubuntu:latest'),
+        for config in [CONFIG.replace('no-network', 'unsupported'), CONFIG.replace(IMAGE, 'ubuntu:latest'),
                        CONFIG + 'env = {TOKEN="${TOKEN}"}', CONFIG + 'network_mode = "public"',
                        CONFIG.replace('cpus = 1', 'mcp_servers = [{ name="helper" }]'),
                        CONFIG.replace('network_mode = "no-network"', 'allow_internet = true'),
@@ -184,6 +208,7 @@ class LocalTasks(unittest.TestCase):
                 grader_id = docker('image', 'inspect', '--format', '{{.Id}}', IMAGE).stdout.strip()
                 digest = task_digest(self.task)
                 checked = inspect_task(self.task, digest, pin, grader_id)
+                self.assertEqual(checked.internet, directory.startswith('/app'))
                 name = 'sawyer-task-test-' + uuid.uuid4().hex
                 out = self.out / name
 

@@ -21,7 +21,7 @@ from pilot_report import labels, render_pilot
 from receipts import check, check_rates, parse, records
 from report import digest
 from tasks import inspect_task, run_task
-from worker import BOUNDARY, Worker, cleanup, endpoint
+from worker import TASK_FLAGS, Worker, cleanup, endpoint, task_network
 
 
 def review(tasks, graders):
@@ -33,7 +33,7 @@ def review(tasks, graders):
         check(Path(name).name == name and name not in ('.', '..'), 'Invalid task name')
         spec = inspect_task(tasks / name, pin['sha256'], pin['image'], graders[name])
         check(spec.timeout_ms <= 3_540_000, 'Recording interval is too short')
-        pin.update(verifier_image=graders[name], timeout_ms=spec.timeout_ms,
+        pin.update(verifier_image=graders[name], timeout_ms=spec.timeout_ms, internet=spec.internet,
                    cpus=spec.cpus, memory_mb=spec.memory_mb, workdir=spec.workdir)
     return pins
 
@@ -78,7 +78,7 @@ def configuration(pins, rates, budget, mode):
         del config[key]
     check(config['model'] == PINS['X-Lattis-Pin-Model'] and config['effort'] == PINS['X-Lattis-Pin-Effort'],
           'Client and relay settings differ')
-    config.update(pins, mode=mode, rates=rates, budget=budget, flags=BOUNDARY, routing_pins=PINS,
+    config.update(pins, mode=mode, rates=rates, budget=budget, flags=TASK_FLAGS, routing_pins=PINS,
                   schedule=list(schedule(list(pins['tasks']), 1, pins['seed'])))
     return config
 
@@ -128,7 +128,8 @@ async def campaign(out, task_root, config, gateway):
                     record['model_limits'] = model_limits = current
                     admission.configure(current, gateway, workload, trial_id, identity, provider)
                     settings = client.settings(current) if arm == 'pi' else client.settings()
-                    with endpoint(socket_path) as server:
+                    check(spec.internet == pin.get('internet', False), 'Network configuration changed')
+                    with task_network(spec.internet) as network, endpoint(socket_path, network=network) as server:
                         worker = Worker(server, settings, spec.timeout_ms, spec.memory_mb)
                         result = worker.execute(client.command(spec.instruction), task=spec)
                         record.update(worker.metrics)

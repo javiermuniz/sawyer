@@ -23,7 +23,7 @@ CATALOG = '/agent/model-catalog'
 RESPONSES = '/v1/responses'
 PINS = {'X-Lattis-Pin-Provider': 'openai', 'X-Lattis-Pin-Model': 'gpt-6.3-astra',
         'X-Lattis-Pin-Effort': 'medium'}
-TIMEOUT = 300
+TIMEOUT = None  # The worker deadline ends the relay. Do not disconnect a quiet response.
 BLOCK = 65536
 
 
@@ -103,6 +103,7 @@ class Coordinator:
                         return
                     if method == 'POST' and response.status in (200, 201):
                         return _json(response)
+                    raise RuntimeError(f'Workload control {method} failed: HTTP {response.status}')
         except (OSError, HTTPException, ValueError, RecursionError):
             pass
         raise RuntimeError(f'Workload control {method} failed')
@@ -289,7 +290,7 @@ class _Request(BaseHTTPRequestHandler):
             return self.send_error(403)
         self.started = False
         try:
-            with closing(HTTPConnection(HOST, self.server.port, timeout=TIMEOUT)) as conn:
+            with closing(HTTPConnection(HOST, self.server.port, timeout=max(1, self.server.deadline - time.monotonic()))) as conn:
                 conn.request(self.command, target, body, headers)
                 with conn.getresponse() as response:
                     self._reply(target, response)
@@ -325,10 +326,26 @@ class _Request(BaseHTTPRequestHandler):
         self.send_header('Content-Type', media)
         self.send_header('Connection', 'close')
         self.send_header('Transfer-Encoding', 'chunked')
-        self.end_headers()
+        # A timed-out worker cannot read the response. Keep reading from Lattis
+        # so it can record final usage. Never suppress upstream read failures.
+        try:
+            self.end_headers()
+            connected = True
+        except OSError:
+            connected = False
         for block in blocks:
-            self.wfile.write(b'%x\r\n' % len(block) + block + b'\r\n')
-        self.wfile.write(b'0\r\n\r\n')
+            if time.monotonic() >= self.server.deadline:
+                raise TimeoutError('Recording expired during response')
+            if connected:
+                try:
+                    self.wfile.write(b'%x\r\n' % len(block) + block + b'\r\n')
+                except OSError:
+                    connected = False
+        if connected:
+            try:
+                self.wfile.write(b'0\r\n\r\n')
+            except OSError:
+                pass
 
 
 class _Loopback(_Bounded, socketserver.TCPServer):
