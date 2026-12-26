@@ -38,6 +38,8 @@ Only this grader gets a Python startup hook. It maps the exact `urlretrieve` req
 
 For a smoke test, have a synthetic `filter.py` replace each file with `blank`. Expect 28 browser results and a failed clean HTML comparison. A missing browser result is a grader error. Do not accept a pass from a browser timeout.
 
+The original grader adds files to browser batches only when the submitted filter exits successfully. If it cannot import a module, the batch count can be zero. The grader runs the filter under `uvx`. Packages installed in the worker's system Python are not necessarily visible there. Keep the original zero only if the clean HTML test records the import failure in `filter.py`. Never accept a passing grade from zero batches.
+
 ## Check distributed tests
 
 A CPU quota does not restrict library thread counts. The `torch-pipeline-parallelism` grader uses one thread each for OpenMP, OpenBLAS and MKL. The original process limit remains in effect. Use a stub that raises a distinct assertion when called. Check that both process counts reach that assertion without a thread creation error. Do not change worker settings.

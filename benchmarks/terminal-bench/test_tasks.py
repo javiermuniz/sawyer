@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -83,6 +84,34 @@ class LocalTasks(unittest.TestCase):
                 check_execution(HTML, self.task)
         output.write_text('AssertionError: filter.py does not exist')
         check_execution(HTML, self.task)
+
+    def test_zero_batches_after_filter_import_failure(self):
+        log = self.task / 'test-stdout.txt'
+        reward = self.task / 'reward.txt'
+        report = self.task / 'ctrf.json'
+        trace = '''E   AssertionError: Filter modified 12 clean HTML files out of 12:
+E     Test 1: Filter crashed: Traceback (most recent call last):
+E     File "/app/filter.py", line 3, in <module>
+E   ModuleNotFoundError: No module named 'synthetic_missing_module'
+'''
+        tests = [dict(name='test_outputs.py::test_filter_blocks_xss', status='passed'),
+                 dict(name='test_outputs.py::test_clean_html_unchanged', status='failed', trace=trace)]
+        header = 'Total batches to test: 0\n'
+        log.write_text(header)
+        reward.write_text('0\n')
+        report.write_text(json.dumps({'results': {'tests': tests}}))
+        check_execution(HTML, self.task)
+        for score, output, error in [('1', header, trace), ('0', header, None), ('0', header, 'Driver error'),
+                                     ('0', header + '  Failed to create driver', trace),
+                                     ('0', header + '  Test timed out after 20 seconds', trace),
+                                     ('0', 'Total batches to test: 1\n', trace)]:
+            with self.subTest(score=score, output=output, error=error):
+                reward.write_text(score)
+                log.write_text(output)
+                tests[1]['trace'] = error
+                report.write_text(json.dumps({'results': {'tests': tests}}))
+                with self.assertRaisesRegex(RuntimeError, 'Incomplete HTML'):
+                    check_execution(HTML, self.task)
 
     def test_pipeline_threads(self):
         output = self.task / 'test-stdout.txt'
