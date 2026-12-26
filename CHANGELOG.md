@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## 0.2.2
+
+- Updated Sawyer Runtime to [0.5.1](https://github.com/javiermuniz/sawyer-runtime/tree/d80672d9fbea7719af0d9daba6f0b6c901d511f6).
 - Sawyer now appends call description instructions once to the system prompt when tools are available. Each tool still requires a description.
 - Shortened the seven local tool definitions sent to the model. The `grep` description now reflects its existing behavior: it searches dotfiles but skips `.git`.
 - Shortened the default system prompt and the edit instructions. Custom prompts still replace the default prompt body.
