@@ -22,6 +22,7 @@ from harbor.models.task.task import Task
 from harbor.models.trial.paths import TrialPaths
 from harbor.verifier.verifier import Verifier
 
+from grader_inputs import HTML, check_execution, inputs, stage_html
 from grader_policy import grader_flags
 from worker import cleanup, docker
 
@@ -171,7 +172,8 @@ class _Grader:
 
     os = TaskOS.LINUX
 
-    def __init__(self):
+    def __init__(self, digest):
+        self.digest = digest
         self.name = 'sawyer-grader-' + uuid.uuid4().hex
 
     def start(self, spec, image, workspace, root, flags):
@@ -183,6 +185,8 @@ class _Grader:
         if not _clean_env(config):
             raise ValueError('Unexpected grader environment variables')
         docker('start', self.name)
+        if self.digest == HTML:
+            stage_html(self.name)
         # Replace the workspace, not just changed files. Preserve deletions from the worker.
         docker('exec', self.name, 'rm', '-rf', '--', root, '/tests', '/logs')
         docker('exec', self.name, 'mkdir', '-p', '/logs/verifier', '/tests')
@@ -204,7 +208,7 @@ class _Grader:
     async def exec(self, command, user=None, env=None):
         if env or user not in (None, 'root'):
             raise ValueError('Unsupported verifier environment')
-        proc = await asyncio.create_subprocess_exec('docker', 'exec', '-w', self.workdir,
+        proc = await asyncio.create_subprocess_exec('docker', 'exec', *inputs(self.digest), '-w', self.workdir,
                                                     self.name, '/bin/bash', '-c', command,
                                                     stdout=asyncio.subprocess.DEVNULL,
                                                     stderr=asyncio.subprocess.DEVNULL)
@@ -241,6 +245,10 @@ def _inspect(task_dir, digest, image, verifier_image):
     info = _image(pin, env.docker_image)
     grader = _image(verifier_image) if verifier_image else info
     flags = grader_flags(pin, digest, info, grader)
+    if digest == HTML:
+        inputs(digest)  # Reject missing data before starting a worker.
+        flags.append('--init')  # Reap orphaned browser processes between batches.
+        flags[flags.index('--pids-limit=128')] = '--pids-limit=256'  # Allow the previous browser to exit.
     workdir = env.workdir or info['Config'].get('WorkingDir') or '/work'
     if workdir not in WORKDIRS:
         raise ValueError('Unsupported workspace')
@@ -281,7 +289,7 @@ async def run_task(task_dir: Path, out: Path, digest: str, solve: Callable[[Task
         raise ValueError('Expected a stopped isolated worker with the pinned task image')
     if task_digest(task_dir) != digest:
         raise ValueError('Task changed during execution')
-    grader = _Grader()
+    grader = _Grader(digest)
     try:
         async with _archive(worker['Id'], root, 512 << 20) as workspace:
             grader.start(spec, verifier_image or spec.image, workspace, root, flags)
@@ -301,4 +309,5 @@ async def run_task(task_dir: Path, out: Path, digest: str, solve: Callable[[Task
             raise RuntimeError('Missing or invalid pytest CTRF report') from error
         if not isinstance(tests, list) or not tests:
             raise RuntimeError('Zero reward without a nonempty pytest CTRF report')
+    check_execution(digest, paths.verifier_dir)
     return reward

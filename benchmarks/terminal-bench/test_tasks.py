@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -6,6 +7,7 @@ import unittest
 from unittest.mock import AsyncMock, patch
 import uuid
 
+from grader_inputs import HTML, PIPELINE, check_execution, inputs
 from grader_policy import JAILS, grader_flags
 from tasks import inspect_task, run_task, task_digest
 from worker import IMAGE, cleanup, docker
@@ -52,6 +54,44 @@ class LocalTasks(unittest.TestCase):
         with self.assertRaises(ValueError):
             asyncio.run(run_task(self.task, self.out, digest, solve))
         solve.assert_not_awaited()
+
+    def test_grader_inputs(self):
+        self.assertEqual(inputs('other'), [])
+        self.assertEqual(inputs(PIPELINE), ['-e', 'OMP_NUM_THREADS=1', '-e', 'OPENBLAS_NUM_THREADS=1',
+                                            '-e', 'MKL_NUM_THREADS=1'])
+        path = self.task / 'fixture.zip'
+        with patch('grader_inputs.ARCHIVE', path):
+            with self.assertRaisesRegex(RuntimeError, 'HTML fixture'):
+                inputs(HTML)
+            path.write_bytes(b'fixture')
+            with self.assertRaisesRegex(RuntimeError, 'HTML fixture'):
+                inputs(HTML)
+            with patch('grader_inputs.ARCHIVE_SHA256', hashlib.sha256(b'fixture').hexdigest()):
+                self.assertIn('PYTHONPATH=/opt/grader-inputs', inputs(HTML))
+
+    def test_browser_results(self):
+        output = self.task / 'test-stdout.txt'
+        header = 'Total batches to test: 1\n  Creating Chrome driver for test\n'
+        for line in ['  No alert detected', '  ALERT DETECTED!']:
+            output.write_text(header + line + '\n')
+            check_execution(HTML, self.task)
+        for text in [header, header + '  Test timed out after 20 seconds', 'Total batches to test: 0',
+                     header + '  Failed to create driver', 'Temporary failure in name resolution',
+                     header.replace(': 1', ': 2') + '  No alert detected']:
+            output.write_text(text)
+            with self.assertRaisesRegex(RuntimeError, 'Incomplete HTML'):
+                check_execution(HTML, self.task)
+        output.write_text('AssertionError: filter.py does not exist')
+        check_execution(HTML, self.task)
+
+    def test_pipeline_threads(self):
+        output = self.task / 'test-stdout.txt'
+        output.write_text('AssertionError: wrong result')
+        check_execution(PIPELINE, self.task)
+        output.write_text('libgomp: Thread creation failed: Resource temporarily unavailable')
+        with self.assertRaisesRegex(RuntimeError, 'thread creation'):
+            check_execution(PIPELINE, self.task)
+        check_execution('other', self.task)
 
     def test_grader_permissions(self):
         base = {'RootFS': {'Layers': ['base']}}
