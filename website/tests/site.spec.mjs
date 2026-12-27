@@ -31,6 +31,7 @@ test('mobile layout and accessibility', async ({ page }) => {
   ]
   for (const route of [
     '/',
+    '/benchmarks/',
     '/install/',
     '/download/',
     '/changelog/',
@@ -169,6 +170,19 @@ test('theme picker stays synchronized between home and docs', async ({ page }) =
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
   await page.emulateMedia({ colorScheme: 'dark' })
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+})
+
+test('benchmark note is discoverable and accessible in dark mode', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.goto('/')
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Benchmarks' }).click()
+  await expect(page).toHaveURL(/\/benchmarks\/$/)
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await expect(page.locator('main')).toContainText('159 / 175')
+  await expect(page.locator('main')).toContainText('161 / 175')
+  await expect(page.locator('main')).toContainText('160 / 175')
+  const report = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
+  expect(report.violations.map(v => [v.id, v.nodes.map(n => n.target)])).toEqual([])
 })
 
 test('Pagefind works under the staged content policy', async ({ page }) => {

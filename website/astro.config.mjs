@@ -28,7 +28,7 @@ export default defineConfig({
         ] },
         {
           label: 'Reference',
-          items: ['docs/cli', 'docs/settings', 'docs/architecture', { label: 'Changelog', link: '/changelog/' }],
+          items: ['docs/cli', 'docs/settings', 'docs/architecture', { label: 'Benchmarks', link: '/benchmarks/' }, { label: 'Changelog', link: '/changelog/' }],
         },
         { label: 'Distribution and trust', items: [
           'docs/project/distribution', 'docs/project/trust', 'docs/project/privacy', 'docs/project/security',

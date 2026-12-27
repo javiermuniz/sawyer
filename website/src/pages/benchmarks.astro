@@ -1,0 +1,315 @@
+---
+import Layout from '../Layout.astro'
+
+const clients = [
+  {
+    name: 'Sawyer',
+    version: '0.2.2 pre-release (94f3e56)',
+    passed: '159 / 175',
+    rate: '90.86%',
+    elapsed: '51.84 s',
+    rssMedian: 14.41,
+    rssMax: 31.88,
+    cgroupMedian: 33.86,
+    tokens: 7_630_331,
+    tokensLabel: '7,630,331',
+    cost: 22.04,
+    costLabel: '$22.04',
+    tone: 'tone-blue',
+  },
+  {
+    name: 'Pi',
+    version: '1.12.0',
+    passed: '161 / 175',
+    rate: '92.00%',
+    elapsed: '50.30 s',
+    rssMedian: 142.24,
+    rssMax: 157.33,
+    cgroupMedian: 119.27,
+    tokens: 8_466_092,
+    tokensLabel: '8,466,092',
+    cost: 21.98,
+    costLabel: '$21.98',
+    tone: 'tone-mint',
+  },
+  {
+    name: 'Codex',
+    version: 'CLI 0.180.0',
+    passed: '160 / 175',
+    rate: '91.43%',
+    elapsed: '53.60 s',
+    rssMedian: 155.94,
+    rssMax: 251.54,
+    cgroupMedian: 234.86,
+    tokens: 18_394_878,
+    tokensLabel: '18,394,878',
+    cost: 27.43,
+    costLabel: '$27.43',
+    tone: 'tone-violet',
+  },
+]
+
+const separatingTasks = [
+  { task: 'chess-best-move', scores: [4, 5, 5] },
+  { task: 'raman-fitting', scores: [3, 1, 1] },
+  { task: 'torch-pipeline-parallelism', scores: [2, 5, 5] },
+  { task: 'tune-mjcf', scores: [5, 5, 4] },
+]
+
+const rssScaleMax = 260
+const tokenScaleMax = 20_000_000
+const costScaleMax = 30
+
+const pct = (value: number, max: number) => `${((value / max) * 100).toFixed(1)}%`
+---
+<Layout
+  title="Terminal-Bench 2.1 note"
+  description="An independent 35-task Terminal-Bench 2.1 comparison of Sawyer 0.2.2 pre-release, Pi 1.12.0, and Codex CLI 0.180.0 on gpt-6.3-astra (medium)."
+>
+  <article class="bench-page">
+    <header class="bench-hero">
+      <p class="bench-meta">December 26–27, 2026 UTC · 35 of 89 tasks · 525 scored attempts</p>
+      <h1>35 Terminal-Bench 2.1 tasks on Sawyer, Pi, and Codex</h1>
+      <p class="lead">
+        We ran Sawyer, Pi, and Codex on the same <a href="https://www.tbench.ai/news/terminal-bench-2-1">Terminal-Bench 2.1</a> tasks with <code>gpt-6.3-astra</code> at medium reasoning effort. Only four tasks separated the scores.
+      </p>
+      <div class="bench-intro-note">
+        <p>
+          This is not an official Terminal-Bench score. We chose 35 tasks our runner could grade from a fresh copy of the workspace. That left out 54 tasks, including ones that needed a running service.
+        </p>
+        <p>
+          We tested a pre-release build of Sawyer 0.2.2 (<code>94f3e56</code>) with <code>--tools read,bash,edit,write</code>. Delegation and background jobs were off. We chose to report this configuration after scoring began. The recorded attempts already used those flags.
+        </p>
+      </div>
+    </header>
+
+    <section class="band" aria-labelledby="results-heading">
+      <h2 id="results-heading">Results</h2>
+      <p class="bench-section-lead">
+        Each client tried each task five times. We counted all 175 attempts per client, not just the best attempt on each task.
+      </p>
+
+      <table class="feature-table bench-table">
+        <thead>
+          <tr>
+            <th scope="col">Harness</th>
+            <th scope="col">Passed (of 175)</th>
+            <th scope="col">Median elapsed</th>
+            <th scope="col">Agent VmRSS (median / max)</th>
+            <th scope="col">Worker cgroup peak (median)</th>
+            <th scope="col">Tokens (165 matched)</th>
+            <th scope="col">Modeled cost (165 matched)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {clients.map((client) => (
+            <tr>
+              <th scope="row">
+                <span class="agent-name">{client.name}</span>
+                <span class="agent-runtime">{client.version}</span>
+              </th>
+              <td data-label="Passed (of 175)">
+                <span class="cell-main">{client.passed}</span>
+                <span class="cell-sub">{client.rate}</span>
+              </td>
+              <td data-label="Median elapsed">
+                <span class="cell-main">{client.elapsed}</span>
+              </td>
+              <td data-label="Agent VmRSS (median / max)">
+                <span class="cell-main">{client.rssMedian.toFixed(2)} MiB</span>
+                <span class="cell-sub">max {client.rssMax.toFixed(2)} MiB</span>
+              </td>
+              <td data-label="Worker cgroup peak (median)">
+                <span class="cell-main">{client.cgroupMedian.toFixed(2)} MiB</span>
+              </td>
+              <td data-label="Tokens (165 matched)">
+                <span class="cell-main">{client.tokensLabel}</span>
+              </td>
+              <td data-label="Modeled cost (165 matched)">
+                <span class="cell-main">{client.costLabel}</span>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <div class="bench-diff-grid" aria-label="Paired accuracy differences">
+        <div class="bench-diff-card">
+          <span class="bench-diff-label">Sawyer minus Pi</span>
+          <span class="bench-diff-value">&minus;1.14 pp</span>
+          <span class="bench-diff-ci">95% interval: &minus;5.71 to +2.86 pp</span>
+        </div>
+        <div class="bench-diff-card">
+          <span class="bench-diff-label">Sawyer minus Codex</span>
+          <span class="bench-diff-value">&minus;0.57 pp</span>
+          <span class="bench-diff-ci">95% interval: &minus;5.14 to +3.43 pp</span>
+        </div>
+      </div>
+
+      <p class="table-note">
+        The differences in pass rate are in percentage points (pp). Both intervals include zero. The results don’t establish a reliable lead or show that the clients perform equally.
+      </p>
+
+      <div class="bench-charts">
+        <div class="bench-chart-card">
+          <h3>Sampled agent VmRSS (MiB)</h3>
+          <p class="bench-chart-sub">Solid bar: median of per-attempt peaks. Hatched outline: sampled maximum peak.</p>
+          <div class="bench-bar-list">
+            {clients.map((client) => (
+              <div class="bench-bar-item">
+                <div class="bench-bar-meta">
+                  <span class="bench-bar-name">{client.name}</span>
+                  <span class="bench-bar-num">{client.rssMedian.toFixed(2)} median · {client.rssMax.toFixed(2)} max</span>
+                </div>
+                <div class="bench-bar-track" aria-hidden="true">
+                  <span class="bench-bar-max" style={`width: ${pct(client.rssMax, rssScaleMax)}`}></span>
+                  <span class={`bench-bar-fill ${client.tone}`} style={`width: ${pct(client.rssMedian, rssScaleMax)}`}></span>
+                </div>
+              </div>
+            ))}
+          </div>
+          <h4 class="bench-subchart-title">Worker cgroup peak (median, MiB)</h4>
+          <p class="bench-chart-sub">Includes subprocesses. Do not add to agent VmRSS.</p>
+          <div class="bench-bar-list">
+            {clients.map((client) => (
+              <div class="bench-bar-item">
+                <div class="bench-bar-meta">
+                  <span class="bench-bar-name">{client.name}</span>
+                  <span class="bench-bar-num">{client.cgroupMedian.toFixed(2)} MiB</span>
+                </div>
+                <div class="bench-bar-track" aria-hidden="true">
+                  <span class={`bench-bar-fill ${client.tone}`} style={`width: ${pct(client.cgroupMedian, rssScaleMax)}`}></span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div class="bench-chart-card">
+          <h3>Tokens across 165 matched attempts</h3>
+          <p class="bench-chart-sub">For 10 attempts, at least one client lacked usage data. We left those attempts out of all three token and cost totals.</p>
+          <div class="bench-bar-list">
+            {clients.map((client) => (
+              <div class="bench-bar-item">
+                <div class="bench-bar-meta">
+                  <span class="bench-bar-name">{client.name}</span>
+                  <span class="bench-bar-num">{client.tokensLabel}</span>
+                </div>
+                <div class="bench-bar-track" aria-hidden="true">
+                  <span class={`bench-bar-fill ${client.tone}`} style={`width: ${pct(client.tokens, tokenScaleMax)}`}></span>
+                </div>
+              </div>
+            ))}
+          </div>
+          <h4 class="bench-subchart-title">Modeled API cost across 165 matched attempts (USD)</h4>
+          <p class="bench-chart-sub">Frozen rates ($0.40 cached / $8 uncached / $40 output per 1M tokens). Estimates, not bills.</p>
+          <div class="bench-bar-list">
+            {clients.map((client) => (
+              <div class="bench-bar-item">
+                <div class="bench-bar-meta">
+                  <span class="bench-bar-name">{client.name}</span>
+                  <span class="bench-bar-num">{client.costLabel}</span>
+                </div>
+                <div class="bench-bar-track" aria-hidden="true">
+                  <span class={`bench-bar-fill ${client.tone}`} style={`width: ${pct(client.cost, costScaleMax)}`}></span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="band" aria-labelledby="tasks-heading">
+      <h2 id="tasks-heading">Per-task breakdown</h2>
+      <p class="bench-section-lead">
+        All three harnesses passed all 5 attempts on 29 of the 35 tasks, and all three failed all 5 attempts on 2 tasks (<code>extract-elf</code> and <code>filter-js-from-html</code>). Only 4 tasks separated the scores.
+      </p>
+
+      <table class="feature-table bench-table bench-task-table">
+        <thead>
+          <tr>
+            <th scope="col">Task</th>
+            <th scope="col">Sawyer (of 5)</th>
+            <th scope="col">Pi (of 5)</th>
+            <th scope="col">Codex (of 5)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {separatingTasks.map((row) => (
+            <tr>
+              <th scope="row"><code>{row.task}</code></th>
+              {row.scores.map((score, idx) => (
+                <td data-label={`${clients[idx].name} (of 5)`}>
+                  <span class="bench-score-cell">
+                    <span class="bench-pips" aria-hidden="true">
+                      {[0, 1, 2, 3, 4].map((slot) => (
+                        <span class={`bench-pip ${slot < score ? 'is-pass' : 'is-fail'}`}></span>
+                      ))}
+                    </span>
+                    <span class="cell-main">{score} / 5</span>
+                  </span>
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <div class="bench-prose">
+        <h3>Where Sawyer struggled and what comes next</h3>
+        <p>
+          On <code>torch-pipeline-parallelism</code>, Sawyer passed 2 of 5 attempts while Pi and Codex each passed all 5. We want to understand what went wrong in those three attempts before changing how Sawyer handles similar work.
+        </p>
+        <p>
+          Sawyer used less memory in this run and fewer tokens on the matched attempts. Fewer tokens didn’t make it cheaper than Pi. Sawyer used 846,800 fewer cached input tokens, but 1,204 more uncached input tokens and 9,835 more output tokens. At the rates above, that put Sawyer six cents higher.
+        </p>
+        <p>
+          Sawyer is an open-source harness in progress. Benchmarks are one way we check our work. A passing test tells us little about whether you can interrupt a command, redirect an agent, or pick up a long session the next day.
+        </p>
+      </div>
+    </section>
+
+    <section class="band" aria-labelledby="limits-heading">
+      <h2 id="limits-heading">Limits and method</h2>
+      <ul class="bench-limits-list">
+        <li><strong>Non-random subset:</strong> These results describe the 35 tasks we ran. They cannot predict scores on the full set.</li>
+        <li><strong>Network access:</strong> Early attempts ran offline. Later attempts followed each task’s network rules. We matched attempts by task and repetition. All three clients ran offline in 50 groups and had network access in 124. The settings differed in one group, which was outside the cost comparison.</li>
+        <li><strong>Memory:</strong> We sampled the client process’s resident memory (VmRSS) about every 50 ms. We may have missed brief peaks. The worker measurement uses Linux cgroup accounting, which includes child processes and handles shared memory differently.</li>
+        <li><strong>Benchmark maintenance:</strong> <a href="https://www.tbench.ai/news/terminal-bench-2-1">Terminal-Bench 2.1</a> revised 28 tasks from version 2.0. Changes to dependencies, time limits, and tests can affect scores even when the client stays the same.</li>
+      </ul>
+
+      <details class="bench-details">
+        <summary>Software versions, settings, and scoring rules</summary>
+        <dl class="bench-dl">
+          <div>
+            <dt>Model</dt>
+            <dd><code>gpt-6.3-astra</code> (medium reasoning) for all three harnesses.</dd>
+          </div>
+          <div>
+            <dt>Sawyer</dt>
+            <dd>
+              <code>0.2.2</code> pre-release (<code>94f3e5699ceb075a2cd27e0c5eadf86a98c9b2f9</code>) on <code>sawyer-runtime</code> <code>0.5.1</code> (<code>d80672d9fbea7719af0d9daba6f0b6c901d511f6</code>). We set <code>--tools read,bash,edit,write</code> explicitly in JSON mode. This build predates the change to Sawyer’s default local tools. The results do not describe the default configuration of the 0.2.2 release.
+            </dd>
+          </div>
+          <div>
+            <dt>Pi</dt>
+            <dd><code>1.12.0</code> with extensions, MCP, skills, and context files disabled.</dd>
+          </div>
+          <div>
+            <dt>Codex</dt>
+            <dd>Codex CLI <code>0.180.0</code> with subagents and web search disabled.</dd>
+          </div>
+          <div>
+            <dt>Retries and grader fixes</dt>
+            <dd>We corrected grader setup errors. After qualifying inference failures or interruptions, we allowed up to three runs per attempt. We kept the last score, added elapsed time and token usage, and took the highest memory reading. We never retried a wrong answer alone.</dd>
+          </div>
+          <div>
+            <dt>Rates and intervals</dt>
+            <dd>Frozen rates: $0.40 cached input, $8.00 uncached input, and $40.00 output per million tokens. We averaged the five rewards for each task, then weighted all tasks equally. The 95% intervals use 10,000 paired bootstrap samples of the 35 tasks.</dd>
+          </div>
+        </dl>
+      </details>
+    </section>
+  </article>
+</Layout>
