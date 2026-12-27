@@ -26,6 +26,7 @@ pub(super) struct LaunchInputs<'a> {
     pub enabled_models: Option<&'a [String]>,
     pub system_policy: Option<Arc<str>>,
     pub parent_tool_cap: Option<Vec<String>>,
+    pub local_mode: sawyer_tools::LocalToolMode,
 }
 
 pub(super) fn registry(cwd: &Path) -> AgentRegistry {
@@ -74,7 +75,7 @@ pub(super) fn build(inputs: LaunchInputs<'_>) -> Arc<SubagentManager> {
     if let Some(cap) = inputs.parent_tool_cap {
         manager = manager.with_parent_tool_cap(cap);
     }
-    let manager = Arc::new(manager);
+    let manager = Arc::new(manager.with_local_mode(inputs.local_mode));
     manager.set_parent_session_id(inputs.parent_id);
     manager
 }

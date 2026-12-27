@@ -191,6 +191,7 @@ async fn opaque_canonical_parent_survives_child_reopen_and_stored_resume() {
     let parent = root.path().join("parent with spaces 🦀.session");
     let sentinel = b"not JSONL\0\xff";
     std::fs::write(&parent, sentinel).unwrap();
+    std::fs::write(root.path().join("input.txt"), "fixture").unwrap();
     let manager = fixture.manager(root.path(), Some(&parent), Some("canonical-parent"));
     let child = manager.clone();
     let run = tokio::spawn(async move {
@@ -222,7 +223,7 @@ async fn opaque_canonical_parent_survives_child_reopen_and_stored_resume() {
         .unwrap()
         .starts_with(NATIVE_PROMPT));
     let tools = request.context.tools.as_ref().unwrap();
-    assert!(tools.iter().any(|t| t.name == "ls"));
+    assert!(tools.iter().any(|t| t.name == "read"));
     assert!(tools
         .iter()
         .all(|t| t.parameters["properties"]["_call_description"]["type"] == "string"));
@@ -230,9 +231,9 @@ async fn opaque_canonical_parent_survives_child_reopen_and_stored_resume() {
         .reply
         .send(faux_assistant_message(
             vec![sawyer_ai::providers::faux::faux_tool_call(
-                "ls",
-                json!({"path":".", "_call_description":"List project files"}),
-                "list",
+                "read",
+                json!({"path":"input.txt", "_call_description":"Reading the test fixture"}),
+                "read",
             )],
             StopReason::ToolUse,
         ))

@@ -4,8 +4,7 @@
 //! Three rules apply here:
 //! 1. Drop `disallowed_tools`.
 //! 2. Drop the three sub-agent tools so children cannot spawn recursively.
-//! 3. If neither `write` nor `edit` remains, treat the agent as read-only and
-//!    map `bash` to [`ReadOnlyBashTool`].
+//! 3. Use [`ReadOnlyBashTool`] when the parent restricts Bash or the child has no file writers.
 
 use std::sync::Arc;
 
@@ -29,6 +28,7 @@ pub(crate) fn scoped_child_tools(
     tool_names: &[String],
     disallowed: &[String],
     parent_allowed: Option<&[String]>,
+    parent_read_only_bash: bool,
     env: Arc<dyn ExecutionEnv>,
     bound: &HashMap<String, Arc<RemoteTool>>,
 ) -> Vec<SelectedTool> {
@@ -55,7 +55,7 @@ pub(crate) fn scoped_child_tools(
     let builtins = sawyer_tools::local_tools(env.clone());
     let mut tools = Vec::new();
     for name in &effective {
-        if name == "bash" && read_only {
+        if name == "bash" && (read_only || parent_read_only_bash) {
             tools.push(SelectedTool::Native(Arc::new(ReadOnlyBashTool::new(
                 env.clone(),
             ))));
@@ -89,7 +89,7 @@ mod tests {
         denied: &[String],
         env: Arc<dyn ExecutionEnv>,
     ) -> Vec<SelectedTool> {
-        scoped_child_tools(names, denied, None, env, &HashMap::new())
+        scoped_child_tools(names, denied, None, false, env, &HashMap::new())
     }
 
     fn names(tools: &[SelectedTool]) -> Vec<String> {
@@ -170,6 +170,7 @@ mod tests {
             &child_requested,
             &[],
             Some(&parent_ro),
+            false,
             env(),
             &HashMap::new(),
         );
@@ -185,6 +186,7 @@ mod tests {
             &child_requested,
             &[],
             Some(&parent_no_bash),
+            false,
             env(),
             &HashMap::new(),
         );
