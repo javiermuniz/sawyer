@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Sawyer now uses `read`, `bash`, `edit`, and `write` for local work by default. Use `--tools` to select `ls`, `find`, or `grep` explicitly. Plan mode and restricted shells retain native search.
+- Child agents now honor `--read-only-bash` even when they can edit files.
+
 ## 0.2.2
 
 - Updated Sawyer Runtime to [0.5.1](https://github.com/javiermuniz/sawyer-runtime/tree/d80672d9fbea7719af0d9daba6f0b6c901d511f6).

@@ -401,14 +401,51 @@ async fn foreground_spawn_persists_a_child_session() {
     handle.unregister();
 }
 
-/// An ls tool-call response (forces another turn). general-purpose has `ls`,
-/// and `{path:"."}` lists the (existing) temp cwd, so it always succeeds.
-fn ls_call(n: usize) -> FauxResponseStep {
+#[tokio::test]
+async fn default_search_is_for_restricted_children() {
+    let handle = register_faux_provider(RegisterFauxProviderOptions::default());
+    let mgr = manager(handle.get_model().clone());
+    for agent in ["general-purpose", "Plan", "Explore"] {
+        let child = mgr.assemble(agent, &SpawnParams::default()).await.unwrap();
+        for name in ["ls", "find", "grep"] {
+            assert_eq!(
+                child.tools.iter().any(|t| t.name() == name),
+                agent != "general-purpose"
+            );
+        }
+    }
+    handle.unregister();
+}
+
+#[tokio::test]
+async fn child_honors_parent_search_and_shell_selection() {
+    let handle = register_faux_provider(RegisterFauxProviderOptions::default());
+    for mode in [LocalToolMode::Explicit, LocalToolMode::ReadOnlyBash] {
+        let mgr = manager(handle.get_model().clone())
+            .with_parent_tool_cap(["read", "edit", "grep", "bash"].map(String::from).to_vec())
+            .with_local_mode(mode);
+        let child = mgr
+            .assemble("general-purpose", &SpawnParams::default())
+            .await
+            .unwrap();
+        let names: Vec<_> = child.tools.iter().map(|t| t.name()).collect();
+        assert_eq!(names, ["read", "grep", "edit", "bash"]);
+        let bash = child.tools.iter().find(|t| t.name() == "bash").unwrap();
+        assert_eq!(
+            matches!(bash, SelectedTool::Native(tool) if tool.description().contains("READ-ONLY")),
+            mode == LocalToolMode::ReadOnlyBash
+        );
+    }
+    handle.unregister();
+}
+
+/// A file read forces another turn.
+fn read_call(n: usize) -> FauxResponseStep {
     faux_assistant_message(
         vec![faux_tool_call(
-            "ls",
-            json!({ "path": "." }),
-            format!("ls-{n}"),
+            "read",
+            json!({ "path": "input.txt" }),
+            format!("read-{n}"),
         )],
         StopReason::ToolUse,
     )
@@ -680,10 +717,11 @@ async fn resume_honors_max_turns() {
         .unwrap();
     assert_eq!(rec.status, SubagentStatus::Completed);
 
-    // Resume into a run that keeps calling `ls`. With `max_turns = 1` and
+    std::fs::write(cwd.path().join("input.txt"), "fixture").unwrap();
+    // Resume into a run that keeps calling `read`. With `max_turns = 1` and
     // `grace = 5`, the hard cap (6) triggers `Aborted`. Resumed runs must still
     // enforce `max_turns`.
-    handle.set_responses((0..8).map(ls_call).collect());
+    handle.set_responses((0..8).map(read_call).collect());
     let resumed = mgr
         .resume(
             &rec.id,
@@ -706,7 +744,7 @@ async fn resume_honors_max_turns() {
 #[tokio::test]
 async fn steer_before_run_start_is_replayed() {
     let handle = register_faux_provider(RegisterFauxProviderOptions::default());
-    // Turn 1 calls ls (forces a second turn); turn 2's factory reports whether
+    // Turn 1 reads a file. The second turn reports whether
     // the steered message reached the child's context.
     let saw_factory = FauxResponseStep::Factory(Box::new(|_call, ctx: &Context| {
         let saw = format!("{:?}", ctx.messages).contains("STEER-MARKER");
@@ -721,12 +759,13 @@ async fn steer_before_run_start_is_replayed() {
             "queued steer leaked into launch request"
         );
         faux_assistant_message(
-            vec![faux_tool_call("ls", json!({"path":"."}), "first")],
+            vec![faux_tool_call("read", json!({"path":"input.txt"}), "first")],
             StopReason::ToolUse,
         )
     }));
     handle.set_responses(vec![first, saw_factory]);
     let cwd = tempdir().unwrap();
+    std::fs::write(cwd.path().join("input.txt"), "fixture").unwrap();
     let mgr = Arc::new(manager_in(handle.get_model().clone(), cwd.path(), None, 4));
 
     let id = mgr
@@ -841,20 +880,18 @@ fn inherit_context_off_leaves_the_prompt_untouched() {
 
 #[tokio::test]
 async fn isolated_still_yields_builtin_tools() {
-    // `isolated` means "built-in tools only, no extension tools". sawyer has no
-    // extensions, so isolated must still hand the child the full built-in set —
-    // never a stripped one. Prove it: the child successfully calls a built-in
-    // (ls) while isolated, and the flag round-trips on the record.
+    // Isolation keeps built-in tools and records the isolation flag.
     let handle = register_faux_provider(RegisterFauxProviderOptions::default());
-    handle.set_responses(vec![ls_call(0), done("listed")]);
+    handle.set_responses(vec![read_call(0), done("read")]);
     let cwd = tempdir().unwrap();
+    std::fs::write(cwd.path().join("input.txt"), "fixture").unwrap();
     let mgr = manager_in(handle.get_model().clone(), cwd.path(), None, 4);
 
     let rec = mgr
         .spawn_and_wait(
             "general-purpose",
             "d",
-            "list files",
+            "read input.txt",
             SpawnParams {
                 isolated: Some(true),
                 ..Default::default()
@@ -866,7 +903,7 @@ async fn isolated_still_yields_builtin_tools() {
     assert_eq!(rec.status, SubagentStatus::Completed);
     assert_eq!(
         rec.activity.tool_uses, 1,
-        "the built-in ls was available under isolated"
+        "the built-in read was available under isolated"
     );
     assert!(rec.invocation.isolated, "the isolated flag round-trips");
     handle.unregister();
