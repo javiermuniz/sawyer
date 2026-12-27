@@ -346,14 +346,39 @@ mod tests {
     }
     #[cfg(target_os = "linux")]
     #[tokio::test]
-    #[ignore = "requires a disposable D-Bus session and an unlocked test keyring"]
     async fn platform_secret_service_round_trip() {
-        // Only use the synthetic account that the isolated login test created.
-        let root = std::env::var_os("SAWYER_TEST_KEYRING_HOME").unwrap();
+        // Never connect to the developer's keyring. Use a private process for the missing bus.
+        let Some(root) = std::env::var_os("SAWYER_TEST_KEYRING_HOME") else {
+            let home = tempfile::tempdir().unwrap();
+            let exe = std::env::current_exe().unwrap();
+            let status = sawyer_tools::native_env::subprocess_command(exe, None)
+                .env_clear()
+                .env("HOME", home.path())
+                .env("SAWYER_TEST_KEYRING_HOME", home.path())
+                .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/dev/null")
+                .args([
+                    "--exact",
+                    "accounts::store::tests::platform_secret_service_round_trip",
+                ])
+                .status()
+                .unwrap();
+            assert!(status.success());
+            assert!(home.path().join(".sawyer/accounts/accounts.lock").is_file());
+            return;
+        };
         assert_eq!(std::env::var_os("HOME").unwrap(), root);
         let store = Store::at(PathBuf::from(root).join(".sawyer/accounts"))
             .await
             .unwrap();
+        let bus = std::env::var("DBUS_SESSION_BUS_ADDRESS").unwrap();
+        if bus == "unix:path=/dev/null" {
+            let account = Account::new("keyring-test", Kind::Openrouter);
+            let result = store.write(&account, &Secret::key("synthetic-keyring-value".into()));
+            assert_eq!(result.unwrap_err(), LOCKED);
+            assert!(!store.file(&account).exists());
+            return;
+        }
+        // The isolated login driver supplies the account for the successful path.
         let account = &store.data.entries["keyring-test"];
         assert!(account.storage == Storage::Keyring);
         assert!(store.read(account).unwrap().access == "synthetic-keyring-value");

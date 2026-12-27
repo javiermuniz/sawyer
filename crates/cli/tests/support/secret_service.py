@@ -20,7 +20,7 @@ def check(login, tests):
         term.send(b'synthetic-keyring-value\r')
         term.until(b'Selected keyring-test')
         term.wait_success()
-    subprocess.run([tests, '--ignored', '--exact',
+    subprocess.run([tests, '--exact',
                     'accounts::store::tests::platform_secret_service_round_trip'], check=True)
     assert not list((home / '.sawyer/accounts').glob('*.credential'))
 
