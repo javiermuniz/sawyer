@@ -3,6 +3,8 @@
 use super::Kind;
 use super::{Account, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
+#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd"))]
+use keyring_core as keyring;
 use ring::{
     aead,
     rand::{SecureRandom, SystemRandom},
@@ -280,7 +282,23 @@ pub(super) fn storage() -> Storage {
     }
 }
 fn entry(a: &Account) -> Result<keyring::Entry> {
-    keyring::Entry::new("build.sawyer.cli", &a.id.to_string()).map_err(|_| LOCKED.into())
+    const SERVICE: &str = "build.sawyer.cli";
+    let user = a.id.to_string();
+    #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd"))]
+    let result = {
+        let store: std::sync::Arc<keyring::CredentialStore> =
+            zbus_secret_service_keyring_store::Store::new().map_err(|_| LOCKED)?;
+        // Keyring 3 used an explicit target. Do not match items from other collections.
+        keyring::Entry::new_in_store_with_modifiers(
+            &store,
+            SERVICE,
+            &user,
+            &std::collections::HashMap::from([("target", "default")]),
+        )
+    };
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd")))]
+    let result = keyring::Entry::new(SERVICE, &user);
+    result.map_err(|_| LOCKED.into())
 }
 fn cipher(key: &[u8]) -> Result<aead::LessSafeKey> {
     aead::UnboundKey::new(&aead::AES_256_GCM, key)
@@ -326,6 +344,36 @@ mod tests {
         let mut two = Store::at(path).await.unwrap();
         assert_eq!(two.host().unwrap(), id);
     }
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    #[ignore = "requires a disposable D-Bus session and an unlocked test keyring"]
+    async fn platform_secret_service_round_trip() {
+        // Only use the synthetic account that the isolated login test created.
+        let root = std::env::var_os("SAWYER_TEST_KEYRING_HOME").unwrap();
+        assert_eq!(std::env::var_os("HOME").unwrap(), root);
+        let store = Store::at(PathBuf::from(root).join(".sawyer/accounts"))
+            .await
+            .unwrap();
+        let account = &store.data.entries["keyring-test"];
+        assert!(account.storage == Storage::Keyring);
+        assert!(store.read(account).unwrap().access == "synthetic-keyring-value");
+        let file = store.file(account);
+        let before = fs::read(&file).unwrap();
+        let rotated = Secret::key("synthetic-rotation".into());
+        store.write(account, &rotated).unwrap();
+        let after = fs::read(&file).unwrap();
+        assert_ne!(before, after);
+        assert!(!String::from_utf8_lossy(&after).contains(&rotated.access));
+        assert!(store.read(account).unwrap().access == rotated.access);
+        store.remove(account).unwrap();
+        assert!(!file.exists());
+        assert!(matches!(
+            entry(account).unwrap().get_password(),
+            Err(keyring::Error::NoEntry)
+        ));
+        store.remove(account).unwrap();
+    }
+
     #[test]
     fn credential_binding_rejects_account_swap() {
         let mut account = Account::new("one", Kind::Chatgpt);
