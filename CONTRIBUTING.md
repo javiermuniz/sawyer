@@ -50,6 +50,17 @@ cargo test --workspace --locked
 
 If you change dependencies, update `Cargo.lock`. Include the updated `Cargo.lock` in your commit.
 
+### Linux Secret Service check
+
+Use a host with `dbus-run-session` and `gnome-keyring-daemon`. The driver creates a temporary home and a private bus. It uses a synthetic account without contacting a provider. To check upgrades, replace `target/debug/sawyer` in the last command with the previous executable.
+
+```sh
+cargo build --locked -p sawyer-cli --bin sawyer
+tests=$(cargo test --locked -p sawyer-cli --bin sawyer --no-run --message-format=json |
+  jq -r 'select(.target.name == "sawyer" and .profile.test and .executable) | .executable')
+python3 -IB crates/cli/tests/support/secret_service.py target/debug/sawyer "$tests"
+```
+
 ## Coding rules
 
 - Do not use bare `.unwrap()` in non-test code. The workspace lint denies `unwrap_used` outside tests.

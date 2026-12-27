@@ -44,7 +44,6 @@ reqwest = { workspace = true }
 # Base64 for inline image attachments expanded from `@file` mentions.
 base64 = { workspace = true }
 ring = "0.17.14"
-keyring = { version = "3.6.3", features = ["apple-native", "windows-native", "async-secret-service", "async-io", "crypto-rust"] }
 # `unstable-rendered-line-info` exposes `Paragraph::line_count`, used to pin the
 # transcript scroll to the bottom by wrapped-row count (not logical lines).
 ratatui = { version = "0.30.2", default-features = false, features = [
@@ -71,6 +70,13 @@ libc = { workspace = true }
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 clipboard-win = "5.4"
+
+[target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd"))'.dependencies]
+keyring-core = "1.1.1"
+zbus-secret-service-keyring-store = { version = "2.0.0", features = ["crypto-rust"] }
+
+[target.'cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd")))'.dependencies]
+keyring = { version = "3.6.3", features = ["apple-native", "windows-native"] }
 
 [dev-dependencies]
 quint-connect = "0.1.2"
