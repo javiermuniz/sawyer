@@ -1409,19 +1409,25 @@ fn model() -> Model {
     }
 }
 
-fn app_with(items: Vec<Item>) -> App {
+fn launch_app() -> App {
     let m = model();
-    let mut app = App::new(AppInit {
+    App::new(AppInit {
         models: vec![m.clone()],
         model: m,
         thinking: None,
+        source_label: "personal (anthropic)".into(),
+        git_branch: Some("main"),
         cwd: "/w".into(),
         cwd_path: std::path::PathBuf::from("/w"),
         session_name: None,
         initial_messages: &[],
         skills: &[],
         enable_skill_commands: true,
-    });
+    })
+}
+
+fn app_with(items: Vec<Item>) -> App {
+    let mut app = launch_app();
     app.items = items;
     app
 }
@@ -1948,23 +1954,171 @@ fn drain_to_scrollback_reemits_all_on_width_change() {
 }
 
 #[test]
-fn context_clear_erases_committed_rows_and_redraws_only_the_notice() {
-    let mut app = app_with(vec![Item::System("old conversation".into())]);
+fn launch_mark_uses_half_blocks_and_theme_colors() {
+    use ratatui::widgets::{Widget, Wrap};
+    use theme::ThemeKind::{Ansi, Dark, Light};
+
+    let app = launch_app();
+    let [Item::Header(header)] = app.items.as_slice() else {
+        panic!("missing launch header");
+    };
+    let paper = Color::Rgb(0xf7, 0xf5, 0xee);
+    let ink = Color::Rgb(0x16, 0x19, 0x22);
+    for (kind, outline, title) in [
+        (Dark, paper, Color::Rgb(0xc8, 0xf5, 0x60)),
+        (Light, ink, Color::Rgb(0x1c, 0x5c, 0x2e)),
+        (Ansi, Color::White, Color::Green),
+    ] {
+        let mut rows = Vec::new();
+        header.render(80, &kind.palette().header, &mut rows);
+        let mut buf = Buffer::empty(Rect::new(0, 0, 80, rows.len() as u16));
+        Paragraph::new(rows)
+            .wrap(Wrap { trim: false })
+            .render(buf.area, &mut buf);
+        let color = |rgb, ansi| if kind == Ansi { ansi } else { rgb };
+        let blue = color(Color::Rgb(0x2f, 0x5d, 0xff), Color::Blue);
+        let yellow = color(Color::Rgb(0xff, 0xd8, 0x4d), Color::Yellow);
+        let green = color(Color::Rgb(0xc8, 0xf5, 0x60), Color::Green);
+        let black = color(ink, Color::Black);
+        let red = color(Color::Rgb(0xf0, 0x5d, 0x68), Color::Red);
+        for (x, y, glyph, fg, bg) in [
+            (0, 0, "▄", outline, Color::Reset),
+            (1, 0, "▀", outline, yellow),
+            (16, 0, " ", Color::Reset, Color::Reset),
+            (0, 1, "█", outline, Color::Reset),
+            (2, 1, "▀", red, yellow),
+            (5, 1, "▀", blue, yellow),
+            (8, 1, "▀", black, yellow),
+            (16, 1, "█", blue, Color::Reset),
+            (2, 2, "▀", black, green),
+            (6, 4, "▀", black, color(paper, Color::White)),
+            (1, 6, "▀", outline, Color::Reset),
+            (2, 6, "▀", outline, blue),
+            (10, 6, "█", blue, Color::Reset),
+        ] {
+            let cell = &buf[(2 + x, 1 + y)];
+            assert_eq!(
+                (cell.symbol(), cell.fg, cell.bg),
+                (glyph, fg, bg),
+                "{kind:?} ({x},{y})"
+            );
+        }
+        assert_eq!(buf[(23, 2)].fg, title);
+        assert!(buf[(23, 2)].modifier.contains(Modifier::BOLD));
+        for y in 3..=5 {
+            assert!(buf[(23, y)].modifier.contains(Modifier::DIM));
+        }
+        assert_eq!(buf[(2, 9)].fg, theme::WARNING);
+        assert!(buf[(2, 9)].modifier.contains(Modifier::DIM));
+    }
+}
+
+#[test]
+fn launch_header_reflows_at_49_columns_and_wraps_the_warning() {
+    let app = launch_app();
+    let mut cache = TranscriptCache::default();
+    let metadata = [
+        concat!("Sawyer ", env!("CARGO_PKG_VERSION")),
+        "personal (anthropic)",
+        "m",
+        "/w (main)",
+    ];
+    let (wide, reset) = drain_to_scrollback(&app, &mut cache, 49);
+    assert!(!reset);
+    assert_eq!(wide[0].width(), 0);
+    for row in &wide[1..=7] {
+        let text = line_text(row);
+        assert!(text.starts_with("  "));
+        assert_eq!(
+            text.chars()
+                .skip(2)
+                .take(17)
+                .filter(|c| "▀▄█ ".contains(*c))
+                .count(),
+            17
+        );
+    }
+    for (row, text) in wide[2..=5].iter().zip(metadata) {
+        assert_eq!(
+            line_text(row).chars().skip(19).collect::<String>(),
+            format!("    {text}")
+        );
+    }
+    assert_eq!(wide[8].width(), 0);
+    let (narrow, reset) = drain_to_scrollback(&app, &mut cache, 48);
+    assert!(reset);
+    assert_eq!(narrow[0].width(), 0);
+    for (row, text) in narrow[1..=4].iter().zip(metadata) {
+        assert_eq!(line_text(row), format!("  {text}"));
+    }
+    assert_eq!(narrow[5].width(), 0);
+    assert_eq!(narrow.last().unwrap().width(), 0);
+    let warning = &narrow[6..narrow.len() - 1];
+    let mut words = Vec::new();
+    for (i, row) in warning.iter().enumerate() {
+        let prefix = if i == 0 { "  ⚠ " } else { "    " };
+        words.push(line_text(row).strip_prefix(prefix).unwrap().to_owned());
+    }
+    assert_eq!(
+        words.join(" "),
+        crate::banner::SAFETY_WARNING_LINES.join(" ")
+    );
+    assert_eq!(drain_to_scrollback(&app, &mut cache, 49), (wide, true));
+    assert_eq!(drain_to_scrollback(&app, &mut cache, 49), (vec![], false));
+}
+
+#[test]
+fn launch_header_fits_graphemes_and_keeps_metadata_on_single_rows() {
+    let mut app = launch_app();
+    app.model.id = "a👩‍💻界abc".into();
+    app.cwd = format!("\x1b[31mrepo\x1b[0m\n{}", "x".repeat(30));
+    app.context_cleared(None);
+    let mut rows = Vec::new();
+    for width in 1..=80 {
+        rows.clear();
+        render_item_at(&app.items[0], false, width, &mut rows);
+        assert!(rows.iter().all(|row| row.width() <= width), "width {width}");
+        if width == 6 {
+            assert_eq!(line_text(&rows[1]), "  Saw…");
+            assert_eq!(line_text(&rows[3]), "  a👩‍💻…");
+        }
+        if width == 49 {
+            let directory = line_text(&rows[5]).chars().skip(23).collect::<String>();
+            assert_eq!(directory, format!("repo {}…", "x".repeat(20)));
+        }
+    }
+}
+
+#[test]
+fn clear_and_new_reemit_the_header_and_notice_even_at_the_same_item_count() {
+    let mut app = launch_app();
+    app.items.push(Item::System("old conversation".into()));
     let mut cache = TranscriptCache::default();
     let (before, _) = drain_to_scrollback(&app, &mut cache, 80);
-    assert!(line_text(&before[0]).contains("old conversation"));
+    assert!(line_text(&before[5]).ends_with("/w (main)"));
+    assert!(line_text(before.last().unwrap()).contains("old conversation"));
 
-    // The notice replaces one item, so the renderer cannot rely on a shorter list.
-    app.context_cleared();
+    app.model.id = "changed".into();
+    app.thinking = Some(sawyer_ai::ThinkingLevel::High);
+    app.context_cleared(Some("feature"));
     let (after, reset) = drain_to_scrollback(&app, &mut cache, 80);
-    assert!(reset, "erase the terminal before inserting the notice");
-    assert_eq!(after.len(), 1);
-    assert!(line_text(&after[0]).contains("context cleared"));
+    assert!(reset, "erase the terminal on /clear");
+    assert!(line_text(&after[4]).ends_with("changed (high)"));
+    assert!(line_text(&after[5]).ends_with("/w (feature)"));
+    assert!(line_text(&after[9]).starts_with("  ⚠ "));
+    assert_eq!(line_text(after.last().unwrap()), "  · context cleared");
     assert_eq!(drain_to_scrollback(&app, &mut cache, 80), (vec![], false));
 
-    let (resized, reset) = drain_to_scrollback(&app, &mut cache, 60);
-    assert!(reset);
-    assert_eq!(resized, after);
+    app.thinking = None;
+    app.new_session_opened(None);
+    let (new, reset) = drain_to_scrollback(&app, &mut cache, 80);
+    assert!(!reset, "keep native scrollback on /new");
+    assert_eq!(new.len(), after.len());
+    assert!(line_text(&new[4]).ends_with("changed"));
+    assert!(line_text(&new[5]).ends_with("/w"));
+    assert!(line_text(&new[9]).starts_with("  ⚠ "));
+    assert_eq!(line_text(new.last().unwrap()), "  · new session");
+    assert_eq!(drain_to_scrollback(&app, &mut cache, 80), (vec![], false));
 }
 
 #[test]

@@ -26,6 +26,7 @@ use sawyer_tools::AskBroker;
 use super::ask::AskState;
 use super::commands::{self, Command};
 use super::editor::Editor;
+use super::header::Header;
 use super::markdown;
 use super::tool_format::{format_tool_call, oneline, rel_path, tool_phase_verb};
 use crate::modes::list_select::{self, ListSelect, MatchMode, Selection};
@@ -157,6 +158,8 @@ pub enum ToolDetail {
 /// One rendered transcript entry. Assistant/diff/thinking entries cache their
 /// styled lines (rendered once at finalize) so redraws are cheap.
 pub enum Item {
+    /// Keep launch metadata stable when the terminal width changes.
+    Header(Header),
     User(String),
     /// Incoming peer agent message or delivery failure notice.
     AgentMessage(super::ingress::HostMessage),
@@ -218,9 +221,7 @@ pub enum Item {
     /// — the git-log-style `/tree` graph, built by the IO shell via
     /// `tree::tree_graph_lines`.
     Tree(Vec<Line<'static>>),
-    /// A prominent startup warning (e.g. the safety/trust banner), rendered
-    /// distinctly so the user actually sees it (it used to go to stderr, which
-    /// the alt-screen hides).
+    /// A startup or runtime diagnostic.
     Warning(String),
     Error(String),
     /// Completion notification box for a finished background sub-agent.
@@ -607,6 +608,8 @@ pub struct AppInit<'a> {
     pub models: Vec<Model>,
     pub model: Model,
     pub thinking: Option<ThinkingLevel>,
+    pub source_label: String,
+    pub git_branch: Option<&'a str>,
     pub cwd: String,
     pub cwd_path: PathBuf,
     pub session_name: Option<String>,
@@ -621,7 +624,10 @@ pub struct App {
     pub models: Vec<Model>,
     pub model: Model,
     pub thinking: Option<ThinkingLevel>,
+    source_label: String,
     pub items: Vec<Item>,
+    /// A successful `/new` starts a fresh transcript but keeps native scrollback.
+    pub(super) session_generation: u64,
     /// Changes when a successful `/clear` must erase already-displayed rows.
     pub(super) clear_generation: u64,
     /// Active streaming turn state (`None` when idle).
@@ -699,6 +705,8 @@ impl App {
             models,
             model,
             thinking,
+            source_label,
+            git_branch,
             cwd,
             cwd_path,
             session_name,
@@ -724,7 +732,9 @@ impl App {
             models,
             model,
             thinking,
+            source_label,
             items: Vec::new(),
+            session_generation: 0,
             clear_generation: 0,
             active_turn: None,
             subagents: Vec::new(),
@@ -765,20 +775,26 @@ impl App {
             queued_held: false,
             emit_fleet_osc: false,
         };
+        app.push_header(git_branch);
         for (message, nested) in initial_messages {
             app.seed_message(message, nested);
         }
-        if app.items.is_empty() {
-            app.items.push(Item::System(
-                "sawyer — type a message and press Enter. /help for commands, Ctrl-D to quit."
-                    .to_string(),
-            ));
-        }
-        app.items.insert(
-            0,
-            Item::Warning(crate::banner::SAFETY_WARNING_LINES.join("\n")),
-        );
         app
+    }
+
+    fn push_header(&mut self, git_branch: Option<&str>) {
+        let with_detail = |name: &str, detail: Option<&str>| match detail {
+            Some(detail) => format!("{name} ({detail})"),
+            None => name.to_owned(),
+        };
+        self.items.push(Item::Header(Header {
+            source: self.source_label.clone(),
+            model: with_detail(
+                &self.model.id,
+                self.thinking.map(|level| thinking_label(Some(level))),
+            ),
+            directory: with_detail(&self.cwd, git_branch),
+        }));
     }
 
     /// Return true while a turn is actively streaming.
@@ -2046,23 +2062,25 @@ impl App {
     }
 
     /// Apply the visible reset only after the session accepted the clear.
-    pub(super) fn context_cleared(&mut self) {
+    pub(super) fn context_cleared(&mut self, git_branch: Option<&str>) {
         self.clear_generation += 1;
-        self.reset_conversation();
+        self.reset_conversation(git_branch);
         self.items.push(Item::System("context cleared".into()));
     }
 
-    pub(super) fn new_session_opened(&mut self) {
-        self.reset_conversation();
+    pub(super) fn new_session_opened(&mut self, git_branch: Option<&str>) {
+        self.session_generation += 1;
+        self.reset_conversation(git_branch);
         self.close_held();
         self.session_name = None;
         self.items.push(Item::System("new session".into()));
     }
 
-    fn reset_conversation(&mut self) {
+    fn reset_conversation(&mut self, git_branch: Option<&str>) {
         self.subagents.clear();
         self.focused_subagent = None;
         self.items.clear();
+        self.push_header(git_branch);
         self.last_usage = None;
         self.last_reply = None;
         self.queued.clear();

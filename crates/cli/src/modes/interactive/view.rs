@@ -150,6 +150,7 @@ pub struct TranscriptCache {
     /// Expand-tools state last emitted into scrollback. A Ctrl-O toggle triggers
     /// a clear and full re-emit so collapsed and expanded blocks update live.
     last_expand_tools: Option<bool>,
+    session_generation: u64,
     clear_generation: u64,
 }
 
@@ -174,7 +175,11 @@ pub fn drain_to_scrollback(
     cache.clear_generation = app.clear_generation;
     cache.last_width = width;
     cache.last_expand_tools = Some(app.expand_tools);
-    if reset || app.items.len() < cache.processed {
+    if reset
+        || cache.session_generation != app.session_generation
+        || app.items.len() < cache.processed
+    {
+        cache.session_generation = app.session_generation;
         cache.logical.clear();
         cache.processed = 0;
         cache.flushed = 0;
@@ -866,7 +871,12 @@ fn render_item(item: &Item, expand_tools: bool, out: &mut Vec<Line<'static>>) {
 fn render_item_at(item: &Item, expand_tools: bool, width: usize, out: &mut Vec<Line<'static>>) {
     // The transcript uses a two-cell inset for user, assistant, and tool
     // blocks, with a decoration-free fallback for tiny panes.
-    let inset = transcript_inset(width);
+    // The launch header sets its own left padding and uses the full right edge.
+    let inset = if matches!(item, Item::Header(_)) {
+        0
+    } else {
+        transcript_inset(width)
+    };
     let start = out.len();
     let content_width = width.saturating_sub(inset * 2);
     render_item_content(item, expand_tools, content_width, out);
@@ -1079,6 +1089,7 @@ fn render_item_content(
     out: &mut Vec<Line<'static>>,
 ) {
     match item {
+        Item::Header(header) => header.render(width, &theme::palette().header, out),
         Item::AgentMessage(msg) => render_agent_message(msg, width, out),
         Item::User(text) => {
             if let Some(messages) = super::ingress::parse_agent_messages(text) {

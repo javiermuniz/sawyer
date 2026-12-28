@@ -24,6 +24,7 @@ mod commands;
 mod editor;
 mod file_complete;
 mod fleet_osc;
+mod header;
 mod held;
 mod ingress;
 mod kill_ring;
@@ -430,6 +431,8 @@ pub async fn run(opts: InteractiveOptions) -> ExitCode {
                     models,
                     model: parent.model.model.clone(),
                     thinking: parent.model.reasoning,
+                    source_label: model_catalog.display_label(),
+                    git_branch: current_branch(&cwd).as_deref(),
                     cwd: display_cwd(&cwd),
                     cwd_path: cwd.clone(),
                     session_name: header.name,
@@ -1485,7 +1488,8 @@ impl InteractiveShell {
                     self.app.running_jobs = 0;
                     self.subagent_manager.abort_all();
                     self.seen_subagents.clear();
-                    self.app.context_cleared();
+                    self.app
+                        .context_cleared(current_branch(&self.cwd).as_deref());
                     self.parent.refresh_held(&mut self.app);
                 }
                 Err(e) => self
@@ -1512,7 +1516,8 @@ impl InteractiveShell {
                         self.subagent_manager.bind_parent_session(&new);
                         self.parent.session = new;
                         self.parent.lists.new_session();
-                        self.app.new_session_opened();
+                        self.app
+                            .new_session_opened(current_branch(&self.cwd).as_deref());
                     }
                     Err(e) => self
                         .app
@@ -2356,15 +2361,17 @@ fn resolve_clipboard_paste(image: Option<ImageContent>, text: Option<String>) ->
     }
 }
 
-/// `$HOME`-relative display path (`~/…`) for the footer.
+fn current_branch(cwd: &Path) -> Option<String> {
+    cwd.ancestors().find_map(sawyer_gitdir::head_label)
+}
+
+/// `$HOME`-relative display path (`~/…`) for the TUI.
 fn display_cwd(cwd: &Path) -> String {
-    let s = cwd.to_string_lossy().to_string();
-    if let Ok(home) = std::env::var("HOME") {
-        if let Some(rest) = s.strip_prefix(&home) {
-            return format!("~{rest}");
-        }
+    match crate::config::paths::home_dir().and_then(|home| cwd.strip_prefix(home).ok()) {
+        Some(rest) if rest.as_os_str().is_empty() => "~".into(),
+        Some(rest) => Path::new("~").join(rest).to_string_lossy().into_owned(),
+        None => cwd.to_string_lossy().into_owned(),
     }
-    s
 }
 
 #[cfg(test)]

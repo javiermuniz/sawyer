@@ -71,6 +71,26 @@ impl ModelSource {
             .map(|profile| Self::Direct(Box::new(profile)))
     }
 
+    /// Show only the catalog host. Even a URL without userinfo can contain a secret in its path.
+    pub fn display_label(&self) -> String {
+        match self {
+            Self::Account(account) => {
+                let name = account.name();
+                let kind = account.kind_label();
+                if name == kind {
+                    kind.to_owned()
+                } else {
+                    format!("{name} ({kind})")
+                }
+            }
+            Self::Direct(profile) => format!("direct ({})", profile.model.provider),
+            Self::Catalog(catalog) => match catalog.display_url.host_str() {
+                Some(host) => format!("catalog ({host})"),
+                None => "catalog".into(),
+            },
+        }
+    }
+
     pub fn provider_base(&self) -> &str {
         match self {
             Self::Catalog(catalog) => catalog.provider_base(),
@@ -255,6 +275,21 @@ impl CatalogSource {
         }
         Ok(catalog.models)
     }
+}
+
+#[test]
+fn source_labels_exclude_credentials_endpoints_and_key_names() {
+    let url =
+        "https://reader:secret@catalog.example:8443/private/agent/model-catalog?key=value#frag";
+    let catalog = ModelSource::select(false, Some(url.into()), None, None, None).unwrap();
+    assert_eq!(catalog.display_label(), "catalog (catalog.example)");
+
+    let profile = serde_json::json!({
+        "api": "openai-responses", "baseUrl": "https://example.test/private",
+        "model": "fixture", "contextWindow": 100, "maxTokens": 10, "apiKeyEnv": "FIXTURE_KEY"
+    });
+    let direct = ModelSource::select(true, None, Some(&profile), None, None).unwrap();
+    assert_eq!(direct.display_label(), "direct (openai)");
 }
 
 #[tokio::test]
