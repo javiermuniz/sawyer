@@ -24,6 +24,7 @@ mod commands;
 mod editor;
 mod file_complete;
 mod fleet_osc;
+mod header;
 mod held;
 mod ingress;
 mod kill_ring;
@@ -75,11 +76,12 @@ use sawyer_agent::{
     AgentEvent,
 };
 use sawyer_ai::{
-    AssistantContent, ImageContent, InputContent, Message, Model, UserContent, UserMessage,
+    AbortSignal, AssistantContent, ImageContent, InputContent, Message, Model, UserContent,
+    UserMessage,
 };
 use sawyer_tools::ExecutionEnv;
 
-use app::{compaction_notice, Action, AgentMode, App, AppInit, Item};
+use app::{Action, AgentMode, App, AppInit, Item, NoticeTone};
 
 type InteractiveTerminal = InlineTerminal<CrosstermBackend<std::io::Stdout>>;
 
@@ -145,6 +147,7 @@ enum UiEvent {
     /// A new state of a nested call of the run.
     Nested(Box<sawyer_agent::composition::NestedToolCall>),
     PromptDone,
+    CompactionDone(ManualCompactionOutcome),
     JobsChanged,
     /// A background model-catalog refresh finished.
     ModelsRefreshed(Vec<Model>),
@@ -158,6 +161,57 @@ enum UiEvent {
     SubagentCompleted(Vec<sawyer_subagents::SubagentRecord>),
     /// A realtime peer agent message pushed by the embedding host.
     HostMessage(Box<ingress::HostMessage>),
+}
+
+struct ManualCompactionTask {
+    signal: AbortSignal,
+    handle: tokio::task::JoinHandle<()>,
+    // Keep each group intact until the summary no longer depends on the checkpoint.
+    deferred_children: Vec<Vec<sawyer_subagents::SubagentRecord>>,
+}
+
+enum ManualCompactionOutcome {
+    Compacted {
+        before: usize,
+        after: usize,
+        omission: sawyer_agent::compaction::InputOmission,
+    },
+    Nothing,
+    Cancelled,
+    Failed(String),
+    RebuildFailed(String),
+}
+
+impl ManualCompactionOutcome {
+    fn apply(self, app: &mut App) {
+        app.end_manual_compaction();
+        match self {
+            Self::Compacted {
+                before,
+                after,
+                omission,
+            } => app.push_compaction_notices(
+                before,
+                after,
+                omission.omitted_messages,
+                omission.truncated_items,
+            ),
+            Self::Nothing => app
+                .items
+                .push(Item::System("nothing to compact yet".into())),
+            Self::Cancelled => {
+                app.items.push(Item::Notice {
+                    text: "compaction cancelled — full context kept".into(),
+                    tone: NoticeTone::Calm,
+                });
+                app.queued_held = !app.queued.is_empty();
+            }
+            Self::Failed(error) => app.compaction_failed(&error),
+            Self::RebuildFailed(error) => app
+                .items
+                .push(Item::Error(format!("compact rebuild failed: {error}"))),
+        }
+    }
 }
 
 /// Lifecycle phase for the background stdin reader thread.
@@ -430,6 +484,8 @@ pub async fn run(opts: InteractiveOptions) -> ExitCode {
                     models,
                     model: parent.model.model.clone(),
                     thinking: parent.model.reasoning,
+                    source_label: model_catalog.display_label(),
+                    git_branch: current_branch(&cwd).as_deref(),
                     cwd: display_cwd(&cwd),
                     cwd_path: cwd.clone(),
                     session_name: header.name,
@@ -601,6 +657,7 @@ pub async fn run(opts: InteractiveOptions) -> ExitCode {
         app,
         parent,
         active: None,
+        manual_compaction: None,
         terminal,
         view_cache: view::ViewCache::default(),
         input_gate: Arc::clone(&input_gate),
@@ -654,7 +711,10 @@ pub async fn run(opts: InteractiveOptions) -> ExitCode {
                 Ok(None) => break,
                 Err(_) => None,
             }
-        } else if shell.app.is_streaming() || shell.app.has_active_subagents() {
+        } else if shell.app.is_streaming()
+            || shell.app.is_compacting()
+            || shell.app.has_active_subagents()
+        {
             match tokio::time::timeout(
                 SPINNER_TICK,
                 tasks::next_with_jobs(&mut rx, &mut shell.active, &shell.jobs),
@@ -709,6 +769,11 @@ pub async fn run(opts: InteractiveOptions) -> ExitCode {
         }
     }
 
+    if let Some(task) = shell.manual_compaction.take() {
+        task.signal.abort();
+        task.handle.abort();
+        let _ = task.handle.await;
+    }
     if shell.terminal_error.is_none() {
         shell.finish_inline();
     }
@@ -758,6 +823,7 @@ struct InteractiveShell {
     app: App,
     parent: Parent,
     active: Option<RunStream>,
+    manual_compaction: Option<ManualCompactionTask>,
     terminal: InteractiveTerminal,
     view_cache: view::ViewCache,
     input_gate: Arc<InputGate>,
@@ -819,7 +885,7 @@ impl InteractiveShell {
     ///
     /// Return `true` when transcript or turn state changed and needs a redraw.
     fn flush_host_messages(&mut self) -> bool {
-        if self.app.queued_messages.is_empty() {
+        if self.manual_compaction.is_some() || self.app.queued_messages.is_empty() {
             self.host_steer_boundary = false;
             return false;
         }
@@ -1169,8 +1235,31 @@ impl InteractiveShell {
                 true
             }
             UiEvent::Redraw => true,
-            UiEvent::JobsChanged => {
+            UiEvent::CompactionDone(outcome) => {
+                let Some(task) = self.manual_compaction.take() else {
+                    return false;
+                };
+                outcome.apply(&mut self.app);
+                if !self.app.queued_held
+                    && !self.app.has_held_inputs
+                    && !self.app.queued.is_empty()
+                    && self.parent.flush_chips(&mut self.app, &mut self.active)
+                {
+                    self.parent
+                        .start(&mut self.app, &mut self.active, ParentTurn::Queued);
+                }
                 self.update_jobs();
+                for batch in task.deferred_children {
+                    self.complete_subagents(batch);
+                }
+                // The event loop flushes host messages after the batch.
+                true
+            }
+            UiEvent::JobsChanged => {
+                // Jobs retain their events until update_jobs drains them.
+                if self.manual_compaction.is_none() {
+                    self.update_jobs();
+                }
                 true
             }
             UiEvent::SubagentProgress(record) => {
@@ -1182,30 +1271,11 @@ impl InteractiveShell {
                 false
             }
             UiEvent::SubagentCompleted(batch) => {
-                let mut to_notify = Vec::new();
-                for record in &batch {
-                    self.seen_subagents.remove(&record.id);
-                    let consumed = record.result_consumed
-                        || self
-                            .subagent_manager
-                            .get_record_snapshot(&record.id)
-                            .is_some_and(|r| r.result_consumed);
-                    if consumed {
-                        if self.parent.expects_child(&mut self.app, record) {
-                            if self.emit_fleet_osc {
-                                fleet_osc::write_osc(&fleet_osc::osc_fleet_bytes(record));
-                            }
-                            self.app.remove_subagent(&record.id);
-                        }
-                    } else {
-                        to_notify.push(record);
-                    }
+                if let Some(task) = &mut self.manual_compaction {
+                    task.deferred_children.push(batch);
+                } else {
+                    self.complete_subagents(batch);
                 }
-                if to_notify.is_empty() {
-                    return true;
-                }
-                self.parent
-                    .deliver_children(&mut self.app, &mut self.active, &to_notify);
                 true
             }
             UiEvent::HostMessage(msg) => {
@@ -1214,6 +1284,32 @@ impl InteractiveShell {
                 }
                 true
             }
+        }
+    }
+
+    fn complete_subagents(&mut self, batch: Vec<sawyer_subagents::SubagentRecord>) {
+        let mut to_notify = Vec::new();
+        for record in &batch {
+            self.seen_subagents.remove(&record.id);
+            let consumed = record.result_consumed
+                || self
+                    .subagent_manager
+                    .get_record_snapshot(&record.id)
+                    .is_some_and(|r| r.result_consumed);
+            if consumed {
+                if self.parent.expects_child(&mut self.app, record) {
+                    if self.emit_fleet_osc {
+                        fleet_osc::write_osc(&fleet_osc::osc_fleet_bytes(record));
+                    }
+                    self.app.remove_subagent(&record.id);
+                }
+            } else {
+                to_notify.push(record);
+            }
+        }
+        if !to_notify.is_empty() {
+            self.parent
+                .deliver_children(&mut self.app, &mut self.active, &to_notify);
         }
     }
 
@@ -1485,7 +1581,8 @@ impl InteractiveShell {
                     self.app.running_jobs = 0;
                     self.subagent_manager.abort_all();
                     self.seen_subagents.clear();
-                    self.app.context_cleared();
+                    self.app
+                        .context_cleared(current_branch(&self.cwd).as_deref());
                     self.parent.refresh_held(&mut self.app);
                 }
                 Err(e) => self
@@ -1512,7 +1609,8 @@ impl InteractiveShell {
                         self.subagent_manager.bind_parent_session(&new);
                         self.parent.session = new;
                         self.parent.lists.new_session();
-                        self.app.new_session_opened();
+                        self.app
+                            .new_session_opened(current_branch(&self.cwd).as_deref());
                     }
                     Err(e) => self
                         .app
@@ -1520,40 +1618,54 @@ impl InteractiveShell {
                         .push(Item::Error(format!("new session failed: {e}"))),
                 }
             }
-            Action::Compact => {
-                if self.parent.session.location.is_some() {
-                    let composition = &self.parent.session.composition;
-                    match composition
-                        .compact_idle(
-                            &self.app.model,
-                            &sawyer_agent::CompactionSettings::default(),
-                            None,
-                        )
-                        .await
-                    {
-                        Ok(Some(result)) => match self.parent.messages() {
-                            Ok(messages) => self.app.items.push(compaction_notice(
-                                result.tokens_before,
-                                sawyer_agent::estimate_context_tokens(&messages),
-                            )),
-                            Err(error) => self
-                                .app
-                                .items
-                                .push(Item::Error(format!("compact rebuild failed: {error}"))),
-                        },
-                        Ok(None) => self
-                            .app
-                            .items
-                            .push(Item::System("nothing to compact yet".into())),
-                        Err(e) => self
-                            .app
-                            .items
-                            .push(Item::Error(format!("compact failed: {e}"))),
-                    }
-                } else {
+            Action::Compact(instructions) => {
+                if self.parent.session.location.is_none() {
                     self.app
                         .items
                         .push(Item::System("no session to compact".into()));
+                    return;
+                }
+                let composition = self.parent.session.composition.clone();
+                let model = self.app.model.clone();
+                let settings = self.parent.compaction;
+                let tx = self.tx.clone();
+                let signal = AbortSignal::new();
+                let cancel = signal.clone();
+                self.app.start_manual_compaction();
+                let handle = tokio::spawn(async move {
+                    let result = composition
+                        .compact_idle_with_signal(
+                            &model,
+                            &settings,
+                            instructions.as_deref(),
+                            Some(signal.clone()),
+                        )
+                        .await;
+                    // A late Esc cannot undo a committed summary.
+                    let outcome = match result {
+                        Ok(Some(result)) => match parent::messages(&composition) {
+                            Ok(messages) => ManualCompactionOutcome::Compacted {
+                                before: result.tokens_before,
+                                after: sawyer_agent::estimate_context_tokens(&messages),
+                                omission: result.omission,
+                            },
+                            Err(error) => ManualCompactionOutcome::RebuildFailed(error),
+                        },
+                        _ if signal.aborted() => ManualCompactionOutcome::Cancelled,
+                        Ok(None) => ManualCompactionOutcome::Nothing,
+                        Err(error) => ManualCompactionOutcome::Failed(error.to_string()),
+                    };
+                    let _ = tx.send(UiEvent::CompactionDone(outcome));
+                });
+                self.manual_compaction = Some(ManualCompactionTask {
+                    signal: cancel,
+                    handle,
+                    deferred_children: Vec::new(),
+                });
+            }
+            Action::CancelCompaction => {
+                if let Some(task) = &self.manual_compaction {
+                    task.signal.abort();
                 }
             }
             Action::CopyLast(text) => {
@@ -1674,7 +1786,7 @@ impl InteractiveShell {
                 }
             }
             Action::Export(path) => {
-                let markdown = match self.parent.messages() {
+                let markdown = match parent::messages(&self.parent.session.composition) {
                     Ok(messages) => transcript_markdown(&messages),
                     Err(e) => {
                         self.app
@@ -2356,15 +2468,17 @@ fn resolve_clipboard_paste(image: Option<ImageContent>, text: Option<String>) ->
     }
 }
 
-/// `$HOME`-relative display path (`~/…`) for the footer.
+fn current_branch(cwd: &Path) -> Option<String> {
+    cwd.ancestors().find_map(sawyer_gitdir::head_label)
+}
+
+/// `$HOME`-relative display path (`~/…`) for the TUI.
 fn display_cwd(cwd: &Path) -> String {
-    let s = cwd.to_string_lossy().to_string();
-    if let Ok(home) = std::env::var("HOME") {
-        if let Some(rest) = s.strip_prefix(&home) {
-            return format!("~{rest}");
-        }
+    match crate::config::paths::home_dir().and_then(|home| cwd.strip_prefix(home).ok()) {
+        Some(rest) if rest.as_os_str().is_empty() => "~".into(),
+        Some(rest) => Path::new("~").join(rest).to_string_lossy().into_owned(),
+        None => cwd.to_string_lossy().into_owned(),
     }
-    s
 }
 
 #[cfg(test)]

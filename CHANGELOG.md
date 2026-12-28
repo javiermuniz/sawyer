@@ -1,10 +1,11 @@
 # Changelog
 
-## Unreleased
-
 ## 0.2.2
 
-- Updated Sawyer Runtime to [0.5.1](https://github.com/javiermuniz/sawyer-runtime/tree/d80672d9fbea7719af0d9daba6f0b6c901d511f6).
+- Sawyer now uses `read`, `bash`, `edit`, and `write` for local work by default. Use `--tools` to select `ls`, `find`, or `grep` explicitly. Plan mode and restricted shells retain native search.
+- Child agents now honor `--read-only-bash` even when they can edit files.
+- Updated the Linux Secret Service client to use `zbus` 6.9.0 for [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724). Existing account files and keyring entries keep their format.
+- Updated Sawyer Runtime to [0.5.1](https://github.com/javiermuniz/sawyer-runtime/tree/v0.5.1).
 - Sawyer now appends call description instructions once to the system prompt when tools are available. Each tool still requires a description.
 - Shortened the seven local tool definitions sent to the model. The `grep` description now reflects its existing behavior: it searches dotfiles but skips `.git`.
 - Shortened the default system prompt and the edit instructions. Custom prompts still replace the default prompt body.

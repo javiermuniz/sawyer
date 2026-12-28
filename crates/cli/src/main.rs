@@ -783,6 +783,10 @@ async fn run(mut opts: Opts, setup: Option<modes::acp::server::Setup>) -> ExitCo
             }
         }
     }
+    // Child permissions include permitted search tools for read-only agents.
+    let permitted_names: Vec<_> = tools.iter().map(|t| t.name().to_string()).collect();
+    let local_mode = tool_selection.local_mode();
+    let plan_search = local_mode.take_plan_search(&mut tools);
     let tool_names: Vec<_> = tools.iter().map(|t| t.name().to_string()).collect();
     // Experimental code mode. Each tool call of a script is a nested call of
     // the run, with its own authorization. Thus a script can call a tool that
@@ -806,22 +810,21 @@ async fn run(mut opts: Opts, setup: Option<modes::acp::server::Setup>) -> ExitCo
             None
         }
     };
-    if !want_interactive
-        && setup.is_none()
-        && banner::acts_without_asking(&tool_names, agent_allowed)
-    {
-        for (index, line) in banner::SAFETY_WARNING_LINES.iter().enumerate() {
-            let label = if index == 0 { "warning:" } else { "        " };
-            output.diagnostic(format_args!("{label} {line}"));
-        }
-    }
-    output.diagnostic(format_args!(
-        "using model '{}' via {provider_base}",
-        request.model.id
-    ));
     let parent_path = opened.location.as_ref().map(|l| l.path.as_path());
-    if let Some(path) = parent_path {
-        output.diagnostic(format_args!("session {}", path.display()));
+    if !want_interactive {
+        if setup.is_none() && banner::acts_without_asking(&tool_names, agent_allowed) {
+            for (index, line) in banner::SAFETY_WARNING_LINES.iter().enumerate() {
+                let label = if index == 0 { "warning:" } else { "        " };
+                output.diagnostic(format_args!("{label} {line}"));
+            }
+        }
+        output.diagnostic(format_args!(
+            "using model '{}' via {provider_base}",
+            request.model.id
+        ));
+        if let Some(path) = parent_path {
+            output.diagnostic(format_args!("session {}", path.display()));
+        }
     }
 
     let context_files = if opts.no_context_files {
@@ -925,7 +928,7 @@ async fn run(mut opts: Opts, setup: Option<modes::acp::server::Setup>) -> ExitCo
     // Child workers have no editor callback. Deny tools that would require an unanswered permission request.
     let parent_tool_cap = if setup.is_some() {
         Some(
-            tool_names
+            permitted_names
                 .iter()
                 .filter(|name| {
                     (opts.skip_permissions || opts.allow_tools.contains(name))
@@ -935,7 +938,7 @@ async fn run(mut opts: Opts, setup: Option<modes::acp::server::Setup>) -> ExitCo
                 .collect(),
         )
     } else {
-        caps_children.then(|| tool_names.clone())
+        caps_children.then_some(permitted_names)
     };
     let subagent_manager = child_manager::build(child_manager::LaunchInputs {
         registry,
@@ -953,6 +956,7 @@ async fn run(mut opts: Opts, setup: Option<modes::acp::server::Setup>) -> ExitCo
         enabled_models: settings.enabled_models.as_deref(),
         system_policy,
         parent_tool_cap,
+        local_mode,
     });
     if agent_allowed {
         child_manager::attach(&mut tools, &subagent_manager);
@@ -961,7 +965,7 @@ async fn run(mut opts: Opts, setup: Option<modes::acp::server::Setup>) -> ExitCo
     let scripts = exec
         .is_some()
         .then(|| settings_manager.script_selector().clone());
-    let mut tools = tools::RunTools::new(tools, scripts);
+    let mut tools = tools::RunTools::new(tools, scripts).with_plan_search(plan_search);
     if exec.is_some() {
         // The full output of a script stays for a fixed time.
         if let Some(dir) = &script_options.output_dir {

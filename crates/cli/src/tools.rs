@@ -13,7 +13,7 @@ use sawyer_agent::native_configuration::{NativeTools, BUILD_LIST, PLAN_LIST};
 use sawyer_codemode::{ExecTool, Options, QuickJsEngine, ScriptEngine, ScriptSelector, EXEC};
 use sawyer_runtime_host::controller::{ToolList, Withheld};
 use sawyer_tools::ExecutionEnv;
-use sawyer_tools::{native_tool::SelectedTool, AgentTool, ReadOnlyBashTool};
+use sawyer_tools::{native_tool::SelectedTool, AgentTool, LocalToolMode, ReadOnlyBashTool};
 use sawyer_tools::{AskBroker, AskUserTool};
 
 /// Ordered tool candidates before launch discovery. A remote name has no
@@ -122,6 +122,16 @@ impl ToolSelection {
                 .exclude
                 .as_ref()
                 .is_some_and(|exclude| exclude.iter().any(|item| item == name))
+    }
+
+    pub fn local_mode(&self) -> LocalToolMode {
+        if self.read_only_bash {
+            LocalToolMode::ReadOnlyBash
+        } else if self.allow.is_some() {
+            LocalToolMode::Explicit
+        } else {
+            LocalToolMode::Default
+        }
     }
 
     /// True when the CLI explicitly narrowed built-in tools or enabled read-only bash.
@@ -294,7 +304,7 @@ fn withheld_reason(plan: bool, name: &str) -> String {
     } else {
         format!(
             "Plan mode is not active, so the tool `{name}` is not available. Build mode is \
-             active, and it has the full tools."
+             active. Use the tools available in build mode."
         )
     }
 }
@@ -316,6 +326,7 @@ struct Scripts {
 #[derive(Clone)]
 pub struct RunTools {
     tools: Vec<SelectedTool>,
+    plan_search: Vec<SelectedTool>,
     /// `None`: this process has no `exec` tool.
     scripts: Option<Scripts>,
     /// The limits and the output directory of each `exec` tool.
@@ -333,8 +344,16 @@ impl RunTools {
         });
         Self {
             tools,
+            plan_search: Vec::new(),
             scripts,
             options: Options::default(),
+        }
+    }
+
+    pub fn with_plan_search(self, plan_search: Vec<SelectedTool>) -> Self {
+        Self {
+            plan_search,
+            ..self
         }
     }
 
@@ -355,6 +374,7 @@ impl RunTools {
         let selector = ScriptSelector::of_native(permits);
         Self {
             tools,
+            plan_search: Vec::new(),
             scripts: Some(Scripts { selector, engine }),
             options: Options::default(),
         }
@@ -370,16 +390,18 @@ impl RunTools {
         )
     }
 
-    /// The tools of build mode: the full list.
+    /// The tools of build mode.
     pub fn agent(&self) -> Vec<SelectedTool> {
         let mut tools = self.tools.clone();
         tools.extend(self.exec(&self.tools));
         tools
     }
 
-    /// The tools of plan mode: the read-only view of the full list.
+    /// Include permitted native search in both the direct and script views of plan mode.
     pub fn plan(&self, env: Arc<dyn ExecutionEnv>) -> Vec<SelectedTool> {
-        sawyer_tools::plan_mode_tools(&self.tools, env, |view| self.exec(view))
+        let mut tools = self.tools.clone();
+        tools.extend_from_slice(&self.plan_search);
+        sawyer_tools::plan_mode_tools(&tools, env, |view| self.exec(view))
     }
 
     /// The tool list of a mode, for a session whose mode can change during
@@ -558,7 +580,7 @@ mod tests {
     }
 
     #[test]
-    fn default_keeps_all() {
+    fn default_keeps_all_candidates_before_mode_selection() {
         let selection = ToolSelection::default();
         let kept = select_tools(builtins(), &selection, test_env());
         assert!(!bash_is_read_only(&kept));
@@ -658,9 +680,40 @@ mod tests {
             .collect()
     }
 
+    #[test]
+    fn search_follows_mode_and_never_restores_excluded_tools() {
+        let selection = ToolSelection {
+            exclude: Some(parse_csv("grep")),
+            ..Default::default()
+        };
+        let mut tools = bound(&selection);
+        let search = selection.local_mode().take_plan_search(&mut tools);
+        let process =
+            RunTools::new(tools, Some(ScriptSelector::default())).with_plan_search(search);
+        for (plan, expected) in [
+            (false, "read,write,edit"),
+            (true, "read,ls,find"),
+            (false, "read,write,edit"),
+        ] {
+            let view = if plan {
+                process.plan(test_env())
+            } else {
+                process.agent()
+            };
+            assert_eq!(script_api_of(&view, &LOCAL).unwrap().join(","), expected);
+            for name in ["ls", "find", "grep"] {
+                assert_eq!(
+                    view.iter().any(|t| t.name() == name),
+                    plan && name != "grep"
+                );
+            }
+        }
+    }
+
     /// The script API of the `exec` tool that code mode adds, if any.
     fn script_api(code_mode: bool, selection: &ToolSelection) -> Option<String> {
-        let tools = bound(selection);
+        let mut tools = bound(selection);
+        selection.local_mode().take_plan_search(&mut tools);
         let tool = code_mode_tool(
             code_mode,
             selection,
@@ -796,19 +849,21 @@ mod tests {
     #[test]
     fn code_mode_exposes_only_selected_tools_of_the_script_api() {
         let all = ToolSelection::default();
-        // `bash` is selected, and it is not in the script API.
+        // Scripts cannot call Bash. Search tools require an explicit selection or a restricted shell.
+        assert_eq!(script_api(true, &all).as_deref(), Some("read,write,edit"));
+        let restricted = ToolSelection {
+            read_only_bash: true,
+            ..Default::default()
+        };
         assert_eq!(
-            script_api(true, &all).as_deref(),
+            script_api(true, &restricted).as_deref(),
             Some("read,ls,find,grep,write,edit")
         );
         let excluded = ToolSelection {
             exclude: Some(vec!["grep".into(), "ls".into(), "write".into()]),
             ..Default::default()
         };
-        assert_eq!(
-            script_api(true, &excluded).as_deref(),
-            Some("read,find,edit")
-        );
+        assert_eq!(script_api(true, &excluded).as_deref(), Some("read,edit"));
         let listed = ToolSelection {
             allow: Some(vec!["read".into(), "bash".into(), EXEC.into()]),
             ..Default::default()
@@ -893,10 +948,7 @@ mod tests {
         assert!(tools
             .iter()
             .all(|tool| host_approves(true, false, &[], tool.name())));
-        assert_eq!(
-            script_api(true, &all).as_deref(),
-            Some("read,ls,find,grep,write,edit")
-        );
+        assert_eq!(script_api(true, &all).as_deref(), Some("read,write,edit"));
     }
 
     #[test]

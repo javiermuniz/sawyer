@@ -18,7 +18,7 @@ use sawyer_agent::native_session::{ChildHistory, OpenedSession};
 use sawyer_ai::{AbortSignal, Message, Model, ThinkingLevel, UserContent, UserMessage};
 use sawyer_skills::PreloadedSkill;
 use sawyer_tools::native_tool::{RemoteTool, SelectedTool};
-use sawyer_tools::{ExecutionEnv, NativeEnv, ToolProgressSender};
+use sawyer_tools::{ExecutionEnv, LocalToolMode, NativeEnv, ToolProgressSender};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::Notify;
 
@@ -128,6 +128,7 @@ pub struct SubagentManager {
     /// When set, caps every spawned child to a subset of the parent's permitted
     /// tool names so a read-only parent cannot spawn a write-capable child.
     parent_tool_cap: Option<Vec<String>>,
+    local_mode: LocalToolMode,
     excluded_env: Option<String>,
     registry: AgentRegistry,
     env: Arc<dyn ExecutionEnv>,
@@ -299,6 +300,12 @@ impl SubagentManager {
         self
     }
 
+    /// Apply the parent's tool selection and Bash restrictions to child sessions.
+    pub fn with_local_mode(mut self, mode: LocalToolMode) -> Self {
+        self.local_mode = mode;
+        self
+    }
+
     /// Configure standalone local tools with the parent credential policy.
     pub fn with_local_tools(mut self, key_env: Option<&str>) -> Self {
         self.remote_tools.clear();
@@ -314,6 +321,7 @@ impl SubagentManager {
             registry: config.registry,
             remote_tools: HashMap::new(),
             parent_tool_cap: None,
+            local_mode: LocalToolMode::Default,
             excluded_env: None,
             env: config.env,
             cwd: config.cwd,
@@ -744,10 +752,11 @@ impl SubagentManager {
             .clone()
             .unwrap_or_else(|| BUILTIN_TOOL_NAMES.iter().map(|s| s.to_string()).collect());
         let disallowed = resolved.config.disallowed_tools.clone().unwrap_or_default();
-        let tools = scoped_child_tools(
+        let mut tools = scoped_child_tools(
             &tool_names,
             &disallowed,
             self.parent_tool_cap.as_deref(),
+            self.local_mode == LocalToolMode::ReadOnlyBash,
             child_env.clone(),
             &self.remote_tools,
         );
@@ -764,6 +773,9 @@ impl SubagentManager {
         let read_only = !tools
             .iter()
             .any(|t| t.name() == "write" || t.name() == "edit");
+        if !read_only && resolved.config.builtin_tool_names.is_none() {
+            self.local_mode.take_plan_search(&mut tools);
+        }
         // Memory resolves against the project cwd so it persists after worktree teardown.
         let memory_block = self
             .memory_block_for(&resolved.config, resolved.memory, read_only, &self.cwd)

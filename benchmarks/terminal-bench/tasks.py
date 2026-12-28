@@ -22,9 +22,11 @@ from harbor.models.task.task import Task
 from harbor.models.trial.paths import TrialPaths
 from harbor.verifier.verifier import Verifier
 
+from grader_inputs import HTML, check_execution, inputs, stage_html
+from grader_policy import grader_flags
 from worker import cleanup, docker
 
-WORKDIRS = ('/work', '/app', '/app/personal-site')
+WORKDIRS = ('/work', '/app', '/app/personal-site', '/workspace')
 IMAGE_ENV = {'PATH', 'LANG', 'LC_ALL', 'DEBIAN_FRONTEND', 'TZ', 'PYTHON_VERSION', 'PYTHON_SHA256',
              'PYTHONDONTWRITEBYTECODE', 'PYTHONUNBUFFERED', 'PYTHONPATH', 'VIRTUAL_ENV', 'UV_OFFLINE',
              'UV_CACHE_DIR', 'UV_PYTHON_DOWNLOADS', 'PIP_NO_INDEX'}
@@ -39,6 +41,7 @@ class TaskSpec:
     cpus: int
     workdir: str = '/work'
     storage_mb: int | None = None
+    internet: bool = False
 
 
 def task_digest(task_dir: Path) -> str:
@@ -87,8 +90,8 @@ def _load(task_dir, digest, image):
     if legacy:
         if type(env['allow_internet']) is not bool or (env['allow_internet'] and not image):
             raise ValueError('Legacy internet tasks require an explicit offline image pin')
-    elif env.get('network_mode') != 'no-network' or 'allow_internet' in env:
-        raise ValueError('Only offline tasks are supported')
+    elif env.get('network_mode') not in ('no-network', 'public') or 'allow_internet' in env:
+        raise ValueError('Unknown network requirement')
     if any('compose' in p.name.lower() for p in (task_dir / 'environment').rglob('*')):
         raise ValueError('Compose tasks are unsupported')
     task = Task(task_dir)
@@ -99,7 +102,7 @@ def _load(task_dir, digest, image):
         raise ValueError('Expected a single Linux filesystem task')
     for phase in ('agent', 'verifier'):
         seconds = raw[phase].get('timeout_sec')
-        if type(seconds) not in (float, int) or not 1 <= seconds <= 3600 or seconds != int(seconds):
+        if type(seconds) not in (float, int) or not 1 <= seconds or seconds != int(seconds):
             raise ValueError('Expected a bounded timeout in whole seconds')
     for field, minimum, maximum in [('cpus', 1, 8), ('memory_mb', 128, 16384), ('storage_mb', 1, 102400)]:
         value = env.get(field, minimum)
@@ -170,19 +173,21 @@ class _Grader:
 
     os = TaskOS.LINUX
 
-    def __init__(self):
+    def __init__(self, digest):
+        self.digest = digest
         self.name = 'sawyer-grader-' + uuid.uuid4().hex
 
-    def start(self, spec, image, workspace, root):
+    def start(self, spec, image, workspace, root, flags):
         memory = f'{spec.memory_mb}m'
-        docker('create', '--name', self.name, '--pull=never', '--network=none', '--cap-drop=ALL',
-               '--security-opt=no-new-privileges', '--pids-limit=128', '--user=0:0', '--workdir=/',
+        docker('create', '--name', self.name, *flags,
                '--cpus', str(spec.cpus), '--memory', memory, '--memory-swap', memory, image, 'sleep', 'infinity')
         # Docker client settings can add proxy credentials to a clean image.
         config = json.loads(docker('container', 'inspect', self.name).stdout)[0]['Config']
         if not _clean_env(config):
             raise ValueError('Unexpected grader environment variables')
         docker('start', self.name)
+        if self.digest == HTML:
+            stage_html(self.name)
         # Replace the workspace, not just changed files. Preserve deletions from the worker.
         docker('exec', self.name, 'rm', '-rf', '--', root, '/tests', '/logs')
         docker('exec', self.name, 'mkdir', '-p', '/logs/verifier', '/tests')
@@ -196,15 +201,16 @@ class _Grader:
         # Harbor runs chmod as root. Do not grant CAP_FOWNER or copy host ownership.
         data = io.BytesIO()
         with tarfile.open(fileobj=data, mode='w') as archive:
+            # Each entry references its archive. A deep copy would duplicate all preceding entries.
             archive.add(source_dir, arcname='.', filter=lambda entry: entry.replace(
-                uid=0, gid=0, uname='root', gname='root'))
+                uid=0, gid=0, uname='root', gname='root', deep=False))
         subprocess.run(['docker', 'cp', '-', f'{self.name}:{target_dir}'], input=data.getvalue(),
                        check=True, timeout=30)
 
     async def exec(self, command, user=None, env=None):
         if env or user not in (None, 'root'):
             raise ValueError('Unsupported verifier environment')
-        proc = await asyncio.create_subprocess_exec('docker', 'exec', '-w', self.workdir,
+        proc = await asyncio.create_subprocess_exec('docker', 'exec', *inputs(self.digest), '-w', self.workdir,
                                                     self.name, '/bin/bash', '-c', command,
                                                     stdout=asyncio.subprocess.DEVNULL,
                                                     stderr=asyncio.subprocess.DEVNULL)
@@ -239,18 +245,24 @@ def _inspect(task_dir, digest, image, verifier_image):
     if pin.startswith('sha256:'):
         pin = env.docker_image.split('@')[0].split(':')[0] + '@' + pin
     info = _image(pin, env.docker_image)
-    if verifier_image:
-        _image(verifier_image)
+    grader = _image(verifier_image) if verifier_image else info
+    flags = grader_flags(pin, digest, info, grader)
+    if digest == HTML:
+        inputs(digest)  # Reject missing data before starting a worker.
+        flags.append('--init')  # Reap orphaned browser processes between batches.
+        flags[flags.index('--pids-limit=128')] = '--pids-limit=256'  # Allow the previous browser to exit.
     workdir = env.workdir or info['Config'].get('WorkingDir') or '/work'
     if workdir not in WORKDIRS:
         raise ValueError('Unsupported workspace')
+    original = tomllib.loads((task_dir / 'task.toml').read_text())['environment']
+    online = original.get('allow_internet', original.get('network_mode') == 'public')
     spec = TaskSpec(task.instruction, pin, int(task.config.agent.timeout_sec * 1000),
-                    env.memory_mb or 1024, env.cpus or 2, workdir, env.storage_mb)
-    return spec, task, info['Id']
+                    env.memory_mb or 1024, env.cpus or 2, workdir, env.storage_mb, online)
+    return spec, task, info['Id'], flags
 
 
 def inspect_task(task_dir: Path, digest: str, image: str | None = None, verifier_image: str | None = None) -> TaskSpec:
-    """Check the reviewed task and local images without starting containers."""
+    """Check the reviewed inputs and probe chroot if required. Do not start a worker."""
     return _inspect(task_dir, digest, image, verifier_image)[0]
 
 
@@ -262,7 +274,7 @@ async def run_task(task_dir: Path, out: Path, digest: str, solve: Callable[[Task
     For a tagged task image, pass its pinned repository@sha256:... as image.
     Optionally pass a pinned offline derivative as verifier_image.
     """
-    spec, task, image_id = _inspect(task_dir, digest, image, verifier_image)
+    spec, task, image_id, flags = _inspect(task_dir, digest, image, verifier_image)
     paths = TrialPaths(out)
     paths.verifier_dir.mkdir(mode=0o700, parents=True, exist_ok=False)
     name = await solve(spec)
@@ -281,10 +293,10 @@ async def run_task(task_dir: Path, out: Path, digest: str, solve: Callable[[Task
         raise ValueError('Expected a stopped isolated worker with the pinned task image')
     if task_digest(task_dir) != digest:
         raise ValueError('Task changed during execution')
-    grader = _Grader()
+    grader = _Grader(digest)
     try:
-        async with _archive(worker['Id'], root, 512 << 20) as workspace:
-            grader.start(spec, verifier_image or spec.image, workspace, root)
+        async with _archive(worker['Id'], root, (spec.storage_mb or 10240) << 20) as workspace:
+            grader.start(spec, verifier_image or spec.image, workspace, root, flags)
         async with asyncio.timeout(task.config.verifier.timeout_sec):
             result = await Verifier(task, paths, grader).verify()
     finally:
@@ -301,4 +313,5 @@ async def run_task(task_dir: Path, out: Path, digest: str, solve: Callable[[Task
             raise RuntimeError('Missing or invalid pytest CTRF report') from error
         if not isinstance(tests, list) or not tests:
             raise RuntimeError('Zero reward without a nonempty pytest CTRF report')
+    check_execution(digest, paths.verifier_dir)
     return reward

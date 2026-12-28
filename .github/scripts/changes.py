@@ -75,12 +75,14 @@ INSTALLER_FILES = frozenset({
     '.github/workflows/installers.yml',
     '.github/scripts/app_link.py',
     '.github/scripts/windows-quick.ps1',
+    # Keep the scripts that generate installers or check release assets here.
+    # The website workflow still checks every website change.
+    'website/scripts/beta.mjs',
+    'website/scripts/check-downloads.mjs',
+    'website/scripts/installers.mjs',
+    'website/scripts/prepare.mjs',
+    'website/scripts/release.mjs',
 })
-
-INSTALLER_PREFIXES = (
-    'installers/',
-    'website/scripts/',
-)
 
 WEBSITE_FILES = frozenset({
     '.github/workflows/website.yml',
@@ -267,7 +269,7 @@ def classify(paths):
         path = _normalize(raw)
         if not path or path in FULL_ALL_FILES:
             return full_plan(benchmarks)
-        if path in INSTALLER_FILES or path.startswith(INSTALLER_PREFIXES):
+        if path in INSTALLER_FILES or path.startswith('installers/'):
             installers = True
         if path in WEBSITE_FILES or path.startswith(WEBSITE_PREFIXES):
             website = True

@@ -140,6 +140,7 @@ impl Client {
                 ),
                 Some("message_end") => assert_eq!(event["message"]["role"], "assistant", "{event}"),
                 Some("agent_end") => assert_eq!(event, &json!({"type":"agent_end"})),
+                Some("compaction_start") => assert!(event["overflow"].is_boolean(), "{event}"),
                 Some(
                     "agent_start"
                     | "background_job"

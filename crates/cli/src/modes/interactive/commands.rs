@@ -19,8 +19,8 @@ pub enum Command {
     /// `/new` — start a fresh session (new id).
     New,
     Tasks(Option<String>),
-    /// `/compact` — manually compact the session context.
-    Compact,
+    /// `/compact [instructions]` — manually compact the session context.
+    Compact(Option<String>),
     /// `/copy` — copy the last assistant reply to the clipboard.
     Copy,
     /// `/session` — show session info and stats.
@@ -67,7 +67,10 @@ pub const COMMANDS: &[(&str, &str)] = &[
         "set reasoning: off | minimal | low | medium | high | xhigh",
     ),
     ("/plan", "toggle plan mode — read-only research (Shift+Tab)"),
-    ("/compact", "manually compact the session context"),
+    (
+        "/compact",
+        "compact the session context (/compact [instructions])",
+    ),
     (
         "/tasks",
         "list jobs and agents, /tasks <id> for output, /tasks stop <id> to cancel",
@@ -111,7 +114,7 @@ pub fn parse(input: &str) -> Option<Command> {
         "doctor" => Command::Account("doctor"),
         "thinking" | "think" => Command::Thinking(arg),
         "plan" => Command::Plan,
-        "compact" => Command::Compact,
+        "compact" => Command::Compact(arg),
         "tasks" => Command::Tasks(arg),
         "copy" => Command::Copy,
         "session" => Command::Session,
@@ -187,8 +190,20 @@ mod tests {
     }
 
     #[test]
+    fn parses_compact_with_optional_instructions() {
+        assert_eq!(parse("/compact"), Some(Command::Compact(None)));
+        assert_eq!(parse("/compact  "), Some(Command::Compact(None)));
+        assert_eq!(
+            parse("  /compact  keep paths\nand tool output  "),
+            Some(Command::Compact(Some("keep paths\nand tool output".into())))
+        );
+        assert!(matching("/comp")
+            .iter()
+            .any(|(name, _)| *name == "/compact"));
+    }
+
+    #[test]
     fn parses_new_commands() {
-        assert_eq!(parse("/compact"), Some(Command::Compact));
         assert_eq!(parse("/copy"), Some(Command::Copy));
         assert_eq!(parse("/session"), Some(Command::Session));
         assert_eq!(parse("/export"), Some(Command::Export(None)));

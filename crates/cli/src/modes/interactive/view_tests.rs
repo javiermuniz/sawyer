@@ -1409,19 +1409,25 @@ fn model() -> Model {
     }
 }
 
-fn app_with(items: Vec<Item>) -> App {
+fn launch_app() -> App {
     let m = model();
-    let mut app = App::new(AppInit {
+    App::new(AppInit {
         models: vec![m.clone()],
         model: m,
         thinking: None,
+        source_label: "personal (anthropic)".into(),
+        git_branch: Some("main"),
         cwd: "/w".into(),
         cwd_path: std::path::PathBuf::from("/w"),
         session_name: None,
         initial_messages: &[],
         skills: &[],
         enable_skill_commands: true,
-    });
+    })
+}
+
+fn app_with(items: Vec<Item>) -> App {
+    let mut app = launch_app();
     app.items = items;
     app
 }
@@ -1948,23 +1954,171 @@ fn drain_to_scrollback_reemits_all_on_width_change() {
 }
 
 #[test]
-fn context_clear_erases_committed_rows_and_redraws_only_the_notice() {
-    let mut app = app_with(vec![Item::System("old conversation".into())]);
+fn launch_mark_uses_half_blocks_and_theme_colors() {
+    use ratatui::widgets::{Widget, Wrap};
+    use theme::ThemeKind::{Ansi, Dark, Light};
+
+    let app = launch_app();
+    let [Item::Header(header)] = app.items.as_slice() else {
+        panic!("missing launch header");
+    };
+    let paper = Color::Rgb(0xf7, 0xf5, 0xee);
+    let ink = Color::Rgb(0x16, 0x19, 0x22);
+    for (kind, outline, title) in [
+        (Dark, paper, Color::Rgb(0xc8, 0xf5, 0x60)),
+        (Light, ink, Color::Rgb(0x1c, 0x5c, 0x2e)),
+        (Ansi, Color::White, Color::Green),
+    ] {
+        let mut rows = Vec::new();
+        header.render(80, &kind.palette().header, &mut rows);
+        let mut buf = Buffer::empty(Rect::new(0, 0, 80, rows.len() as u16));
+        Paragraph::new(rows)
+            .wrap(Wrap { trim: false })
+            .render(buf.area, &mut buf);
+        let color = |rgb, ansi| if kind == Ansi { ansi } else { rgb };
+        let blue = color(Color::Rgb(0x2f, 0x5d, 0xff), Color::Blue);
+        let yellow = color(Color::Rgb(0xff, 0xd8, 0x4d), Color::Yellow);
+        let green = color(Color::Rgb(0xc8, 0xf5, 0x60), Color::Green);
+        let black = color(ink, Color::Black);
+        let red = color(Color::Rgb(0xf0, 0x5d, 0x68), Color::Red);
+        for (x, y, glyph, fg, bg) in [
+            (0, 0, "▄", outline, Color::Reset),
+            (1, 0, "▀", outline, yellow),
+            (16, 0, " ", Color::Reset, Color::Reset),
+            (0, 1, "█", outline, Color::Reset),
+            (2, 1, "▀", red, yellow),
+            (5, 1, "▀", blue, yellow),
+            (8, 1, "▀", black, yellow),
+            (16, 1, "█", blue, Color::Reset),
+            (2, 2, "▀", black, green),
+            (6, 4, "▀", black, color(paper, Color::White)),
+            (1, 6, "▀", outline, Color::Reset),
+            (2, 6, "▀", outline, blue),
+            (10, 6, "█", blue, Color::Reset),
+        ] {
+            let cell = &buf[(2 + x, 1 + y)];
+            assert_eq!(
+                (cell.symbol(), cell.fg, cell.bg),
+                (glyph, fg, bg),
+                "{kind:?} ({x},{y})"
+            );
+        }
+        assert_eq!(buf[(23, 2)].fg, title);
+        assert!(buf[(23, 2)].modifier.contains(Modifier::BOLD));
+        for y in 3..=5 {
+            assert!(buf[(23, y)].modifier.contains(Modifier::DIM));
+        }
+        assert_eq!(buf[(2, 9)].fg, theme::WARNING);
+        assert!(buf[(2, 9)].modifier.contains(Modifier::DIM));
+    }
+}
+
+#[test]
+fn launch_header_reflows_at_49_columns_and_wraps_the_warning() {
+    let app = launch_app();
+    let mut cache = TranscriptCache::default();
+    let metadata = [
+        concat!("Sawyer ", env!("CARGO_PKG_VERSION")),
+        "personal (anthropic)",
+        "m",
+        "/w (main)",
+    ];
+    let (wide, reset) = drain_to_scrollback(&app, &mut cache, 49);
+    assert!(!reset);
+    assert_eq!(wide[0].width(), 0);
+    for row in &wide[1..=7] {
+        let text = line_text(row);
+        assert!(text.starts_with("  "));
+        assert_eq!(
+            text.chars()
+                .skip(2)
+                .take(17)
+                .filter(|c| "▀▄█ ".contains(*c))
+                .count(),
+            17
+        );
+    }
+    for (row, text) in wide[2..=5].iter().zip(metadata) {
+        assert_eq!(
+            line_text(row).chars().skip(19).collect::<String>(),
+            format!("    {text}")
+        );
+    }
+    assert_eq!(wide[8].width(), 0);
+    let (narrow, reset) = drain_to_scrollback(&app, &mut cache, 48);
+    assert!(reset);
+    assert_eq!(narrow[0].width(), 0);
+    for (row, text) in narrow[1..=4].iter().zip(metadata) {
+        assert_eq!(line_text(row), format!("  {text}"));
+    }
+    assert_eq!(narrow[5].width(), 0);
+    assert_eq!(narrow.last().unwrap().width(), 0);
+    let warning = &narrow[6..narrow.len() - 1];
+    let mut words = Vec::new();
+    for (i, row) in warning.iter().enumerate() {
+        let prefix = if i == 0 { "  ⚠ " } else { "    " };
+        words.push(line_text(row).strip_prefix(prefix).unwrap().to_owned());
+    }
+    assert_eq!(
+        words.join(" "),
+        crate::banner::SAFETY_WARNING_LINES.join(" ")
+    );
+    assert_eq!(drain_to_scrollback(&app, &mut cache, 49), (wide, true));
+    assert_eq!(drain_to_scrollback(&app, &mut cache, 49), (vec![], false));
+}
+
+#[test]
+fn launch_header_fits_graphemes_and_keeps_metadata_on_single_rows() {
+    let mut app = launch_app();
+    app.model.id = "a👩‍💻界abc".into();
+    app.cwd = format!("\x1b[31mrepo\x1b[0m\n{}", "x".repeat(30));
+    app.context_cleared(None);
+    let mut rows = Vec::new();
+    for width in 1..=80 {
+        rows.clear();
+        render_item_at(&app.items[0], false, width, &mut rows);
+        assert!(rows.iter().all(|row| row.width() <= width), "width {width}");
+        if width == 6 {
+            assert_eq!(line_text(&rows[1]), "  Saw…");
+            assert_eq!(line_text(&rows[3]), "  a👩‍💻…");
+        }
+        if width == 49 {
+            let directory = line_text(&rows[5]).chars().skip(23).collect::<String>();
+            assert_eq!(directory, format!("repo {}…", "x".repeat(20)));
+        }
+    }
+}
+
+#[test]
+fn clear_and_new_reemit_the_header_and_notice_even_at_the_same_item_count() {
+    let mut app = launch_app();
+    app.items.push(Item::System("old conversation".into()));
     let mut cache = TranscriptCache::default();
     let (before, _) = drain_to_scrollback(&app, &mut cache, 80);
-    assert!(line_text(&before[0]).contains("old conversation"));
+    assert!(line_text(&before[5]).ends_with("/w (main)"));
+    assert!(line_text(before.last().unwrap()).contains("old conversation"));
 
-    // The notice replaces one item, so the renderer cannot rely on a shorter list.
-    app.context_cleared();
+    app.model.id = "changed".into();
+    app.thinking = Some(sawyer_ai::ThinkingLevel::High);
+    app.context_cleared(Some("feature"));
     let (after, reset) = drain_to_scrollback(&app, &mut cache, 80);
-    assert!(reset, "erase the terminal before inserting the notice");
-    assert_eq!(after.len(), 1);
-    assert!(line_text(&after[0]).contains("context cleared"));
+    assert!(reset, "erase the terminal on /clear");
+    assert!(line_text(&after[4]).ends_with("changed (high)"));
+    assert!(line_text(&after[5]).ends_with("/w (feature)"));
+    assert!(line_text(&after[9]).starts_with("  ⚠ "));
+    assert_eq!(line_text(after.last().unwrap()), "  · context cleared");
     assert_eq!(drain_to_scrollback(&app, &mut cache, 80), (vec![], false));
 
-    let (resized, reset) = drain_to_scrollback(&app, &mut cache, 60);
-    assert!(reset);
-    assert_eq!(resized, after);
+    app.thinking = None;
+    app.new_session_opened(None);
+    let (new, reset) = drain_to_scrollback(&app, &mut cache, 80);
+    assert!(!reset, "keep native scrollback on /new");
+    assert_eq!(new.len(), after.len());
+    assert!(line_text(&new[4]).ends_with("changed"));
+    assert!(line_text(&new[5]).ends_with("/w"));
+    assert!(line_text(&new[9]).starts_with("  ⚠ "));
+    assert_eq!(line_text(new.last().unwrap()), "  · new session");
+    assert_eq!(drain_to_scrollback(&app, &mut cache, 80), (vec![], false));
 }
 
 #[test]
@@ -2064,6 +2218,145 @@ fn status_line_shows_phase_and_elapsed() {
     let text = buf_text(&render_dock(&app, 60, DOCK_H));
     assert!(text.contains("responding"), "phase verb renders");
     assert!(text.contains("0s"), "elapsed seconds render");
+}
+
+#[test]
+fn automatic_compaction_replaces_turn_metrics_until_output_resumes() {
+    use sawyer_agent::AgentEvent;
+    use std::time::{Duration, Instant};
+
+    let mut app = app_with(Vec::new());
+    app.active_turn = turn_with(|turn| {
+        turn.started = Some(Instant::now() - Duration::from_secs(60));
+        turn.turn_chars = 160;
+        turn.rate_samples = vec![0, 3];
+    });
+    for (overflow, label) in [
+        (false, "compacting context"),
+        (true, "compacting context (overflow)"),
+    ] {
+        app.on_agent_event(&AgentEvent::CompactionStart { overflow });
+        let rows = live_preview_rows(&app, 1, 100);
+        let status = line_text(&rows[0]);
+        let (frame, rest) = status.split_once(' ').expect("spinner");
+        assert!(SPINNER_FRAMES.contains(&frame));
+        assert_eq!(rest, format!("{label} 0s (esc to interrupt)"));
+        assert!(!status.contains("tok"));
+        assert!(!status.contains(['⣀', '⣿']));
+    }
+    app.on_agent_event(&AgentEvent::MessageStart {
+        message: sawyer_ai::Message::Assistant(Default::default()),
+    });
+    let status = line_text(&live_preview_rows(&app, 1, 100)[0]);
+    assert!(
+        status.contains("working 60s · 40 tok ⣀⣿ (esc to interrupt)"),
+        "{status}"
+    );
+}
+
+#[test]
+fn manual_compaction_renders_a_live_clock_below_both_queues() {
+    use std::time::Duration;
+
+    let mut app = app_with(Vec::new());
+    let idle_height = dock_height(&app, 30, 100);
+    app.start_manual_compaction();
+    *app.manual_compaction.as_mut().expect("clock") -= Duration::from_secs(7);
+    assert!(has_live_preview(&app));
+    assert_eq!(dock_height(&app, 30, 100), idle_height + 1);
+    assert_eq!(
+        line_text(&shortcut_line(&app, 100)),
+        "  ctrl+c:cancel  │  ctrl+o:details"
+    );
+    app.queued.push("run tests".into());
+    app.queued_messages.push(
+        super::super::ingress::parse_agent_message("[msg #1 from peer] done").expect("message"),
+    );
+    app.editor.set_text("draft");
+    let rows = live_preview_rows(&app, 3, 100);
+    assert_eq!(line_text(&rows[0]), "⧗ 1 queued: run tests");
+    assert_eq!(line_text(&rows[1]), "⧗ 1 msg queued: peer");
+    let status = line_text(&rows[2]);
+    let (frame, rest) = status.split_once(' ').expect("spinner");
+    assert!(SPINNER_FRAMES.contains(&frame));
+    assert_eq!(rest, "compacting context 7s (esc to cancel)");
+    assert!(line_text(&live_preview_rows(&app, 1, 100)[0]).contains("compacting context"));
+    assert_eq!(
+        line_text(&shortcut_line(&app, 100)),
+        "  ctrl+c:cancel  │  enter:queue  │  ctrl+o:details"
+    );
+    let dock = buf_text(&render_dock(&app, 100, dock_height(&app, 30, 100)));
+    assert!(
+        dock.contains("compacting context") && dock.contains("draft"),
+        "{dock}"
+    );
+    app.editor.set_text("/session");
+    assert_eq!(
+        line_text(&shortcut_line(&app, 100)),
+        "  enter:command  │  tab:complete  │  esc:back"
+    );
+    app.editor.clear();
+    app.end_manual_compaction();
+    assert!(!has_live_preview(&app));
+    assert!(!line_text(&shortcut_line(&app, 100)).contains("cancel"));
+}
+
+#[test]
+fn manual_and_automatic_compaction_render_the_same_notices() {
+    use super::super::ManualCompactionOutcome;
+    use sawyer_agent::{compaction::InputOmission, AgentEvent};
+
+    let lines = |app: &App| {
+        let mut rows = Vec::new();
+        for item in &app.items {
+            render_item(item, false, &mut rows);
+        }
+        rows.iter().map(line_text).collect::<Vec<_>>()
+    };
+    let mut manual = app_with(Vec::new());
+    manual.start_manual_compaction();
+    ManualCompactionOutcome::Compacted {
+        before: 1200,
+        after: 800,
+        omission: InputOmission {
+            omitted_messages: 2,
+            truncated_items: 1,
+        },
+    }
+    .apply(&mut manual);
+    let mut auto = app_with(Vec::new());
+    auto.on_agent_event(&AgentEvent::Compaction {
+        tokens_before: 1200,
+        tokens_after: 800,
+        omitted_messages: 2,
+        truncated_items: 1,
+    });
+    assert_eq!(lines(&manual), lines(&auto));
+    assert_eq!(
+        lines(&manual),
+        [
+            "⊙ compacted context — 1200 → 800 tokens (−400 reclaimed)",
+            "⟳ the summary input did not fit: 2 messages left out, 1 items shortened",
+        ]
+    );
+    assert!(!manual.is_compacting());
+    for (outcome, expected) in [
+        (ManualCompactionOutcome::Nothing, "· nothing to compact yet"),
+        (
+            ManualCompactionOutcome::Cancelled,
+            "⊙ compaction cancelled — full context kept",
+        ),
+        (
+            ManualCompactionOutcome::Failed("offline".into()),
+            "⟳ compaction failed, full context kept: offline",
+        ),
+    ] {
+        manual.items.clear();
+        manual.start_manual_compaction();
+        outcome.apply(&mut manual);
+        assert!(!manual.is_compacting());
+        assert_eq!(lines(&manual), [expected]);
+    }
 }
 
 #[test]

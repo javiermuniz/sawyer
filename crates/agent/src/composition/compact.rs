@@ -2,7 +2,8 @@
 //! The result belongs to exactly the checkpoint used to construct its input.
 use super::*;
 use crate::compaction::{self, CompactionResult, CompactionSettings};
-use sawyer_ai::Model;
+use futures::future::{select, Either};
+use sawyer_ai::{AbortSignal, Model};
 use sawyer_runtime::context::{ContextView, ViewKind};
 use sawyer_runtime_host::compaction::{
     compaction_summary_text, compute_file_lists, estimate_context_tokens,
@@ -16,6 +17,17 @@ impl Composition {
         model: &Model,
         settings: &CompactionSettings,
         instructions: Option<&str>,
+    ) -> Result<Option<CompactionResult>, Error> {
+        self.compact_idle_with_signal(model, settings, instructions, None)
+            .await
+    }
+
+    pub async fn compact_idle_with_signal(
+        &self,
+        model: &Model,
+        settings: &CompactionSettings,
+        instructions: Option<&str>,
+        signal: Option<AbortSignal>,
     ) -> Result<Option<CompactionResult>, Error> {
         let image = {
             let gate = self.0.gate()?;
@@ -83,20 +95,28 @@ impl Composition {
             compaction::extract_file_ops_from_message(message, &mut file_ops);
         }
         let (header, _) = decode_metadata(&image)?;
-        let generated = compaction::generate_summary(compaction::SummaryRequest {
+        let request = compaction::generate_summary(compaction::SummaryRequest {
             messages: replaced,
             model,
             reserve_tokens: settings.reserve_tokens,
             previous_summary: previous,
             custom_instructions: instructions,
-            signal: None,
+            signal: signal.clone(),
             headers: None,
             session: crate::SessionIds {
                 session_id: Some(header.id),
                 parent_session_id: None,
             },
-        })
-        .await
+        });
+        // A provider can block on input without checking its signal.
+        let aborted = || Error::Compaction("summary request aborted".into());
+        let generated = match &signal {
+            Some(signal) => match select(signal.wait(), std::pin::pin!(request)).await {
+                Either::Left(_) => return Err(aborted()),
+                Either::Right((result, _)) => result,
+            },
+            None => request.await,
+        }
         .map_err(|e| Error::Compaction(e.to_string()))?;
         let (read, modified) = compute_file_lists(&file_ops);
         let mut summary = generated.text;
@@ -115,6 +135,9 @@ impl Composition {
         require_ready(&gate)?;
         if !Arc::ptr_eq(&image, &self.0.runtime.snapshot_shared()?) {
             return Err(Error::Input("session changed while compacting"));
+        }
+        if signal.as_ref().is_some_and(AbortSignal::aborted) {
+            return Err(aborted());
         }
         let commit = self.0.runtime.transaction(|cp| {
             let view = ContextView {

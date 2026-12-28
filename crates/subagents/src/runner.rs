@@ -306,7 +306,17 @@ async fn drive<S: RecordSink>(
             AgentEvent::RunError { error: reason } => error = Some(reason),
             AgentEvent::MaxTurns { .. } => hit_max_turns = true,
             AgentEvent::AgentEnd { messages } => final_messages = messages,
-            _ => {}
+            AgentEvent::AgentStart
+            | AgentEvent::TurnStart
+            | AgentEvent::RunBlocked { .. }
+            | AgentEvent::ToolRecoveryRequired { .. }
+            | AgentEvent::ToolExecutionUpdate { .. }
+            | AgentEvent::ToolExecutionSkipped { .. }
+            | AgentEvent::CompactionStart { .. }
+            | AgentEvent::Compaction { .. }
+            | AgentEvent::CompactionFailed { .. }
+            | AgentEvent::Retry { .. }
+            | AgentEvent::Truncated { .. } => {}
         }
     }
 

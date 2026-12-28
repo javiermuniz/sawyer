@@ -57,6 +57,8 @@ fn app() -> App {
         thinking: None,
         cwd: "/work".into(),
         cwd_path: std::path::PathBuf::from("/work"),
+        source_label: "direct (local)".into(),
+        git_branch: None,
         session_name: None,
         initial_messages: &[],
         skills: &[],
@@ -107,6 +109,8 @@ fn app_with_skills(skills: &[sawyer_skills::Skill], enable: bool) -> App {
         thinking: None,
         cwd: "/work".into(),
         cwd_path: PathBuf::from("/work"),
+        source_label: "direct (local)".into(),
+        git_branch: None,
         session_name: None,
         initial_messages: &[],
         skills: &skill_pairs,
@@ -117,6 +121,25 @@ fn app_with_skills(skills: &[sawyer_skills::Skill], enable: bool) -> App {
 fn submit_line(app: &mut App, line: &str) -> Action {
     app.editor.set_text(line);
     app.submit()
+}
+
+#[test]
+fn launch_header_precedes_history_and_omits_absent_details() {
+    let fresh = app();
+    let [Item::Header(header)] = fresh.items.as_slice() else {
+        panic!("expected only the launch header");
+    };
+    assert_eq!(header.source, "direct (local)");
+    assert_eq!(header.model, fresh.model.id);
+    assert_eq!(header.directory, "/work");
+
+    let resumed = app_with_messages(&[Message::User(UserMessage {
+        content: UserContent::Text("previous turn".into()),
+        timestamp: 1,
+    })]);
+    assert!(
+        matches!(resumed.items.as_slice(), [Item::Header(_), Item::User(text)] if text == "previous turn")
+    );
 }
 
 #[test]
@@ -413,7 +436,7 @@ fn clear_resets_context_not_just_the_screen() {
         .items
         .iter()
         .any(|item| matches!(item, Item::User(t) if t == "hello")));
-    app.context_cleared();
+    app.context_cleared(None);
     assert!(app.last_usage.is_none());
     assert!(matches!(app.items.last(), Some(Item::System(t)) if t == "context cleared"));
     assert!(!app
@@ -1408,7 +1431,7 @@ fn pending_plan_cleared_by_clear_new_and_mode_toggle() {
         Action::ClearContext
     ));
     assert!(app.staged_plan.is_some());
-    app.context_cleared();
+    app.context_cleared(None);
     assert!(app.staged_plan.is_none(), "/clear drops the plan");
 
     let mut app = self::app();
@@ -1422,7 +1445,7 @@ fn pending_plan_cleared_by_clear_new_and_mode_toggle() {
         app.staged_plan.is_some(),
         "keep the previous session until open succeeds"
     );
-    app.new_session_opened();
+    app.new_session_opened(None);
     assert!(app.staged_plan.is_none(), "/new drops the plan");
 
     let mut app = self::app();
@@ -1649,6 +1672,8 @@ fn app_with_seed(messages: &[SeedMessage]) -> App {
         thinking: None,
         cwd: "/work".into(),
         cwd_path: std::path::PathBuf::from("/work"),
+        source_label: "direct (local)".into(),
+        git_branch: None,
         session_name: None,
         initial_messages: messages,
         skills: &[],
@@ -2033,6 +2058,8 @@ fn at_file_autocomplete_completes_on_tab() {
         thinking: None,
         cwd: "/work".into(),
         cwd_path: dir.path().to_path_buf(),
+        source_label: "direct (local)".into(),
+        git_branch: None,
         session_name: None,
         initial_messages: &[],
         skills: &[],
@@ -2063,6 +2090,8 @@ fn mention_matches_carry_highlight_positions() {
         thinking: None,
         cwd: "/work".into(),
         cwd_path: dir.path().to_path_buf(),
+        source_label: "direct (local)".into(),
+        git_branch: None,
         session_name: None,
         initial_messages: &[],
         skills: &[],
@@ -2519,6 +2548,213 @@ fn truncated_turn_surfaces_a_warn_notice() {
         }
         _ => panic!("expected a Warn Notice"),
     }
+}
+
+#[test]
+fn automatic_compaction_preserves_its_clock_and_interrupts_the_turn() {
+    let mut app = app();
+    app.start_turn();
+    let turn_start = app.active_turn.as_ref().expect("turn").started;
+    app.on_agent_event(&AgentEvent::CompactionStart { overflow: false });
+    let status = app
+        .active_turn
+        .as_mut()
+        .expect("turn")
+        .compaction
+        .as_mut()
+        .expect("status");
+    assert!(!status.overflow);
+    status.started -= std::time::Duration::from_secs(3);
+    let started = status.started;
+    app.on_agent_event(&AgentEvent::CompactionStart { overflow: true });
+    let turn = app.active_turn.as_ref().expect("turn");
+    assert_eq!(turn.started, turn_start);
+    let status = turn.compaction.as_ref().expect("status");
+    assert_eq!(status.started, started);
+    assert!(status.overflow);
+    assert!(!app.is_compacting());
+    assert!(matches!(app.on_key(key(KeyCode::Esc)), Action::Abort));
+    app.end_turn();
+    app.start_turn();
+    assert!(app
+        .active_turn
+        .as_ref()
+        .expect("next turn")
+        .compaction
+        .is_none());
+}
+
+#[test]
+fn automatic_compaction_ends_on_result_error_or_resumed_output() {
+    for event in [
+        AgentEvent::Compaction {
+            tokens_before: 1200,
+            tokens_after: 800,
+            omitted_messages: 0,
+            truncated_items: 0,
+        },
+        AgentEvent::CompactionFailed {
+            error: "unavailable".into(),
+        },
+        AgentEvent::MessageStart {
+            message: Message::Assistant(AssistantMessage::default()),
+        },
+        AgentEvent::MessageUpdate {
+            assistant_message_event: Box::new(AssistantMessageEvent::TextDelta {
+                delta: "answer".into(),
+                content_index: 0,
+            }),
+        },
+        AgentEvent::ToolExecutionStart {
+            tool_call_id: "1".into(),
+            tool_name: "read".into(),
+            args: serde_json::json!({"path":"a.rs"}),
+        },
+        AgentEvent::RunError {
+            error: "failed".into(),
+        },
+    ] {
+        let mut app = app();
+        app.start_turn();
+        app.on_agent_event(&AgentEvent::CompactionStart { overflow: false });
+        app.on_agent_event(&event);
+        assert!(
+            app.active_turn.as_ref().expect("turn").compaction.is_none(),
+            "{event:?}"
+        );
+    }
+}
+
+#[test]
+fn compact_clears_the_composer_and_popup_before_dispatch() {
+    let mut app = app();
+    let count = app.items.len();
+    typ(&mut app, "/compact");
+    assert!(app.popup_open());
+    assert!(matches!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::Compact(None)
+    ));
+    assert!(app.editor.is_empty());
+    assert!(!app.popup_open());
+    assert!(!app.is_compacting());
+    assert!(
+        matches!(submit_line(&mut app, "/compact keep paths"), Action::Compact(Some(s)) if s == "keep paths")
+    );
+    assert_eq!(app.items.len(), count, "no static progress line");
+
+    app.start_turn();
+    assert!(matches!(
+        submit_line(&mut app, "/compact now"),
+        Action::None
+    ));
+    assert!(
+        matches!(app.items.last(), Some(Item::Error(text)) if text == "stop the current run before using /compact")
+    );
+}
+
+#[test]
+fn manual_compaction_defers_drafts_until_completion() {
+    let mut app = app();
+    app.start_manual_compaction();
+    assert!(app.is_compacting());
+    assert!(!app.is_streaming());
+    typ(&mut app, "first");
+    assert!(matches!(app.on_key(key(KeyCode::Enter)), Action::None));
+    typ(&mut app, "second");
+    assert!(matches!(app.on_key(key(KeyCode::Tab)), Action::None));
+    assert!(app.editor.is_empty());
+    assert!(matches!(app.on_key(key(KeyCode::Enter)), Action::None));
+    assert_eq!(app.queued, ["first", "second"]);
+    app.on_key(key(KeyCode::Backspace));
+    assert_eq!(app.editor.text(), "second");
+    assert_eq!(app.queued, ["first"]);
+    assert!(matches!(
+        app.on_key(ctrl(KeyCode::Char('c'))),
+        Action::CancelCompaction
+    ));
+    assert!(
+        app.is_compacting(),
+        "wait for the worker before admitting input"
+    );
+    super::super::ManualCompactionOutcome::Cancelled.apply(&mut app);
+    assert!(!app.is_compacting());
+    assert!(!app.turn_aborted);
+    assert!(app.queued_held);
+    assert_eq!(app.queued, ["first"]);
+    assert_eq!(app.editor.text(), "second");
+    assert!(
+        matches!(app.items.last(), Some(Item::Notice { text, tone: NoticeTone::Calm }) if text == "compaction cancelled — full context kept")
+    );
+    app.editor.clear();
+    assert!(matches!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::FlushQueued
+    ));
+}
+
+#[test]
+fn manual_compaction_esc_closes_completion_and_focus_before_cancelling() {
+    let mut app = app();
+    app.start_manual_compaction();
+    typ(&mut app, "/co");
+    assert!(app.popup_open());
+    assert!(matches!(app.on_key(key(KeyCode::Esc)), Action::None));
+    assert!(!app.popup_open());
+    app.editor.clear();
+    app.set_file_index(vec!["foo.rs".into()]);
+    typ(&mut app, "@fo");
+    assert!(app.mention_open());
+    assert!(matches!(app.on_key(key(KeyCode::Esc)), Action::None));
+    assert!(!app.mention_open());
+    app.focused_subagent = Some("child".into());
+    assert!(matches!(app.on_key(key(KeyCode::Esc)), Action::None));
+    assert!(app.focused_subagent.is_none());
+    assert!(matches!(
+        app.on_key(key(KeyCode::Esc)),
+        Action::CancelCompaction
+    ));
+    assert_eq!(app.editor.text(), "@fo");
+    app.mode = Mode::Ledger;
+    assert!(matches!(
+        app.on_key(ctrl(KeyCode::Char('c'))),
+        Action::CancelCompaction
+    ));
+    assert!(app.mode.is_normal());
+    super::super::ManualCompactionOutcome::Cancelled.apply(&mut app);
+    assert!(!app.queued_held);
+}
+
+#[test]
+fn manual_compaction_blocks_session_writes_but_allows_read_only_commands() {
+    let mut app = app_with_skills(&[skill("fix", "fix", false)], true);
+    app.start_manual_compaction();
+    for command in [
+        "/compact more",
+        "/clear",
+        "/new",
+        "/resume",
+        "/fork",
+        "/name other",
+        "/thinking off",
+        "/model other",
+        "/plan",
+        "/fix",
+    ] {
+        assert!(matches!(submit_line(&mut app, command), Action::None));
+        assert!(
+            matches!(app.items.pop(), Some(Item::Error(text)) if text == "wait for compaction to finish or press Esc to cancel"),
+            "{command}"
+        );
+    }
+    assert!(matches!(
+        submit_line(&mut app, "/session"),
+        Action::SessionInfo
+    ));
+    assert!(matches!(submit_line(&mut app, "/context"), Action::None));
+    assert!(matches!(app.items.last(), Some(Item::Context(_))));
+    assert!(app.queued.is_empty());
+    assert!(app.is_compacting());
 }
 
 #[test]

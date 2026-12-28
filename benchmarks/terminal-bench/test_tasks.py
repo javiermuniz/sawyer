@@ -1,13 +1,16 @@
 import asyncio
+import hashlib
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 import uuid
 
+from grader_inputs import HTML, PIPELINE, check_execution, inputs
+from grader_policy import JAILS, grader_flags
 from tasks import inspect_task, run_task, task_digest
-from worker import IMAGE, cleanup, docker
+from worker import IMAGE, TASK_FLAGS, cleanup, docker, task_network
 
 
 CONFIG = f'''schema_version = "1.4"
@@ -52,8 +55,116 @@ class LocalTasks(unittest.TestCase):
             asyncio.run(run_task(self.task, self.out, digest, solve))
         solve.assert_not_awaited()
 
+    def test_grader_inputs(self):
+        self.assertEqual(inputs('other'), [])
+        self.assertEqual(inputs(PIPELINE), ['-e', 'OMP_NUM_THREADS=1', '-e', 'OPENBLAS_NUM_THREADS=1',
+                                            '-e', 'MKL_NUM_THREADS=1'])
+        path = self.task / 'fixture.zip'
+        with patch('grader_inputs.ARCHIVE', path):
+            with self.assertRaisesRegex(RuntimeError, 'HTML fixture'):
+                inputs(HTML)
+            path.write_bytes(b'fixture')
+            with self.assertRaisesRegex(RuntimeError, 'HTML fixture'):
+                inputs(HTML)
+            with patch('grader_inputs.ARCHIVE_SHA256', hashlib.sha256(b'fixture').hexdigest()):
+                self.assertIn('PYTHONPATH=/opt/grader-inputs', inputs(HTML))
+
+    def test_browser_results(self):
+        output = self.task / 'test-stdout.txt'
+        header = 'Total batches to test: 1\n  Creating Chrome driver for test\n'
+        for line in ['  No alert detected', '  ALERT DETECTED!']:
+            output.write_text(header + line + '\n')
+            check_execution(HTML, self.task)
+        for text in [header, header + '  Test timed out after 20 seconds', 'Total batches to test: 0',
+                     header + '  Failed to create driver', 'Temporary failure in name resolution',
+                     header.replace(': 1', ': 2') + '  No alert detected']:
+            output.write_text(text)
+            with self.assertRaisesRegex(RuntimeError, 'Incomplete HTML'):
+                check_execution(HTML, self.task)
+        output.write_text('AssertionError: filter.py does not exist')
+        check_execution(HTML, self.task)
+
+    def test_pipeline_threads(self):
+        output = self.task / 'test-stdout.txt'
+        output.write_text('AssertionError: wrong result')
+        check_execution(PIPELINE, self.task)
+        output.write_text('libgomp: Thread creation failed: Resource temporarily unavailable')
+        with self.assertRaisesRegex(RuntimeError, 'thread creation'):
+            check_execution(PIPELINE, self.task)
+        check_execution('other', self.task)
+
+    def test_grader_permissions(self):
+        base = {'RootFS': {'Layers': ['base']}}
+        grader = {'RootFS': {'Layers': ['base', 'offline']}, 'Id': 'test-image'}
+        with patch('grader_policy.docker') as command:
+            flags = grader_flags(IMAGE, 'unrelated', base, grader)
+            self.assertIn('--cap-drop=ALL', flags)
+            self.assertFalse(any(f.startswith('--cap-add') for f in flags))
+            command.assert_not_called()
+            for repo, (digest, image) in JAILS.items():
+                pin = f'{repo}@{image}'
+                with self.assertRaises(ValueError):
+                    grader_flags(pin, 'changed', base, grader)
+                with self.assertRaises(ValueError):
+                    grader_flags(repo + '@sha256:' + '0' * 64, digest, base, grader)
+                with self.assertRaises(ValueError):
+                    grader_flags(pin, digest, base, {'RootFS': {'Layers': ['unrelated']}})
+                command.return_value.stdout = '[]'
+                with self.assertRaisesRegex(RuntimeError, 'rootless'):
+                    grader_flags(pin, digest, base, grader)
+                command.return_value.stdout = '["name=rootless"]'
+                isolated = grader_flags(pin, digest, base, grader)
+                self.assertEqual(isolated, [*flags, '--cap-add=SYS_CHROOT'])
+                self.assertIn('--network=none', isolated)
+                self.assertIn('--security-opt=no-new-privileges', isolated)
+                self.assertEqual(command.call_args.args[-3:], ('test-image', '/', '/bin/true'))
+
+    @unittest.skipUnless(os.environ.get('CHECK_DOCKER') == '1', 'Set CHECK_DOCKER=1 for offline Docker tests')
+    def test_chroot_grader_only(self):
+        if 'name=rootless' not in docker('info', '--format', '{{json .SecurityOptions}}').stdout:
+            self.skipTest('Requires rootless Docker')
+        name = 'sawyer-jail-test-' + uuid.uuid4().hex
+        self.addCleanup(cleanup, name)
+        script = TEST.replace('echo "checking $PWD"', 'chroot / /bin/true')
+        (self.task / 'tests/test.sh').write_text(script)
+        digest = task_digest(self.task)
+        repo, image = IMAGE.split('@')
+
+        async def solve(spec):
+            docker('run', '--name', name, '--network=none', '--cap-drop=ALL', '--pull=never',
+                   '--security-opt=no-new-privileges', '-w', spec.workdir, spec.image, 'sh', '-ec',
+                   'if chroot / /bin/true 2>/dev/null; then exit 1; fi; echo ready > status')
+            return name
+
+        with patch.dict(JAILS, {repo: (digest, image)}):
+            self.assertEqual(asyncio.run(run_task(self.task, self.out, digest, solve)), 1)
+
+    def test_task_network(self):
+        self.assertFalse(any(flag.startswith(('--pids-limit', '--tmpfs', '--cap-drop')) for flag in TASK_FLAGS))
+        with patch('worker.docker') as command:
+            with task_network(False) as network:
+                self.assertEqual(network, 'none')
+            command.assert_not_called()
+            command.return_value.stdout = '[]'
+            with self.assertRaisesRegex(RuntimeError, 'rootless'):
+                with task_network(True):
+                    self.fail('Unexpected bridge')
+            command.return_value.stdout = '["name=rootless"]'
+            with self.assertRaisesRegex(ValueError, 'synthetic'):
+                with task_network(True) as network:
+                    command.assert_called_with('network', 'create', '--driver=bridge', network)
+                    raise ValueError('synthetic')
+            command.assert_called_with('network', 'rm', network)
+
+    def test_public_network_and_long_task(self):
+        self.config.write_text(CONFIG.replace('no-network', 'public').replace('timeout_sec = 10', 'timeout_sec = 7200'))
+        with patch('tasks._image', return_value={'Id': 'local', 'Config': {}}):
+            spec = inspect_task(self.task, task_digest(self.task))
+            self.assertTrue(spec.internet)
+            self.assertEqual(spec.timeout_ms, 7200000)
+
     def test_config_policy(self):
-        for config in [CONFIG.replace('no-network', 'public'), CONFIG.replace(IMAGE, 'ubuntu:latest'),
+        for config in [CONFIG.replace('no-network', 'unsupported'), CONFIG.replace(IMAGE, 'ubuntu:latest'),
                        CONFIG + 'env = {TOKEN="${TOKEN}"}', CONFIG + 'network_mode = "public"',
                        CONFIG.replace('cpus = 1', 'mcp_servers = [{ name="helper" }]'),
                        CONFIG.replace('network_mode = "no-network"', 'allow_internet = true'),
@@ -97,6 +208,7 @@ class LocalTasks(unittest.TestCase):
                 grader_id = docker('image', 'inspect', '--format', '{{.Id}}', IMAGE).stdout.strip()
                 digest = task_digest(self.task)
                 checked = inspect_task(self.task, digest, pin, grader_id)
+                self.assertEqual(checked.internet, directory.startswith('/app'))
                 name = 'sawyer-task-test-' + uuid.uuid4().hex
                 out = self.out / name
 
