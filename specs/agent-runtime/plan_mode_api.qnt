@@ -340,14 +340,14 @@ module plan_mode_api_protocol {
     .then(Begin(0))
     .expect((RUNTIME_FAULT!="stale_start" or not(NoWriterRunsInPlan))
       and (not(CLEAN) or (Safe and tl::l.starts.length()==0 and tl::l.unrun==Set(0))))
-    .then(if(CLEAN) ParentEnd(0) else Idle).expect(not(CLEAN) or (Safe and tl::tool(0).status=="done"))
+    .then(if(CLEAN) ParentEnd(0) else Idle).expect(not(CLEAN) or (Safe and tl::tool(0).status=="not_run"))
   // The same order for a `write` call of a script. The script gets the
   // result "not run" for that call, and it runs on.
   run reservedInScriptTest = called(false,Set(0),"read","read").then(begun(0)).then(Call(0,"write")).then(kidGranted(0))
     .then(Reserve(0)).then(Toggle).then(BeginNested(0))
     .expect((RUNTIME_FAULT!="stale_start" or not(NoWriterRunsInPlan))
       and (not(CLEAN) or (Safe and tl::l.starts.length()==1 and tl::l.kidsUnrun==Set(0))))
-    .then(if(CLEAN) Complete(0) else Idle).expect(not(CLEAN) or (Safe and tl::status(0)=="done" and scriptRuns(0)))
+    .then(if(CLEAN) Complete(0) else Idle).expect(not(CLEAN) or (Safe and tl::status(0)=="not_run" and scriptRuns(0)))
   // Plan mode starts during a script. A `write` call of the script waits
   // with its grant. The list refuses it. A later `bash` call of the script
   // starts the limited tool.

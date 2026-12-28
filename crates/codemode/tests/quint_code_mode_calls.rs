@@ -98,9 +98,9 @@
 //! model. The start of the tool of a `writer` call is such a fact too. The
 //! tool adapter of Sawyer does not start a tool that has an abort at the
 //! first poll: the call ends with a known error. The driver compares the
-//! calls whose tool started with `begun` of the model. In a real run the
-//! stop at an unknown result comes before that poll of a `writer` call that
-//! the runtime started in the same pass: `replayUnknownWriterTest`.
+//! calls whose tool started with `begun` of the model. After an unknown
+//! exclusive result, the runtime holds the second `write` until the stop
+//! suppresses it: `replayUnknownWriterTest`.
 //!
 //! Only fixed traces advance the clock of a script. The
 //! step `Tick` of the model is time that passes: the driver gives that time

@@ -50,7 +50,7 @@ module code_mode_protocol {
   // Each constant of the runtime model is one old rule. All are off here.
   // `nested_gen.py --import` of the runtime writes this list, and the gate
   // checks it: see check.sh.
-  import nested_protocol(SKIP_GRANT=false,RUN_DENIED=false,IGNORE_BARRIER=false,IGNORE_PAUSE=false,IGNORE_PARENT=false,KEEP_UNSTARTED=false,END_WITH_RUNNING=false,KEEP_PARENT=false,EARLY_UNKNOWN=false,IGNORE_UNKNOWN=false,WAIT_FOR_SIBLING=false,REPLAY_ON_RESTART=false,ACCEPT_STALE=false,IGNORE_ORDER=false,PARENT_SCOPE=false,WAIT_EXCLUSIVE=false,NO_NEST_LIMIT=false,EARLY_RECONCILE=false,CLOSE_WAITS=false,ABORT_IS_DONE=false,SILENT_RECOVERY=false,RECONCILE_PARENT=false,DROP_HELD=false,ABORT_BEFORE_CLOSE=false,RECONCILE_RUNNING=false,LIST_BY_TOOL=false,LIST_FROM_LOG=false,REFUSE_EXCLUSIVE=false,INHERIT_MODE=false,BESIDE_NESTED=false,BESIDE_MODEL=false,START_NESTED_BESIDE=false,START_MODEL_BESIDE=false,WAITS_UNGRANTED=false,LATER_FIRST=false,BESIDE_CLOSED=false,ABORT_ON_SEAL=false,LIST_AT_CLOSE=false,POLICY_CHANGES=1) as rt from "../../../shared/agent-runtime/specs/kernel/nested"
+  import nested_protocol(SKIP_GRANT=false,RUN_DENIED=false,IGNORE_BARRIER=false,IGNORE_PAUSE=false,IGNORE_PARENT=false,KEEP_UNSTARTED=false,END_WITH_RUNNING=false,KEEP_PARENT=false,EARLY_UNKNOWN=false,IGNORE_UNKNOWN=false,WAIT_FOR_SIBLING=false,REPLAY_ON_RESTART=false,ACCEPT_STALE=false,IGNORE_ORDER=false,PARENT_SCOPE=false,WAIT_EXCLUSIVE=false,NO_NEST_LIMIT=false,EARLY_RECONCILE=false,CLOSE_WAITS=false,ABORT_IS_DONE=false,SILENT_RECOVERY=false,RECONCILE_PARENT=false,DROP_HELD=false,ABORT_BEFORE_CLOSE=false,RECONCILE_RUNNING=false,LIST_BY_TOOL=false,LIST_FROM_LOG=false,REFUSE_EXCLUSIVE=false,INHERIT_MODE=false,BESIDE_NESTED=false,BESIDE_MODEL=false,START_NESTED_BESIDE=false,START_MODEL_BESIDE=false,START_BESIDE_UNKNOWN=false,WAITS_UNGRANTED=false,LATER_FIRST=false,BESIDE_CLOSED=false,ABORT_ON_SEAL=false,LIST_AT_CLOSE=false,NOT_RUN_AS_ERROR=false,POLICY_CHANGES=1) as rt from "../../../shared/agent-runtime/specs/kernel/nested"
   // The time limit of a script, in ticks of its clock.
   pure val TIME_LIMIT = 2
   // The call limit of a script. In Sawyer it is lower than the limit of the
@@ -946,33 +946,34 @@ module code_mode_protocol {
     .then(K(rt::Reserve(1))).expect(Safe and rt::status(0)=="uncertain" and rt::status(1)=="prepared" and not(aStopUnknown))
     .then(Finish(0,"exception")).then(Report(0)).expect(Safe and c.report.get(0)==[{call:0,end:"uncertain"}])
     .then(Return(0)).expect(Safe and call(0)=="uncertain" and aStopUnknown and rt::status(1)=="prepared")
-  // The first poll comes before the stop: the tool of the second `write`
-  // runs. The stop does not end that tool. It changes its file, it ends
-  // with a known result, and then the run ends. The runtime permits this
-  // order, and the rules of this model hold for it.
+  // The first `write` has an unknown result. The runtime holds the second
+  // `write` until reconciliation (`javiermuniz/sawyer-runtime#23`), so
+  // `Reserve(1)` leaves it prepared until `StopUnknown` cancels and
+  // suppresses it.
   run unknownWriterTest = firstUnknown
-    .then(K(rt::Reserve(1))).expect(Safe and rt::status(1)=="running" and aBegins(1))
-    .then(Begins(1)).expect(Safe and begun(1) and c.late==Set())
-    .then(StopUnknown).expect(Safe and c.signal and c.stopped and rt::round.cancelled and not(aStopped(1)) and aFinish(1))
-    .then(Finish(1,"cancel")).then(Opens(1)).then(WriteEnds(1,false)).then(Report(1))
-    .expect(Safe and c.report.get(1)==[{call:1,end:"done"}]).then(Return(1))
-    .expect(Safe and call(1)=="done" and c.effects==[{script:0,slot:0},{script:1,slot:1}])
-  // The stop comes before the first poll: the order of a real run. The
-  // adapter finds the abort and does not start the tool. The call ends with
-  // a known error, and its file has no change. The old rule: the adapter
-  // started the tool, and the file of the second `write` changed after the
-  // stop.
+    .then(K(rt::Reserve(1))).expect(Safe and rt::status(1)=="prepared" and not(aBegins(1)))
+    .then(StopUnknown).expect(Safe and c.signal and c.stopped and rt::round.cancelled and aFinish(1))
+    .then(K(rt::Schedule)).expect(Safe and rt::status(1)=="suppressed")
+    .then(Finish(1,"cancel")).then(Report(1))
+    .expect(Safe and c.report.get(1)==[{call:1,end:"suppressed"}]).then(Return(1))
+    .expect(Safe and call(1)=="done" and c.effects==[{script:0,slot:0}])
+  // A cancel arrives between `Reserve(0)` and the first poll of the tool
+  // adapter. The adapter reads the abort signal and does not start the
+  // tool. The call ends with a known error, and its file has no change.
+  // The old rule (`start_after_abort`): the adapter started the tool, and
+  // the file changed after the abort.
   pure val READS_ABORT = fault!="start_after_abort"
-  run abortAtStartTest = firstUnknown.then(K(rt::Reserve(1))).then(StopUnknown)
-    .expect(rt::status(1)=="running" and stops(1) and aBegins(1) and AbortEndsCall)
-    .then(Begins(1))
-    .expect(c.late==Set(1) and (rt::status(1)=="done")==READS_ABORT and begun(1)==not(READS_ABORT)
+  run abortAtStartTest = twoWriters.then(K(rt::Reserve(0)))
+    .then(ClientCancel).then(AbortSignal).then(AbortRun)
+    .expect(rt::status(0)=="running" and stops(0) and aBegins(0) and AbortEndsCall)
+    .then(Begins(0))
+    .expect(c.late==Set(0) and (rt::status(0)=="done")==READS_ABORT and begun(0)==not(READS_ABORT)
       and AbortAtStartHasNoEffect)
-    .then(if(READS_ABORT) K(rt::Idle) else Opens(1))
-    .expect(AbortAtStartHasNoEffect==READS_ABORT and (c.effects==[{script:0,slot:0}])==READS_ABORT)
-    .then(if(READS_ABORT) K(rt::Idle) else WriteEnds(1,false))
-    .then(Finish(1,"cancel")).then(Report(1)).expect(c.report.get(1)==[{call:1,end:"done"}]).then(Return(1))
-    .expect(call(1)=="done" and Safe==READS_ABORT)
+    .then(if(READS_ABORT) K(rt::Idle) else Opens(0))
+    .expect(AbortAtStartHasNoEffect==READS_ABORT and (c.effects==[])==READS_ABORT)
+    .then(if(READS_ABORT) K(rt::Idle) else WriteEnds(0,false))
+    .then(Finish(0,"cancel")).then(Report(0)).expect(c.report.get(0)==[{call:0,end:"done"}]).then(Return(0))
+    .expect(call(0)=="done" and Safe==READS_ABORT)
   // The stop comes before the start of the second `write`: the cancel
   // request of the runtime ends that call with no start.
   run stopBeforeWriterTest = firstUnknown.then(StopUnknown).then(K(rt::Schedule))
