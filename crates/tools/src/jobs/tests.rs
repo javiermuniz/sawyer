@@ -284,3 +284,46 @@ async fn platform_cancel_abort_releases_delivery() {
     assert_eq!(events[1].status, "cancelled");
     assert!(!events[1].wake && !events[1].consumed);
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn platform_short_ids_snapshots_and_lookup() {
+    let jobs = registry();
+    let tool = shell(&jobs, std::path::Path::new("."));
+    let first = run(
+        &tool,
+        json!({"command":"echo first_out; sleep 20", "run_in_background":true}),
+    )
+    .await
+    .unwrap();
+    let second = run(
+        &tool,
+        json!({"command":"echo second_done", "run_in_background":true}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(first.details["short_id"], "bg-1");
+    assert_eq!(second.details["short_id"], "bg-2");
+
+    let second_id = second.details["id"].as_str().unwrap();
+    jobs.lookup(second_id).unwrap().wait().await;
+
+    // Only running jobs appear in running_snapshots().
+    let running = jobs.running_snapshots();
+    assert_eq!(running.len(), 1);
+    assert_eq!(running[0].short_id, "bg-1");
+    assert_eq!(running[0].call_id, "shell");
+
+    // Lookup resolves short handles and prefixes in addition to full UUIDs.
+    let info = jobs.job_output("bg-2").unwrap();
+    assert_eq!(info.id, second_id);
+    assert_eq!(info.short_id, "bg-2");
+    assert_eq!(info.status, "succeeded");
+    assert_eq!(info.exit_code, Some(0));
+    assert!(info.output.contains("second_done"));
+    assert_eq!(jobs.job_output(&second_id[..8]).unwrap().id, second_id);
+
+    jobs.cancel("bg-1").unwrap();
+    jobs.lookup("bg-1").unwrap().wait().await;
+    assert!(jobs.running_snapshots().is_empty());
+}

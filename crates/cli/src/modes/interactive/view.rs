@@ -9,8 +9,8 @@ use ratatui::widgets::{Block, BorderType, Borders, Clear, ListItem, Paragraph};
 use ratatui::Frame;
 
 use super::app::{
-    grep_lines, split_read_notice, thinking_label, ActiveTurn, AgentMode, App, Item, LedgerEntry,
-    Mode, NestedRow, NoticeTone, PendingPlan, ToolDetail,
+    grep_lines, split_read_notice, thinking_label, ActiveTask, ActiveTurn, AgentMode, App, Item,
+    JobView, LedgerEntry, Mode, NestedRow, NoticeTone, PendingPlan, ToolDetail,
 };
 use super::ask::AskState;
 use super::markdown;
@@ -43,8 +43,11 @@ const ERROR_PREVIEW_LINES: usize = 6;
 /// (`draw_editor` keeps the cursor row in view).
 const EDITOR_ROWS: u16 = 4;
 
+/// Max trailing non-empty output lines shown in a collapsed succeeded job card.
+const JOB_PREVIEW_LINES: usize = 3;
+
 fn footer_extra_rows(app: &App) -> u16 {
-    u16::from(app.running_jobs > 0) + u16::from(app.has_active_subagents())
+    u16::from(!app.running_jobs.is_empty()) + u16::from(app.has_active_subagents())
 }
 
 /// Measure the content currently owned by the live dock. Transcript rows stay
@@ -86,6 +89,9 @@ pub fn dock_height(app: &App, term_rows: u16, term_width: u16) -> u16 {
             Some((app.picker_matches().len().max(1) + 2).max(if term_width >= 60 { 8 } else { 0 }))
         }
         Mode::Ledger => Some(app.ledger_matches().len().max(1) + 2),
+        Mode::Tasks => {
+            Some((app.active_task_count().max(1) + 4).max(if term_width >= 60 { 10 } else { 5 }))
+        }
         Mode::Normal => None,
     };
     if let Some(rows) = modal_rows {
@@ -437,6 +443,11 @@ pub fn draw_dock(frame: &mut Frame, app: &App, cache: &mut ViewCache) {
             draw_footer(frame, app, footer_area);
             return;
         }
+        Mode::Tasks => {
+            draw_tasks_workbench(frame, app, above);
+            draw_footer(frame, app, footer_area);
+            return;
+        }
         Mode::PlanGate(plan) => {
             draw_plan_gate(frame, plan, above);
             draw_footer(frame, app, footer_area);
@@ -773,24 +784,47 @@ fn spinner_line(
 }
 
 /// One-line background job glance rendered in the footer while shell jobs run.
-fn jobs_glance_line(running_jobs: usize, width: usize) -> Line<'static> {
-    let noun = if running_jobs == 1 { "job" } else { "jobs" };
-    let mut spans = vec![
-        Span::styled(
-            "● ".to_string(),
-            Style::default()
-                .fg(theme::ACCENT)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(
-            format!("{running_jobs} background {noun} running"),
-            Style::default().fg(theme::TEXT),
-        ),
-    ];
-    let hint = Span::styled(
-        "  (/tasks to view)".to_string(),
-        Style::default().fg(theme::DIM),
-    );
+fn jobs_glance_line(running_jobs: &[JobView], width: usize) -> Line<'static> {
+    let dim = Style::default()
+        .fg(theme::MUTED)
+        .add_modifier(Modifier::DIM);
+    let mut spans: Vec<Span<'static>> = vec![Span::styled(
+        "● jobs  ".to_string(),
+        Style::default()
+            .fg(theme::ACCENT)
+            .add_modifier(Modifier::BOLD),
+    )];
+    let hint = Span::styled("(/tasks)".to_string(), dim);
+    let max_desc = if width < 70 { 18 } else { 28 };
+    let budget_for_chips = width.saturating_sub(spans_width(&spans) + hint.width() + 2);
+    let mut used = 0usize;
+
+    for (index, job) in running_jobs.iter().enumerate() {
+        let elapsed = job.started_at.elapsed().as_secs_f64();
+        let spin = braille_glyph(elapsed);
+        let desc = truncate_text(&job.description, max_desc);
+        let handle = if job.short_id.is_empty() {
+            job.id.as_str()
+        } else {
+            job.short_id.as_str()
+        };
+        let chip = vec![
+            Span::styled(format!("{spin} "), Style::default().fg(theme::ACCENT)),
+            Span::styled(format!("[{handle}] "), Style::default().fg(theme::CYAN)),
+            Span::styled(format!("{desc} "), Style::default().fg(theme::TEXT)),
+            Span::styled(format!("({}s)  ", elapsed as u64), dim),
+        ];
+        let chip_w = spans_width(&chip);
+        if index == 0 || used + chip_w <= budget_for_chips {
+            spans.extend(chip);
+            used += chip_w;
+        } else {
+            let remaining = running_jobs.len() - index;
+            spans.push(Span::styled(format!("+{remaining} more  "), dim));
+            break;
+        }
+    }
+
     if spans_width(&spans) + hint.width() <= width {
         spans.push(hint);
     }
@@ -1360,12 +1394,16 @@ fn render_item_content(
                 if let Some(summary) = summary {
                     let stat_color = if *is_error {
                         theme::ERROR
+                    } else if matches!(detail, ToolDetail::BashBackground) {
+                        theme::ACCENT
                     } else {
                         theme::SUCCESS
                     };
                     spans.push(Span::styled(
                         "  ·  ".to_string(),
-                        Style::default().fg(theme::DIM),
+                        Style::default()
+                            .fg(theme::MUTED)
+                            .add_modifier(Modifier::DIM),
                     ));
                     spans.push(Span::styled(
                         summary.clone(),
@@ -1590,6 +1628,152 @@ fn render_item_content(
                 stats,
                 Style::default().fg(theme::DIM),
             )));
+            frame.close();
+            out.push(Line::default());
+        }
+        Item::JobNotification {
+            id,
+            short_id,
+            description,
+            command,
+            status,
+            exit_code,
+            elapsed_ms,
+            summary,
+            output,
+        } => {
+            let palette = theme::palette();
+            let dim_style = Style::default()
+                .fg(theme::MUTED)
+                .add_modifier(Modifier::DIM);
+            let is_failed = status == "failed";
+            let (color, icon, border, bg, status_phrase) = match status.as_str() {
+                "succeeded" => (
+                    theme::SUCCESS,
+                    "✓",
+                    theme::BORDER_MUTED,
+                    theme::surface(palette.tool_success_bg),
+                    "succeeded".to_string(),
+                ),
+                "running" => (
+                    theme::ACCENT,
+                    "●",
+                    theme::BORDER_MUTED,
+                    None,
+                    "running".to_string(),
+                ),
+                "failed" => {
+                    let phrase = match exit_code {
+                        Some(code) => format!("failed (exit {code})"),
+                        None => "failed".to_string(),
+                    };
+                    (
+                        theme::ERROR,
+                        "✗",
+                        theme::ERROR,
+                        theme::surface(palette.tool_error_bg),
+                        phrase,
+                    )
+                }
+                "timed_out" => (
+                    theme::WARNING,
+                    "⚠",
+                    theme::WARNING,
+                    None,
+                    "timed out".to_string(),
+                ),
+                "cancelled" => (
+                    theme::WARNING,
+                    "⊘",
+                    theme::BORDER_MUTED,
+                    None,
+                    "cancelled".to_string(),
+                ),
+                other => (theme::WARNING, "⚠", theme::WARNING, None, other.to_string()),
+            };
+            let title_desc = if description.is_empty() {
+                command.as_str()
+            } else {
+                description.as_str()
+            };
+            let mut frame = ToolFrame::open_styled(
+                out,
+                width,
+                Line::from(vec![
+                    Span::styled(format!("{icon} "), Style::default().fg(color)),
+                    Span::styled(
+                        format!("job {title_desc} — {status_phrase}"),
+                        Style::default().fg(color).add_modifier(Modifier::BOLD),
+                    ),
+                ]),
+                border,
+                bg,
+            );
+            if !command.is_empty() {
+                for line in format!("$ {command}").lines() {
+                    frame.row(Line::from(Span::styled(
+                        line.to_owned(),
+                        Style::default().fg(theme::BASH_MODE),
+                    )));
+                }
+            }
+            if is_failed {
+                let (hidden, lines) = error_tail_lines(output, expand_tools);
+                if hidden > 0 {
+                    frame.row(Line::from(earlier_lines_hint(hidden)));
+                }
+                if lines.is_empty() {
+                    frame.row(Line::from(Span::styled("(no output)", dim_style)));
+                } else {
+                    for line in lines {
+                        frame.row(Line::from(Span::styled(
+                            line.to_owned(),
+                            Style::default().fg(theme::ERROR),
+                        )));
+                    }
+                }
+            } else if expand_tools {
+                if output.trim().is_empty() {
+                    frame.row(Line::from(Span::styled("(no output)", dim_style)));
+                } else {
+                    for line in output.lines() {
+                        frame.row(Line::from(Span::styled(
+                            line.to_owned(),
+                            Style::default().fg(theme::TOOL_OUTPUT),
+                        )));
+                    }
+                }
+            } else {
+                let non_empty: Vec<&str> = output
+                    .lines()
+                    .filter(|line| !line.trim().is_empty())
+                    .collect();
+                let hidden = non_empty.len().saturating_sub(JOB_PREVIEW_LINES);
+                if hidden > 0 {
+                    frame.row(Line::from(earlier_lines_hint(hidden)));
+                }
+                for line in non_empty.iter().skip(hidden) {
+                    frame.row(Line::from(Span::styled(
+                        (*line).to_owned(),
+                        Style::default().fg(theme::TOOL_OUTPUT),
+                    )));
+                }
+            }
+            let handle = if short_id.is_empty() {
+                id.as_str()
+            } else {
+                short_id.as_str()
+            };
+            let mut meta = Vec::new();
+            if let Some(stat) = summary.as_deref().filter(|s| !s.is_empty() && *s != "done") {
+                meta.push(stat.to_string());
+            }
+            meta.push(format_duration_ms(*elapsed_ms));
+            if let Some(code) = exit_code {
+                meta.push(format!("exit {code}"));
+            }
+            meta.push(format!("/tasks {handle}"));
+            frame.row(Line::from(Span::styled(meta.join(" · "), dim_style)));
             frame.close();
             out.push(Line::default());
         }
@@ -1930,6 +2114,12 @@ fn shortcut_line(app: &App, width: usize) -> Line<'static> {
             ("enter", "recall"),
             ("esc", "back"),
         ],
+        Mode::Tasks => &[
+            ("↑↓", "select"),
+            ("x", "stop"),
+            ("enter", "output"),
+            ("esc", "close"),
+        ],
         Mode::PlanGate(_) => &[
             ("1", "approve"),
             ("2", "edit"),
@@ -2000,8 +2190,8 @@ fn shortcut_line(app: &App, width: usize) -> Line<'static> {
 fn draw_footer(frame: &mut Frame, app: &App, area: Rect) {
     let width = area.width as usize;
     let mut lines = vec![shortcut_line(app, width)];
-    if app.running_jobs > 0 {
-        lines.push(jobs_glance_line(app.running_jobs, width));
+    if !app.running_jobs.is_empty() {
+        lines.push(jobs_glance_line(&app.running_jobs, width));
     }
     if app.has_active_subagents() {
         lines.push(fleet_glance_line(app));
@@ -2725,6 +2915,289 @@ fn draw_ledger(frame: &mut Frame, app: &App, area: Rect) {
     list_select::render_list(frame, area, items, selected, Some(block));
 }
 
+/// Draw the interactive `/tasks` workbench showing only running shell jobs and active sub-agents.
+fn draw_tasks_workbench(frame: &mut Frame, app: &App, area: Rect) {
+    if area.is_empty() {
+        return;
+    }
+    let tasks = app.active_tasks();
+    let selected = app.tasks_selected.clamped(tasks.len());
+    let (list_area, preview_area) = list_select::split_with_preview(area, 60, 44);
+    let inner_list_w = list_area.width.saturating_sub(4) as usize;
+    let dim = Style::default()
+        .fg(theme::MUTED)
+        .add_modifier(Modifier::DIM);
+
+    let items: Vec<ListItem> = if tasks.is_empty() {
+        vec![ListItem::new(Line::from(Span::styled(
+            "No running tasks",
+            dim,
+        )))]
+    } else {
+        tasks
+            .iter()
+            .map(|task| match task {
+                ActiveTask::Job(job) => {
+                    let elapsed = job.started_at.elapsed().as_secs_f64();
+                    let spin = braille_glyph(elapsed);
+                    let handle = if job.short_id.is_empty() {
+                        job.id.as_str()
+                    } else {
+                        job.short_id.as_str()
+                    };
+                    let right = format!("{}s", elapsed as u64);
+                    let prefix = vec![
+                        Span::styled(
+                            format!("{spin} "),
+                            Style::default()
+                                .fg(theme::ACCENT)
+                                .add_modifier(Modifier::BOLD),
+                        ),
+                        Span::styled(format!("{handle} "), Style::default().fg(theme::CYAN)),
+                    ];
+                    let desc_budget = inner_list_w
+                        .saturating_sub(spans_width(&prefix) + right.width() + 2)
+                        .max(4);
+                    let desc = truncate_text(&job.description, desc_budget);
+                    let used = spans_width(&prefix) + desc.width() + right.width();
+                    let gap = inner_list_w.saturating_sub(used).max(1);
+                    let mut spans = prefix;
+                    spans.push(Span::styled(desc, Style::default().fg(theme::TEXT)));
+                    spans.push(Span::raw(" ".repeat(gap)));
+                    spans.push(Span::styled(right, dim));
+                    ListItem::new(Line::from(truncate_spans(spans, inner_list_w.max(1))))
+                }
+                ActiveTask::Subagent(agent) => {
+                    let elapsed = agent.started_at.elapsed().as_secs_f64();
+                    let glyph = if matches!(agent.status, SubagentStatus::Queued) {
+                        "○"
+                    } else {
+                        braille_glyph(elapsed)
+                    };
+                    let right = format!("↻{} · {}s", agent.turns, elapsed as u64);
+                    let prefix = vec![
+                        Span::styled(
+                            format!("{glyph} "),
+                            Style::default()
+                                .fg(theme::VIOLET)
+                                .add_modifier(Modifier::BOLD),
+                        ),
+                        Span::styled(
+                            format!("{} ", agent.display_name),
+                            Style::default().fg(theme::VIOLET),
+                        ),
+                    ];
+                    let desc_source = if agent.description.is_empty() {
+                        agent.agent_type.as_str()
+                    } else {
+                        agent.description.as_str()
+                    };
+                    let desc_budget = inner_list_w
+                        .saturating_sub(spans_width(&prefix) + right.width() + 2)
+                        .max(4);
+                    let desc = truncate_text(desc_source, desc_budget);
+                    let used = spans_width(&prefix) + desc.width() + right.width();
+                    let gap = inner_list_w.saturating_sub(used).max(1);
+                    let mut spans = prefix;
+                    spans.push(Span::styled(desc, Style::default().fg(theme::TEXT)));
+                    spans.push(Span::raw(" ".repeat(gap)));
+                    spans.push(Span::styled(right, dim));
+                    ListItem::new(Line::from(truncate_spans(spans, inner_list_w.max(1))))
+                }
+            })
+            .collect()
+    };
+
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(theme::BORDER_MUTED))
+        .title(format!(" tasks — {} running ", tasks.len()))
+        .title_bottom(" ↑/↓ select · x stop · Enter output · Esc close ");
+    let highlight = match theme::surface(theme::palette().selected_bg) {
+        Some(bg) => list_select::HighlightStyle {
+            style: Style::default().bg(bg).add_modifier(Modifier::BOLD),
+            symbol: Some("› "),
+        },
+        None => list_select::HighlightStyle {
+            style: Style::default().add_modifier(Modifier::REVERSED),
+            symbol: Some("› "),
+        },
+    };
+    list_select::render_list_styled(frame, list_area, items, selected, Some(block), highlight);
+
+    if let Some(preview_area) = preview_area {
+        if let Some(task) = tasks.get(selected) {
+            draw_task_preview(frame, preview_area, task);
+        }
+    }
+}
+
+fn draw_task_preview(frame: &mut Frame, area: Rect, task: &ActiveTask<'_>) {
+    let inner_w = area.width.saturating_sub(2) as usize;
+    let inner_h = area.height.saturating_sub(2) as usize;
+    let dim = Style::default()
+        .fg(theme::MUTED)
+        .add_modifier(Modifier::DIM);
+    let mut lines: Vec<Line<'static>> = Vec::new();
+    let title = match task {
+        ActiveTask::Job(job) => {
+            let handle = if job.short_id.is_empty() {
+                job.id.as_str()
+            } else {
+                job.short_id.as_str()
+            };
+            lines.push(Line::from(truncate_spans(
+                vec![Span::styled(
+                    job.description.clone(),
+                    Style::default()
+                        .fg(theme::ACCENT)
+                        .add_modifier(Modifier::BOLD),
+                )],
+                inner_w,
+            )));
+            lines.push(Line::from(truncate_spans(
+                vec![Span::styled(
+                    format!("$ {}", job.command),
+                    Style::default().fg(theme::BASH_MODE),
+                )],
+                inner_w,
+            )));
+            lines.push(Line::from(truncate_spans(
+                vec![
+                    Span::styled("status: ", dim),
+                    Span::styled(
+                        "running",
+                        Style::default()
+                            .fg(theme::ACCENT)
+                            .add_modifier(Modifier::BOLD),
+                    ),
+                    Span::styled(format!(" · {}s", job.started_at.elapsed().as_secs()), dim),
+                ],
+                inner_w,
+            )));
+            lines.push(Line::from(Span::styled(
+                "─".repeat(inner_w),
+                Style::default().fg(theme::BORDER_MUTED),
+            )));
+            let tail_budget = inner_h.saturating_sub(lines.len());
+            if tail_budget > 0 {
+                let raw_lines: Vec<&str> = job
+                    .output_tail
+                    .lines()
+                    .filter(|l| !l.trim().is_empty())
+                    .collect();
+                if raw_lines.is_empty() {
+                    lines.push(Line::from(Span::styled("(no output yet)", dim)));
+                } else {
+                    let skip = raw_lines.len().saturating_sub(tail_budget);
+                    for row in raw_lines.into_iter().skip(skip) {
+                        lines.push(Line::from(truncate_spans(
+                            vec![Span::styled(
+                                row.to_owned(),
+                                Style::default().fg(theme::TOOL_OUTPUT),
+                            )],
+                            inner_w,
+                        )));
+                    }
+                }
+            }
+            format!(" {handle} · running ")
+        }
+        ActiveTask::Subagent(agent) => {
+            let desc = if agent.description.is_empty() {
+                agent.display_name.clone()
+            } else {
+                agent.description.clone()
+            };
+            lines.push(Line::from(truncate_spans(
+                vec![Span::styled(
+                    desc,
+                    Style::default()
+                        .fg(theme::VIOLET)
+                        .add_modifier(Modifier::BOLD),
+                )],
+                inner_w,
+            )));
+            lines.push(Line::from(truncate_spans(
+                vec![
+                    Span::styled("type: ", dim),
+                    Span::styled(agent.agent_type.clone(), Style::default().fg(theme::TEXT)),
+                    Span::styled(
+                        format!(
+                            " · ↻{} · {}t · {} tok · {}s",
+                            agent.turns,
+                            agent.tool_uses,
+                            compact_count(agent.tokens),
+                            agent.started_at.elapsed().as_secs()
+                        ),
+                        dim,
+                    ),
+                ],
+                inner_w,
+            )));
+            if !agent.active_tools.is_empty() {
+                lines.push(Line::from(truncate_spans(
+                    vec![
+                        Span::styled("tools: ", dim),
+                        Span::styled(
+                            agent.active_tools.join(", "),
+                            Style::default().fg(theme::CYAN),
+                        ),
+                    ],
+                    inner_w,
+                )));
+            }
+            lines.push(Line::from(Span::styled(
+                "─".repeat(inner_w),
+                Style::default().fg(theme::BORDER_MUTED),
+            )));
+            lines.push(Line::from(truncate_spans(
+                vec![Span::styled("Press Ctrl-A in chat to focus and steer", dim)],
+                inner_w,
+            )));
+            format!(" {} · {} ", agent.display_name, status_label(agent.status))
+        }
+    };
+    let para = Paragraph::new(lines).block(
+        Block::default()
+            .borders(Borders::ALL)
+            .border_style(Style::default().fg(theme::BORDER_MUTED))
+            .title(title)
+            .title_bottom(" live output "),
+    );
+    frame.render_widget(Clear, area);
+    frame.render_widget(para, area);
+}
+
+fn truncate_text(text: &str, max_width: usize) -> String {
+    if text.width() <= max_width {
+        return text.to_string();
+    }
+    let budget = max_width.saturating_sub(1);
+    let mut out = String::new();
+    let mut used = 0usize;
+    for ch in text.chars() {
+        let cw = UnicodeWidthChar::width(ch).unwrap_or(0);
+        if used + cw > budget {
+            break;
+        }
+        used += cw;
+        out.push(ch);
+    }
+    out.push('…');
+    out
+}
+
+fn format_duration_ms(ms: u64) -> String {
+    let secs = ms as f64 / 1000.0;
+    if secs < 60.0 {
+        format!("{secs:.1}s")
+    } else {
+        let total = ms / 1000;
+        format!("{}m {}s", total / 60, total % 60)
+    }
+}
+
 /// A bordered preview card for the highlighted model in the picker's right pane
 /// (wide docks only). Renders the model's key facts so the user can compare
 /// without leaving the picker: provider/api, context window, max output, and the
@@ -2958,7 +3431,7 @@ fn tool_category_glyph(detail: &ToolDetail) -> (&'static str, Color) {
     match detail {
         ToolDetail::Skill { .. } => ("✦ ", theme::SKILL_LABEL),
         ToolDetail::Subagent { .. } => ("◆ ", theme::VIOLET),
-        ToolDetail::Bash => ("$ ", theme::WARNING),
+        ToolDetail::Bash | ToolDetail::BashBackground => ("$ ", theme::WARNING),
         ToolDetail::Remote => ("⚡ ", theme::BLUE),
         ToolDetail::Read { .. }
         | ToolDetail::Grep
@@ -2989,6 +3462,13 @@ fn render_tool_body(
         ToolDetail::Grep => render_grep_body(frame, output),
         ToolDetail::Ls => render_ls_body(frame, output),
         ToolDetail::Find => render_find_body(frame, output),
+        ToolDetail::BashBackground => {
+            if !output.trim().is_empty() {
+                for line in output.lines() {
+                    frame.row(Line::from(Span::styled(line.to_owned(), dim_style)));
+                }
+            }
+        }
         ToolDetail::Bash => {
             if output.trim().is_empty() {
                 frame.row(Line::from(Span::styled("(no output)", dim_style)));

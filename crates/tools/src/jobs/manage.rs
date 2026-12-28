@@ -92,7 +92,14 @@ impl AgentTool for ManageJob {
             body.push_str(&truncate_tail(&state.output, lines, DEFAULT_MAX_BYTES).text);
         }
         let mut result = AgentToolResult::text(body);
-        result.details = json!({"kind":"shell_job_result", "id":id, "status":state.outcome.map_or("running", |o| o.status), "exit_code":state.outcome.and_then(|o| o.exit), "terminal_read":terminal_read});
+        result.details = json!({
+            "kind": "shell_job_result",
+            "id": job.id,
+            "short_id": state.short_id,
+            "status": state.outcome.map_or("running", |o| o.status),
+            "exit_code": state.outcome.and_then(|o| o.exit),
+            "terminal_read": terminal_read,
+        });
         Ok(result)
     }
 }

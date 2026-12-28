@@ -714,6 +714,8 @@ pub async fn run(opts: InteractiveOptions) -> ExitCode {
         } else if shell.app.is_streaming()
             || shell.app.is_compacting()
             || shell.app.has_active_subagents()
+            || !shell.app.running_jobs.is_empty()
+            || matches!(shell.app.mode, app::Mode::Tasks)
         {
             match tokio::time::timeout(
                 SPINNER_TICK,
@@ -733,6 +735,9 @@ pub async fn run(opts: InteractiveOptions) -> ExitCode {
         };
 
         let Some(ev) = next else {
+            if !shell.app.running_jobs.is_empty() || matches!(shell.app.mode, app::Mode::Tasks) {
+                shell.sync_running_jobs();
+            }
             shell.redraw();
             last_draw = Instant::now();
             dirty = false;
@@ -1311,6 +1316,9 @@ impl InteractiveShell {
             self.parent
                 .deliver_children(&mut self.app, &mut self.active, &to_notify);
         }
+        if matches!(self.app.mode, app::Mode::Tasks) && self.app.active_task_count() == 0 {
+            self.app.mode = app::Mode::Normal;
+        }
     }
 
     /// Persist a model choice as the global default and record it in the session.
@@ -1375,6 +1383,8 @@ impl InteractiveShell {
             Action::None => {}
             Action::Quit => self.app.should_quit = true,
             Action::Tasks(args) => self.show_tasks(args),
+            Action::CancelTask { id, is_subagent } => self.cancel_task(&id, is_subagent),
+            Action::InspectTask { id, is_subagent } => self.inspect_task(&id, is_subagent),
             Action::Background => {
                 if let Err(error) = self.jobs.background_latest() {
                     self.app.items.push(Item::System(error.to_string()));
@@ -1578,7 +1588,10 @@ impl InteractiveShell {
                 Ok(()) => {
                     self.fail_queued_host_messages("session reset");
                     crate::jobs::shutdown(&self.jobs, &self.parent.session.composition).await;
-                    self.app.running_jobs = 0;
+                    self.app.running_jobs.clear();
+                    if matches!(self.app.mode, app::Mode::Tasks) {
+                        self.app.mode = app::Mode::Normal;
+                    }
                     self.subagent_manager.abort_all();
                     self.seen_subagents.clear();
                     self.app
@@ -1604,7 +1617,10 @@ impl InteractiveShell {
                         self.subagent_manager.abort_all();
                         self.seen_subagents.clear();
                         crate::jobs::shutdown(&self.jobs, &self.parent.session.composition).await;
-                        self.app.running_jobs = 0;
+                        self.app.running_jobs.clear();
+                        if matches!(self.app.mode, app::Mode::Tasks) {
+                            self.app.mode = app::Mode::Normal;
+                        }
                         self.jobs.bind(crate::jobs::registration(&new.composition));
                         self.subagent_manager.bind_parent_session(&new);
                         self.parent.session = new;
