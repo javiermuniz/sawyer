@@ -2229,6 +2229,7 @@ fn transcript_markdown(messages: &[Message]) -> String {
                         .map(|b| match b {
                             InputContent::Text(t) => t.text.as_str(),
                             InputContent::Image(_) => "[image]",
+                            _ => "",
                         })
                         .collect::<Vec<_>>()
                         .join("\n"),
@@ -2256,6 +2257,7 @@ fn transcript_markdown(messages: &[Message]) -> String {
                     .filter_map(|c| match c {
                         InputContent::Text(t) => Some(t.text.as_str()),
                         InputContent::Image(_) => None,
+                        _ => None,
                     })
                     .collect::<Vec<_>>()
                     .join("");
@@ -2266,6 +2268,7 @@ fn transcript_markdown(messages: &[Message]) -> String {
                     ));
                 }
             }
+            _ => {}
         }
     }
     out

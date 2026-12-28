@@ -479,13 +479,13 @@ fn held_foreign_content_is_refused_by_user_projection_and_drop_can_remove_it() {
         let temp = tempfile::tempdir().unwrap();
         let mut cp = fixture::natural(fixture::Natural::Clean);
         let limits = cp.limits.clone();
-        let mut message = fixture::user("foreign");
+        let mut message = (*fixture::user("foreign")).clone();
         message.metadata.clear();
         message.content.push(Content::Extension {
             namespace: "runtime.thinking.v1".into(),
             value: json!({"thinking":"private"}),
         });
-        fixture::admit(&mut cp, "foreign", ControlKind::Steer(message));
+        fixture::admit(&mut cp, "foreign", ControlKind::Steer(message.into()));
         let profile = Arc::new(SawyerProfile::new(cp.scope.clone(), limits.clone()));
         let open = || {
             native::open(
@@ -647,11 +647,14 @@ fn clear_archives_queued_users_in_order_and_leaves_captured_mail_pending_after_r
         ("one", ControlKind::Steer(user("one"))),
         (
             "mail",
-            ControlKind::Observation(sawyer_runtime::input::external(
-                Id("mail".into()),
-                "child".into(),
-                "finished".into(),
-            )),
+            ControlKind::Observation(
+                sawyer_runtime::input::external(
+                    Id("mail".into()),
+                    "child".into(),
+                    "finished".into(),
+                )
+                .into(),
+            ),
         ),
         ("two", ControlKind::FollowUp(user("two"))),
     ] {
@@ -688,7 +691,7 @@ fn clear_archives_queued_users_in_order_and_leaves_captured_mail_pending_after_r
             .iter()
             .map(|input| (input.id.0.as_str(), &input.message))
             .collect::<Vec<_>>(),
-        [("one", &user("one")), ("two", &user("two"))]
+        [("one", &*user("one")), ("two", &*user("two"))]
     );
 }
 
@@ -1099,11 +1102,14 @@ fn clear_archives_a_grouped_child_report_and_transfers_only_unrelated_mail() {
     parent
         .admit_idle_control(
             Id("mail".into()),
-            ControlKind::Observation(input::external(
-                Id("mail-message".into()),
-                "another agent".into(),
-                "surviving mail".into(),
-            )),
+            ControlKind::Observation(
+                input::external(
+                    Id("mail-message".into()),
+                    "another agent".into(),
+                    "surviving mail".into(),
+                )
+                .into(),
+            ),
         )
         .unwrap();
     parent.clear_history().unwrap();

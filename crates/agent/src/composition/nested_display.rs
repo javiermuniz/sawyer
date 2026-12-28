@@ -79,6 +79,7 @@ impl NestedStatus {
         match end {
             NestedEnd::Completed { error: false } => (Self::Completed, None),
             NestedEnd::Completed { error: true } => (Self::Failed, None),
+            NestedEnd::NotRun(_) => (Self::Skipped, None),
             NestedEnd::Skipped(cause) => (Self::Skipped, Some(cause)),
             NestedEnd::Unknown => (Self::Unknown, None),
         }
@@ -151,6 +152,10 @@ impl NestedToolCall {
     pub fn closed(parent: &str, call: ClosedCall) -> Self {
         let end = match call.end {
             ClosedEnd::Completed { error } => NestedEnd::Completed { error },
+            ClosedEnd::NotRun { code } => NestedEnd::NotRun(
+                serde_json::from_value(Value::String(code))
+                    .unwrap_or(sawyer_runtime::protocol::NotRunCode::Mismatch),
+            ),
             // The code is the text of a skip cause code of the runtime.
             ClosedEnd::Skipped { code } => NestedEnd::Skipped(
                 serde_json::from_value(Value::String(code)).unwrap_or(SkipCauseCode::Legacy),
@@ -269,6 +274,7 @@ pub struct KernelCalls {
 fn end_name(end: NestedEnd) -> &'static str {
     match end {
         NestedEnd::Completed { .. } => "done",
+        NestedEnd::NotRun(_) => "not_run",
         NestedEnd::Skipped(_) => "suppressed",
         NestedEnd::Unknown => "uncertain",
     }

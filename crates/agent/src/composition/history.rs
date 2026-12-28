@@ -197,10 +197,11 @@ mod tests {
         let mut cp = Checkpoint::new(
             Id("history".into()),
             "scope".into(),
-            vec![user("old"), answer, user("keep")],
+            vec![(*user("old")).clone(), answer, (*user("keep")).clone()],
             Limits::default(),
         );
-        cp.configure_context(vec![user("pinned")], 1).unwrap();
+        cp.configure_context(vec![(*user("pinned")).clone()], 1)
+            .unwrap();
         let token = cp.claim_owner().unwrap();
         let Effect::PrepareContext(request) = cp.advance(&token).unwrap() else {
             panic!("preparation")
@@ -215,7 +216,7 @@ mod tests {
                 ContextAnswer::Compacted {
                     start: 0,
                     cut: 1,
-                    summary: vec![user("summary")]
+                    summary: vec![(*user("summary")).clone()]
                 }
             )
             .unwrap());

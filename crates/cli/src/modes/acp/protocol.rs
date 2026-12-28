@@ -357,6 +357,7 @@ impl<W: tokio::io::AsyncWrite + Unpin> Session<W> {
             | AgentEvent::CompactionFailed { .. }
             | AgentEvent::RunBlocked { .. }
             | AgentEvent::RunError { .. } => true,
+            _ => return,
         };
         let e = json!(event);
         if publish_host {

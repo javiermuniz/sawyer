@@ -68,11 +68,14 @@ fn prepare_report(
         lane: cp.lane.clone(),
         scope: cp.scope.clone(),
         principal: crate::provenance::CHILD_MANAGER.into(),
-        kind: ControlKind::Observation(input::external(
-            Id(format!("child-message:{request}")),
-            "subagent".into(),
-            body,
-        )),
+        kind: ControlKind::Observation(
+            input::external(
+                Id(format!("child-message:{request}")),
+                "subagent".into(),
+                body,
+            )
+            .into(),
+        ),
     }))
 }
 

@@ -357,7 +357,7 @@ impl Driver for RegisteredEdit {
             MailAdmit => d.deliver(&[0])?,
             UserAdmit => {
                 let message = crate::runtime_adapter::encode(Id("clear-prompt".into()), &sawyer_ai::Message::User(prompt("queued user")))?;
-                d.parent().admit_idle_control(Id("clear-user".into()), ControlKind::FollowUp(message))?.expect("saved user input");
+                d.parent().admit_idle_control(Id("clear-user".into()), ControlKind::FollowUp(message.into()))?.expect("saved user input");
             },
             Observe => { let _ = d.parent().idle_history()?; },
             Preserve => d.parent().clear_history()?,

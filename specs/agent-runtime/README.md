@@ -269,7 +269,7 @@ The fixed runs of `write` and of a tool of an MCP server:
 - `errorBeforeEffectTest` and `errorAfterEffectTest`: the two ends of a `write` with an error.
 - The `write` of the first script has an unknown result. That script ends, its `exec` call gets an unknown result, and Sawyer stops the run. Before the stop, the runtime starts the `write` of the second script: the first script ended, so the call can run alone. [Runtime issue 23](https://github.com/javiermuniz/sawyer-runtime/issues/23) is the issue for a rule of the runtime that holds each later start. Three runs have the three orders of that start, of the first poll of the tool adapter, and of the stop:
   - `abortAtStartTest`: the stop comes before the first poll. The adapter finds the abort and does not start the tool. The call ends with a known error, and its file has no change. This is the order of the code of today.
-  - `unknownWriterTest`: the first poll comes before the stop. The tool runs, the stop does not end it, and it changes its file. The runtime permits this order, and each rule of the model holds for it. This is the limit in [runtime issue 23](https://github.com/javiermuniz/sawyer-runtime/issues/23).
+  - `unknownWriterTest`: the first `write` ends with an unknown result. The runtime holds the second `write` until reconciliation ([runtime issue 23](https://github.com/javiermuniz/sawyer-runtime/issues/23)), so `StopUnknown` cancels and suppresses it with no file change.
   - `stopBeforeWriterTest`: the stop comes before the start. The cancel request of the runtime ends the call with no start.
 - `remoteTimeLimitTest`: a script reaches its time limit while a call to an MCP server runs. The tool gets its abort request and ends with an unknown result, and Sawyer stops the run.
 - `remoteAtExceptionTest` and `callsImmediateCloseTest`: `Finish` and `CallOf` use `StopScript` to save the outcome, drop the queue, and seal tool entry. `Scan` reads dispatch notices without waiting. `Close` follows the last MCP receipt. With no outstanding MCP request, `StopScript` includes the empty scan and close.
@@ -332,7 +332,7 @@ A call of a script in a trace is a call of one of three tools of the test. The f
 The fixed traces for these tools are:
 
 - `replayWritersTest`: two scripts each call `write`, and one tool runs at a time.
-- `replayUnknownWriterTest`: the first `write` has an unknown result. The runtime starts the second `write`, and then Sawyer stops the run. The tool adapter finds the abort at its first poll, so the tool does not run: the call ends with a known error, and its file has no change.
+- `replayUnknownWriterTest`: the first `write` has an unknown result. The runtime holds the second `write` until Sawyer stops the run, so the second `write` is suppressed and its file has no change.
 - `replayWriteErrorTest`: an error of a `write` before its effect is a known result, and the run continues.
 - `replayRemoteLimitTest`: a script reaches its time limit while a call to an MCP server runs.
 - `replayRemoteReturnTest` and `replayRemoteExceptionTest`: the engine exits before the MCP receipt. The receipt is known and the run continues.

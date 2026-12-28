@@ -298,22 +298,18 @@ module code_mode_trace_protocol {
       and listed(0)==[{call:0,end:"done"}] and listed(1)==[{call:1,end:"done"}])
   // The first `write` gives an error after its effect: an unknown result.
   // Its script fails, and the `exec` call gets an unknown result. The
-  // runtime starts the second `write`, and then Sawyer stops the run. The
-  // tool adapter polls the tool of the second `write` after the stop: it
-  // finds the abort, and it does not start the tool. That call ends with a
-  // known error and no effect, with no input. The stop ends the second
-  // script, and the run ends. The client gets the text of an unknown result
-  // for the first `write` and for its script.
-  // This order is the order of the code of today. The runtime gives no
-  // contract for it: javiermuniz/sawyer-runtime#23. With a different poll
-  // order of the runtime, the replay of this run fails.
+  // runtime holds the second `write` (`javiermuniz/sawyer-runtime#23`)
+  // until Sawyer stops the run, so the second `write` is suppressed and
+  // never starts. The stop ends the second script, and the run ends. The
+  // client gets the text of an unknown result for the first `write` and
+  // for its script.
   run replayUnknownWriterTest = writers.then(give(TOpens(0))).then(give(TWriteEnd(0,true)))
     .expect(Safe and quiet and slot(0)=="uncertain" and shown(0)=="unknown" and slot(1)=="prepared" and active(0)
       and not(stopped) and begun==Set(0))
     .then(give(TFinish(0,"exception")))
     .expect(Safe and quiet and call(0)=="uncertain" and report(0)==[{call:0,end:"uncertain"}] and stopped and signal
-      and slot(1)=="done" and shown(1)=="done" and begun==Set(0) and late==Set(1) and cause(1)=="cancel"
-      and halted and not(ended) and call(1)=="done" and report(1)==[{call:1,end:"done"}]
+      and slot(1)=="suppressed" and shown(1)=="skipped" and begun==Set(0) and late==Set() and cause(1)=="cancel"
+      and halted and not(ended) and call(1)=="done" and report(1)==[{call:1,end:"suppressed"}]
       and effects==[{script:0,slot:0}] and responded
       and d.closes.select(x=>x.unknown)==[closeOf(true,0,true),closeOf(false,0,true)])
   // An error of a `write` before its effect is a known result. The script

@@ -965,6 +965,7 @@ impl App {
                     .filter_map(|b| match b {
                         InputContent::Text(t) => Some(t.text.as_str()),
                         InputContent::Image(_) => None,
+                        _ => None,
                     })
                     .collect::<Vec<_>>()
                     .join("");
@@ -1002,6 +1003,7 @@ impl App {
                                 self.items.push(item);
                             }
                         }
+                        _ => {}
                     }
                 }
             }
@@ -1080,6 +1082,7 @@ impl App {
                     self.items.push(item);
                 }
             }
+            _ => {}
         }
     }
 
@@ -3238,6 +3241,7 @@ impl App {
                     .filter_map(|block| match block {
                         InputContent::Image(image) => Some(image),
                         InputContent::Text(_) => None,
+                        _ => None,
                     })
                     .take(attached),
             );
@@ -3279,6 +3283,7 @@ fn result_text(content: &[InputContent]) -> String {
         .map(|c| match c {
             InputContent::Text(t) => t.text.as_str(),
             InputContent::Image(_) => "[image]",
+            _ => "",
         })
         .collect::<Vec<_>>()
         .join("");
@@ -4119,6 +4124,7 @@ pub fn thinking_label(level: Option<ThinkingLevel>) -> &'static str {
         Some(ThinkingLevel::Medium) => "medium",
         Some(ThinkingLevel::High) => "high",
         Some(ThinkingLevel::Xhigh) => "xhigh",
+        Some(_) => "off",
     }
 }
 

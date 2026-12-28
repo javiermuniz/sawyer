@@ -38,7 +38,7 @@ impl From<Completion> for NativeRunEnd {
                 Some(BudgetReason::ModelAttempts) => Self::ModelAttempts,
                 Some(BudgetReason::ContextPreparations) => Self::ContextPreparations,
                 Some(BudgetReason::ContextOverflow) => Self::ContextOverflow,
-                None => Self::UnspecifiedBudget,
+                _ => Self::UnspecifiedBudget,
             },
             Completion::RunFailed(reason) => Self::RunFailed(reason),
             Completion::StorageFailure => Self::StorageFailure,
@@ -47,6 +47,7 @@ impl From<Completion> for NativeRunEnd {
                 SuccessorBlock::NoPendingMessage => Self::NoPendingMessage,
                 SuccessorBlock::UnresolvedTools => Self::UnresolvedTools,
                 SuccessorBlock::Budget => Self::StartBudget,
+                other => Self::RunFailed(format!("run not started: {other:?}")),
             },
             Completion::DroppedEarly => Self::DroppedEarly,
         }

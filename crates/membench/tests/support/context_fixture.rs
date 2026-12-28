@@ -39,7 +39,7 @@ pub fn admission(cp: &Checkpoint, id: &str, text: &str) -> AdmittedControl {
         lane: cp.lane.clone(),
         scope: cp.scope.clone(),
         principal: "fixture".into(),
-        kind: ControlKind::Steer(user(&format!("{id}-message"), text)),
+        kind: ControlKind::Steer(user(&format!("{id}-message"), text).into()),
     }
 }
 pub fn prepared(

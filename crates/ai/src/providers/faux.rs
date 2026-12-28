@@ -466,6 +466,7 @@ fn stream_with_deltas(
                     }
                     yield E::ToolcallEnd { content_index: index, tool_call: tool_call.clone() };
                 }
+                _ => {}
             }
         }
 
@@ -503,6 +504,7 @@ fn input_block_to_text(block: &InputContent) -> String {
     match block {
         InputContent::Text(t) => t.text.clone(),
         InputContent::Image(i) => format!("[image:{}:{}]", i.mime_type, i.data.len()),
+        _ => String::new(),
     }
 }
 
@@ -530,6 +532,7 @@ fn assistant_content_to_text(content: &[AssistantContent]) -> String {
                     serde_json::to_string(&tc.arguments).unwrap_or_default()
                 )
             }
+            _ => String::new(),
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -546,6 +549,7 @@ fn message_to_text(message: &Message) -> String {
         Message::User(u) => user_content_to_text(&u.content),
         Message::Assistant(a) => assistant_content_to_text(&a.content),
         Message::ToolResult(t) => tool_result_to_text(t),
+        _ => String::new(),
     }
 }
 
@@ -554,6 +558,7 @@ fn role_str(message: &Message) -> &'static str {
         Message::User(_) => "user",
         Message::Assistant(_) => "assistant",
         Message::ToolResult(_) => "toolResult",
+        _ => "unknown",
     }
 }
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.3
+
+- Updated Sawyer Runtime to [0.6.0](https://github.com/javiermuniz/sawyer-runtime/tree/v0.6.0). The runtime adds `AgentEvent::CompactionStart`, `NotRun` nested outcomes, unknown-result holds, and `#[non_exhaustive]` public enums.
+- Added a launch header to the interactive TUI showing the Sawyer icon, version, model, working directory, and git branch.
+- Showed live automatic and manual compaction progress in the interactive TUI. Press `Esc` to cancel `/compact` before it finishes.
+- Improved background job cards, live footer chips, and the `/tasks` modal workbench in the interactive TUI.
+- Updated workspace dependencies (`tokio`, `anyhow`, `thiserror`, `libc`, and `rustix`).
+
 ## 0.2.2
 
 - Sawyer now uses `read`, `bash`, `edit`, and `write` for local work by default. Use `--tools` to select `ls`, `find`, or `grep` explicitly. Plan mode and restricted shells retain native search.
