@@ -186,7 +186,7 @@ fn platform_json_mode_has_the_calls_of_a_script_with_their_parent() {
     });
     let home = tempfile::tempdir().unwrap();
     write_fixture_files(home.path());
-    let extra = ["--code-mode", "--mode", "json"];
+    let extra = ["--code-mode", "--tools", "read,find,exec", "--mode", "json"];
     let output = sawyer(home.path(), &provider.url(), "{}", &extra);
     assert!(
         output.status.success(),
@@ -308,7 +308,12 @@ fn platform_cli_runs_one_exec_call_end_to_end() {
     });
     let home = tempfile::tempdir().unwrap();
     write_fixture_files(home.path());
-    let output = sawyer(home.path(), &provider.url(), "{}", &["--code-mode"]);
+    let output = sawyer(
+        home.path(),
+        &provider.url(),
+        "{}",
+        &["--code-mode", "--tools", "read,find,exec"],
+    );
     assert!(
         output.status.success(),
         "{}",
@@ -400,6 +405,45 @@ fn platform_code_mode_off_leaves_the_tool_list_and_the_system_prompt_unchanged()
         .filter(|line| !added.contains(line))
         .collect();
     assert_eq!(kept, off_system.lines().collect::<Vec<_>>());
+}
+
+#[test]
+fn platform_default_search_depends_on_shell_access() {
+    let home = tempfile::tempdir().unwrap();
+    let request = |args: &[&str]| first_request(home.path(), "{}", args);
+    let default = request(&[]);
+    let names = tool_names(&default);
+    let explicit = request(&["--tools", "read,bash,edit,write"]);
+    assert_eq!(tool_names(&explicit), ["read", "write", "edit", "bash"]);
+    let local: Vec<_> = default["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|tool| {
+            matches!(
+                tool["function"]["name"].as_str(),
+                Some("read" | "write" | "edit" | "bash" | "ls" | "find" | "grep")
+            )
+        })
+        .collect();
+    assert_eq!(json!(local), explicit["tools"]);
+    for name in ["ask_user", "Agent"] {
+        assert!(names.iter().any(|n| n == name), "{names:?}");
+    }
+    assert!(system_prompt(&default).contains("Use bash for file operations"));
+    for args in [
+        &["--read-only-bash"][..],
+        &["--exclude-tools", "bash"],
+        &["--tools", "bash,ls,find,grep"],
+    ] {
+        let restricted = request(args);
+        for name in ["ls", "find", "grep"] {
+            assert!(!names.iter().any(|n| n == name));
+            assert!(!system_prompt(&default).contains(&format!("- {name}:")));
+            assert!(tool_names(&restricted).iter().any(|n| n == name));
+            assert!(system_prompt(&restricted).contains(&format!("- {name}:")));
+        }
+    }
 }
 
 #[test]

@@ -110,6 +110,14 @@ Run `SAWYER_THEME=ansi sawyer -i` to override both files for one session. An unr
 
 ## Default behavior
 
+By default, Sawyer uses `read`, `write`, `edit`, and `bash` for local work. It uses Bash to list directories and search files.
+Plan mode, `--read-only-bash`, and sessions without Bash keep the permitted `ls`, `find`, and `grep` tools.
+The `Explore` and `Plan` subagents also keep these tools. Questions, delegation, jobs, and integrations have separate controls.
+
+To select native search explicitly, use `--tools read,ls,find,grep` for file inspection without a shell.
+An explicit `--tools` list replaces the default selection. `--exclude-tools` applies in both modes.
+For scripts that need native search, include the search tools and `exec` in the explicit list.
+
 Sawyer uses the former intermediate behavior by default. This change does not affect CLI run modes or custom system prompts.
 
 Remove `--expertise` from scripts. Sawyer no longer accepts this flag. Sawyer ignores `SAWYER_EXPERTISE` and the `expertise` key in existing settings files. You do not need to edit those files.
@@ -233,6 +241,11 @@ SAWYER_AUTO_COMPACT_THRESHOLD_PERCENT=80 sawyer
 - The trigger never exceeds 256,000 tokens.
 - Auto-compaction keeps about 20,000 tokens of recent messages, capped at half the trigger.
 - The `/compact` command ignores the variable because you requested compaction directly.
+
+In the TUI, use `/compact [instructions]` to summarize older messages. For example, `/compact keep file paths` tells Sawyer what to retain.
+During manual compaction, press Enter or Tab to queue a draft. Press Esc or Ctrl-C to cancel compaction.
+After cancellation, Sawyer keeps queued drafts. To send them, press Enter with an empty composer. To edit the last draft, press Backspace with an empty composer.
+During automatic compaction, Esc interrupts the current run instead.
 
 Manual and automatic summaries request low reasoning effort when the model supports it. This does not change the session thinking level.
 If the provider reaches the output limit, Sawyer retries once with a shorter target. The retry can use the remaining token reserve within the model limit.

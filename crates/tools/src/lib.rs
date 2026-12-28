@@ -68,6 +68,28 @@ pub fn local_tools(env: Arc<dyn ExecutionEnv>) -> Vec<Arc<dyn AgentTool>> {
     ]
 }
 
+/// Apply this policy only after filtering out tools that the user disabled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LocalToolMode {
+    Default,
+    Explicit,
+    ReadOnlyBash,
+}
+
+impl LocalToolMode {
+    /// Reserve native search for Plan mode when unrestricted Bash can handle searches.
+    pub fn take_plan_search(self, tools: &mut Vec<SelectedTool>) -> Vec<SelectedTool> {
+        if self != Self::Default || !tools.iter().any(|t| t.name() == "bash") {
+            return Vec::new();
+        }
+        tools
+            .extract_if(.., |tool| {
+                matches!(tool, SelectedTool::Native(t) if matches!(t.name(), "ls" | "find" | "grep"))
+            })
+            .collect()
+    }
+}
+
 /// Restrict an already-bound tool list for interactive plan mode.
 pub fn read_only_view(tools: &[SelectedTool], env: Arc<dyn ExecutionEnv>) -> Vec<SelectedTool> {
     let mut out: Vec<SelectedTool> = Vec::with_capacity(tools.len());

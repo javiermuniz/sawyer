@@ -140,6 +140,9 @@ impl Account {
     pub fn name(&self) -> &str {
         &self.name
     }
+    pub fn kind_label(&self) -> &'static str {
+        self.kind.label()
+    }
     pub async fn remember(&self, model: &str) -> Result<()> {
         let mut store = Store::lock().await?;
         let entry = store
@@ -246,6 +249,18 @@ impl Account {
                 Ok(secret.access)
             }
         }
+    }
+}
+
+#[test]
+fn account_source_label_omits_a_repeated_kind() {
+    for (name, label) in [
+        ("personal", "personal (anthropic)"),
+        ("anthropic", "anthropic"),
+    ] {
+        let account = Account::new(name, Kind::Anthropic);
+        let source = crate::model_catalog::ModelSource::Account(account.into());
+        assert_eq!(source.display_label(), label);
     }
 }
 

@@ -48,6 +48,7 @@ const { title, description } = Astro.props
       <div class="header-controls">
         <nav aria-label="Main">
           <a href="/docs/">Docs</a>
+          <a href="/benchmarks/" aria-current={Astro.url.pathname === '/benchmarks/' ? 'page' : undefined}>Benchmarks</a>
           <a href="/install/" aria-current={Astro.url.pathname === '/install/' ? 'page' : undefined}>Install</a>
           <a href="/download/" aria-current={Astro.url.pathname === '/download/' ? 'page' : undefined}>Downloads</a>
           {checklist
@@ -62,6 +63,7 @@ const { title, description } = Astro.props
       <div class="footer-links">
         <a href="/docs/project/license/">Sawyer / AGPL-3.0-only</a>
         <a href="/notices.txt">Website notices</a>
+        <a href="/benchmarks/">Benchmarks</a>
         <a href="/changelog/">{release?.tag ?? 'Pre-release'} · Changelog</a>
         <a href="/docs/project/privacy/">Privacy</a>
         <a href="/docs/project/security/">Security</a>

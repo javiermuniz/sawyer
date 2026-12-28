@@ -175,6 +175,68 @@ fn manual_summary_keeps_unpaired_tools_and_stopped_partials_across_reopen() {
 }
 
 #[test]
+fn manual_abort_stops_a_pending_summary_without_changing_the_checkpoint() {
+    use futures::FutureExt;
+    use sawyer_ai::{
+        ApiProvider, AssistantMessageEventStream, Context, SimpleStreamOptions, StreamOptions,
+    };
+
+    struct Stalled;
+    impl ApiProvider for Stalled {
+        fn api(&self) -> &str {
+            "stalled-manual-summary"
+        }
+
+        fn stream(&self, _: &Model, _: &Context, _: StreamOptions) -> AssistantMessageEventStream {
+            unreachable!()
+        }
+
+        fn stream_simple(
+            &self,
+            _: &Model,
+            context: &Context,
+            options: SimpleStreamOptions,
+        ) -> AssistantMessageEventStream {
+            assert!(options.base.signal.is_some());
+            assert!(serde_json::to_string(context)
+                .expect("request")
+                .contains("keep file paths"));
+            AssistantMessageEventStream::new(futures::stream::pending())
+        }
+    }
+
+    let cp = with_kept_partial(true);
+    let limits = cp.limits.clone();
+    let (session, _) =
+        block_on(Composition::ephemeral(cp, limits, Arc::from("local"))).expect("session");
+    let before = session.held_inputs().expect("before").checkpoint;
+    let mut model = register_faux_provider(Default::default())
+        .get_model()
+        .clone();
+    model.api = Stalled.api().into();
+    sawyer_ai::register_api_provider_with_source(Arc::new(Stalled), Some(model.api.clone()));
+    let settings = CompactionSettings {
+        keep_recent_tokens: 1,
+        ..Default::default()
+    };
+    let signal = AbortSignal::new();
+    let mut summary = std::pin::pin!(session.compact_idle_with_signal(
+        &model,
+        &settings,
+        Some("keep file paths"),
+        Some(signal.clone()),
+    ));
+    assert!(summary.as_mut().now_or_never().is_none());
+    sawyer_ai::unregister_api_providers(&model.api);
+    signal.abort();
+    let result = summary
+        .now_or_never()
+        .expect("abort must not wait for provider output");
+    assert!(matches!(result, Err(Error::Compaction(error)) if error.contains("aborted")));
+    assert_eq!(session.held_inputs().expect("after").checkpoint, before);
+}
+
+#[test]
 fn manual_cutoff_retry_commits_only_a_complete_summary() {
     for stop in [StopReason::Stop, StopReason::Length] {
         let cp = with_kept_partial(true);

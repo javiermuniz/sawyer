@@ -47,7 +47,7 @@ const card = readFileSync('dist/sawyer.png')
 assert.equal(card.subarray(0, 8).toString('hex'), '89504e470d0a1a0a')
 assert.equal(card.readUInt32BE(16), 1200)
 assert.equal(card.readUInt32BE(20), 630)
-for (const route of ['/', '/download/', '/install/', '/changelog/']) {
+for (const route of ['/', '/benchmarks/', '/download/', '/install/', '/changelog/']) {
   const page = pages.get(route)
   assert.equal(page('meta[property="og:image"]').attr('content'), origin + '/sawyer.png')
   assert.equal(page('meta[property="og:url"]').attr('content'), origin + route)

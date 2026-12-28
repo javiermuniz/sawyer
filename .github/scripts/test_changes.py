@@ -146,6 +146,39 @@ class ChangesTest(unittest.TestCase):
             self.assertFalse(plan['installers'], path)
             self.assertFalse(plan['website'], path)
 
+    def test_website_only_pull_request_skips_native_installers(self):
+        paths = [
+            'website/astro.config.mjs',
+            'website/scripts/links.mjs',
+            'website/src/Layout.astro',
+            'website/src/pages/index.astro',
+            'website/src/pages/benchmarks.astro',
+            'website/src/site.css',
+            'website/tests/site.spec.mjs',
+        ]
+        with patch.object(changes, 'changed_files', return_value=paths):
+            plan = changes.plan_for_event('pull_request', 'base', 'head')
+            self.assertEqual(plan, changes.classify(['website/src/pages/index.astro']))
+            self.assertTrue(plan['website'])
+            self.assertFalse(plan['installers'])
+            self.assertEqual(changes.plan_for_event('push', 'base', 'head'), changes.full_plan(False))
+
+    def test_website_script_routing(self):
+        for script in ('links.mjs', 'cli-help.mjs', 'guides.mjs', 'demo.mjs', 'social.py', 'beta-help.txt'):
+            plan = changes.classify([f'website/scripts/{script}'])
+            self.assertTrue(plan['website'], script)
+            self.assertFalse(plan['installers'], script)
+
+        for script in ('prepare.mjs', 'installers.mjs', 'beta.mjs', 'release.mjs', 'check-downloads.mjs'):
+            path = f'website/scripts/{script}'
+            plan = changes.classify([path])
+            self.assertTrue(plan['website'], script)
+            self.assertTrue(plan['installers'], script)
+            self.assertFalse(plan['rust'], script)
+            self.assertEqual(changes.classify(['website/scripts/links.mjs', path]), plan)
+            self.assertEqual(changes.classify([path, 'website/scripts/links.mjs']), plan)
+            self.assertEqual(changes.classify(['./' + path.replace('/', '\\')]), plan)
+
     def test_installer_and_website_routing(self):
         rust_only = changes.classify(['crates/cli/src/accounts/mod.rs'])
         self.assertTrue(rust_only['rust'])
@@ -166,11 +199,6 @@ class ChangesTest(unittest.TestCase):
         self.assertFalse(site_page['rust'])
         self.assertFalse(site_page['installers'])
         self.assertTrue(site_page['website'])
-
-        site_script = changes.classify(['website/scripts/prepare.mjs'])
-        self.assertFalse(site_script['rust'])
-        self.assertTrue(site_script['installers'])
-        self.assertTrue(site_script['website'])
 
         installer_file = changes.classify(['installers/bootstrap.sh'])
         self.assertFalse(installer_file['rust'])

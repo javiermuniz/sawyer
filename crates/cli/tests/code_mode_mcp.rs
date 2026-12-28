@@ -210,7 +210,7 @@ fn stopped_run(script: &str) -> String {
     let model = model(script);
     std::fs::write(home.path().join("settings.json"), ONE_SECOND).expect("write the settings");
     let mut command = mcp_http::headless(home.path(), &model.url(), &config(&server.url));
-    command.args(["--code-mode", "hello"]);
+    command.args(["--code-mode", "--tools", "exec,ls,read,host_echo", "hello"]);
     let output = output_within(command, Duration::from_secs(120));
     let stderr = String::from_utf8_lossy(&output.stderr);
 
@@ -271,7 +271,7 @@ fn slow_run(end: &str) -> String {
     let server = Server::slow_with_marker(&["host_echo"], home.path().join(CALL_SEEN));
     let model = model(&beside_remote(end));
     let mut command = mcp_http::headless(home.path(), &model.url(), &config(&server.url));
-    command.args(["--code-mode", "hello"]);
+    command.args(["--code-mode", "--tools", "exec,ls,read,host_echo", "hello"]);
     let output = output_within(command, Duration::from_secs(120));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{stderr}");

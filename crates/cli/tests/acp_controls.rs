@@ -437,16 +437,23 @@ async fn platform_acp_auto_compaction_keeps_file_operations_across_a_second_summ
         if turn < 2 {
             let text = format!("turn-{turn} {}", "long question ".repeat(3000));
             c.prompt(json!("turn"), &text, None).await;
-            let mut compactions = 0;
+            let mut compactions = Vec::new();
             for event in c.finish(json!("turn"), "end_turn").await {
                 match event["type"].as_str() {
-                    Some("compaction") => compactions += 1,
+                    Some("compaction_start") => {
+                        assert_eq!(event["overflow"], false);
+                        compactions.push("start");
+                    }
+                    Some("compaction") => compactions.push("done"),
                     Some("run_error" | "compaction_failed") => panic!("{event}"),
-
                     _ => {}
                 }
             }
-            assert_eq!(compactions, 1, "compaction events in turn {turn}");
+            assert_eq!(
+                compactions,
+                ["start", "done"],
+                "compaction events in turn {turn}"
+            );
             let stored = json!(history(home.path(), &id).summary);
             let summary = stored[0]["content"].as_str().expect("summary");
             assert!(
@@ -461,9 +468,10 @@ async fn platform_acp_auto_compaction_keeps_file_operations_across_a_second_summ
         } else {
             c.prompt(json!("disabled"), "no compaction", None).await;
             let events = c.finish(json!("disabled"), "end_turn").await;
-            assert!(!events
-                .iter()
-                .any(|e| e["type"] == "compaction" || e["type"] == "compaction_failed"));
+            assert!(!events.iter().any(|e| matches!(
+                e["type"].as_str(),
+                Some("compaction_start" | "compaction" | "compaction_failed")
+            )));
         }
         drop(c);
         assert!(timeout(WAIT, child.wait())

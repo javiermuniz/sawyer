@@ -37,7 +37,7 @@ impl ReadinessState {
 pub fn readiness_for_app(app: &App) -> ReadinessState {
     if !app.mode.is_normal() {
         ReadinessState::Blocked
-    } else if app.is_streaming() {
+    } else if app.is_streaming() || app.is_compacting() {
         ReadinessState::Busy
     } else {
         ReadinessState::Idle
@@ -154,6 +154,8 @@ mod tests {
             thinking: None,
             cwd: "~/repo".to_string(),
             cwd_path: PathBuf::from("/tmp/repo"),
+            source_label: "direct (local)".into(),
+            git_branch: None,
             session_name: None,
             initial_messages: &[],
             skills: &[],
@@ -212,6 +214,27 @@ mod tests {
         assert!(
             tracker.next_bytes(&app).is_none(),
             "duplicate idle is suppressed"
+        );
+    }
+
+    #[test]
+    fn tracker_reports_manual_compaction_without_a_turn() {
+        let mut app = test_app();
+        let mut tracker = StateOscTracker::default();
+        app.start_manual_compaction();
+        assert!(!app.is_streaming());
+        assert_eq!(
+            tracker.next_bytes(&app),
+            Some(osc_state_bytes(ReadinessState::Busy))
+        );
+        assert!(tracker.next_bytes(&app).is_none());
+        app.mode = Mode::Ledger;
+        assert_eq!(readiness_for_app(&app), ReadinessState::Blocked);
+        app.mode = Mode::Normal;
+        app.end_manual_compaction();
+        assert_eq!(
+            tracker.next_bytes(&app),
+            Some(osc_state_bytes(ReadinessState::Idle))
         );
     }
 
@@ -292,6 +315,8 @@ mod tests {
             thinking: None,
             cwd: "~/repo".to_string(),
             cwd_path: PathBuf::from("/tmp/repo"),
+            source_label: "direct (local)".into(),
+            git_branch: None,
             session_name: Some("restored".into()),
             initial_messages: &resumed_messages,
             skills: &[],
