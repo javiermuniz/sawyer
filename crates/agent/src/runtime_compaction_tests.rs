@@ -150,7 +150,9 @@ fn committed_compaction_uses_its_branch_checkpoint_and_preserves_embedded_wrappe
                 scope: "scope".into(),
                 principal: "operator".into(),
                 kind: ControlKind::FollowUp(
-                    encode(Id("prompt".into()), &user(&"next prompt ".repeat(1000))).unwrap(),
+                    encode(Id("prompt".into()), &user(&"next prompt ".repeat(1000)))
+                        .unwrap()
+                        .into(),
                 ),
             })
             .unwrap();
@@ -260,7 +262,9 @@ fn committed_compaction_uses_its_branch_checkpoint_and_preserves_embedded_wrappe
                                 scope: "scope".into(),
                                 principal: "operator".into(),
                                 kind: ControlKind::FollowUp(
-                                    encode(Id("continuation".into()), &user("continue")).unwrap(),
+                                    encode(Id("continuation".into()), &user("continue"))
+                                        .unwrap()
+                                        .into(),
                                 ),
                             })
                             .unwrap();

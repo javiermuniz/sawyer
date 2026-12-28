@@ -743,6 +743,7 @@ async fn platform_acp_regenerate_and_clear_context_keep_the_session_valid_across
                     Message::User(_) => "user",
                     Message::Assistant(_) => "assistant",
                     Message::ToolResult(_) => "tool",
+                    _ => "other",
                 })
                 .collect()
         };

@@ -281,6 +281,7 @@ impl<O: Write, E: Write> Output<O, E> {
                 | AgentEvent::Retry { .. }
                 | AgentEvent::MaxTurns { .. }
                 | AgentEvent::Truncated { .. } => false,
+                _ => false,
             }
         };
         self.reported.observe(event, written);

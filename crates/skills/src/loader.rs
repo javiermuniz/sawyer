@@ -233,6 +233,7 @@ pub(super) fn warn_metadata(path: &Path, warning: Warning) {
             path.display()
         ),
         Warning::Name(issue) => tracing::warn!("skills: {} name {issue}", path.display()),
+        other => tracing::warn!("skills: {} warning {other:?}", path.display()),
     }
 }
 

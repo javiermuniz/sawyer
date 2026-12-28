@@ -317,6 +317,7 @@ async fn drive<S: RecordSink>(
             | AgentEvent::CompactionFailed { .. }
             | AgentEvent::Retry { .. }
             | AgentEvent::Truncated { .. } => {}
+            _ => {}
         }
     }
 

@@ -275,6 +275,7 @@ fn emit_diagnostics(visits: Vec<Visit>, diagnostics: Vec<Diagnostic>) {
                         DiagnosticKind::DuplicateKey => {
                             loader::warn_skipped(&path, "duplicate discovery key")
                         }
+                        other => loader::warn_skipped(&path, format!("{other:?}")),
                     }
                 }
             }

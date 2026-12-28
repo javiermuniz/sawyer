@@ -36,7 +36,7 @@ pub fn local_policy() -> ExecutionPolicy {
     }
 }
 
-pub fn user(id: &str) -> Message {
+pub fn user(id: &str) -> sawyer_runtime::records::Record<Message> {
     sawyer_runtime_host::codec::encode(
         Id(id.into()),
         &sawyer_ai::Message::User(sawyer_ai::UserMessage {
@@ -45,6 +45,7 @@ pub fn user(id: &str) -> Message {
         }),
     )
     .unwrap()
+    .into()
 }
 
 pub fn admit(cp: &mut Checkpoint, id: &str, kind: ControlKind) -> Receipt {

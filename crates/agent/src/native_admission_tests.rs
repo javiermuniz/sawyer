@@ -83,7 +83,7 @@ fn native_admission_preserves_prompt_and_binds_uuid_ids_and_provenance() {
         .iter()
         .find(|m| m.id == message.id)
         .unwrap();
-    assert_eq!(stored, message);
+    assert_eq!(stored, &**message);
     assert_eq!(
         sawyer_runtime_host::projection::decode(stored).unwrap(),
         Message::User(expected.clone())
@@ -196,11 +196,10 @@ fn native_admission_drop_covers_captured_kinds_with_unique_audits() {
     fixture::admit(
         &mut cp,
         "mail",
-        ControlKind::Observation(sawyer_runtime::input::external(
-            Id("mail".into()),
-            "agent".into(),
-            "mail-body".into(),
-        )),
+        ControlKind::Observation(
+            sawyer_runtime::input::external(Id("mail".into()), "agent".into(), "mail-body".into())
+                .into(),
+        ),
     );
     let session = open(cp);
     let captured = session.held_inputs().unwrap().ids;
@@ -408,11 +407,14 @@ fn held_preflight_matches_real_start_for_all_kind_sets_choices_and_unknown_state
                 (
                     4,
                     "m",
-                    ControlKind::Observation(sawyer_runtime::input::external(
-                        Id("mail".into()),
-                        "sender".into(),
-                        "mail body".into(),
-                    )),
+                    ControlKind::Observation(
+                        sawyer_runtime::input::external(
+                            Id("mail".into()),
+                            "sender".into(),
+                            "mail body".into(),
+                        )
+                        .into(),
+                    ),
                 ),
             ] {
                 if mask & bit != 0 {

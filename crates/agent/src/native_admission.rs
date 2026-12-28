@@ -53,18 +53,18 @@ impl RunControl {
         let (id, kind) = match self {
             RunControl::Steer(prompt) | RunControl::SteerCurrent(prompt) => (
                 Id(format!("input:{request}")),
-                ControlKind::Steer(encode_prompt(request, &prompt)?),
+                ControlKind::Steer(encode_prompt(request, &prompt)?.into()),
             ),
             RunControl::WrapUp(prompt) => (
                 Id(format!(
                     "{}{request}",
                     sawyer_runtime_session::child_record::WRAP_UP_PREFIX
                 )),
-                ControlKind::Steer(encode_prompt(request, &prompt)?),
+                ControlKind::Steer(encode_prompt(request, &prompt)?.into()),
             ),
             RunControl::FollowUp(prompt) => (
                 Id(format!("input:{request}")),
-                ControlKind::FollowUp(encode_prompt(request, &prompt)?),
+                ControlKind::FollowUp(encode_prompt(request, &prompt)?.into()),
             ),
             RunControl::Abort => (Id(format!("input:{request}")), ControlKind::Cancel),
         };
@@ -145,7 +145,7 @@ pub fn start_native(
             lane,
             scope,
             principal: provenance::SESSION_INPUT.into(),
-            kind: ControlKind::Steer(message),
+            kind: ControlKind::Steer(message.into()),
         },
         choice,
         configuration,

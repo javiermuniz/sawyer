@@ -53,6 +53,7 @@ impl From<sawyer_runtime_session::session::ReadError> for SessionError {
                 Self::InvalidSession { path, message }
             }
             sawyer_runtime_session::session::ReadError::Serde(message) => Self::Serde(message),
+            other => Self::Serde(other.to_string()),
         }
     }
 }

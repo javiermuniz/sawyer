@@ -253,6 +253,7 @@ impl Response {
                         content: t.thinking.clone(),
                     });
                 }
+                _ => return Err(INVALID),
             }
         }
         let mut message = self.header.clone();

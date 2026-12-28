@@ -93,6 +93,7 @@ fn render_turn(message: &Message) -> Option<String> {
         Message::User(u) => ("User", user_text(&u.content)),
         Message::Assistant(a) => ("Assistant", assistant_text(&a.content)),
         Message::ToolResult(_) => return None,
+        _ => return None,
     };
     let body = text.trim();
     if body.is_empty() {
@@ -127,6 +128,7 @@ fn user_text(content: &UserContent) -> String {
             .filter_map(|b| match b {
                 InputContent::Text(t) => Some(t.text.as_str()),
                 InputContent::Image(_) => None,
+                _ => None,
             })
             .collect::<Vec<_>>()
             .join("\n"),
@@ -141,6 +143,7 @@ fn assistant_text(content: &[AssistantContent]) -> String {
         .filter_map(|c| match c {
             AssistantContent::Text(t) => Some(t.text.as_str()),
             AssistantContent::Thinking(_) | AssistantContent::ToolCall(_) => None,
+            _ => None,
         })
         .collect::<Vec<_>>()
         .join("")

@@ -645,7 +645,9 @@ impl ScriptHost for Host {
                 output,
                 error: true,
             } => Err(text_of(&output)),
-            NestedOutcome::Skipped { code, text } => Err(skipped(&code, text)),
+            NestedOutcome::Skipped { code, text } | NestedOutcome::NotRun { code, text } => {
+                Err(skipped(&code, text))
+            }
             NestedOutcome::Unknown { reason } => {
                 Err(format!("the result of the call is not known: {reason}"))
             }
@@ -734,6 +736,7 @@ fn text_of(output: &AgentToolResult) -> String {
         .map(|block| match block {
             InputContent::Text(text) => text.text.clone(),
             InputContent::Image(image) => format!("[image: {}]", image.mime_type),
+            _ => String::new(),
         })
         .collect::<Vec<_>>()
         .join("\n")

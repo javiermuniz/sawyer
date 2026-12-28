@@ -356,6 +356,7 @@ pub const fn thinking_color(level: Option<ThinkingLevel>) -> Color {
         Some(ThinkingLevel::Medium) => THINKING_MEDIUM,
         Some(ThinkingLevel::High) => THINKING_HIGH,
         Some(ThinkingLevel::Xhigh) => THINKING_XHIGH,
+        Some(_) => THINKING_OFF,
     }
 }
 

@@ -52,6 +52,7 @@ pub(crate) fn changes_context(entry: &SessionEntry) -> bool {
         | SessionEntry::Custom { .. }
         | SessionEntry::Label { .. }
         | SessionEntry::SessionInfo { .. } => false,
+        _ => false,
     }
 }
 

@@ -24,16 +24,15 @@ pub(super) fn body(model: &Model, context: &Context, reasoning: Option<ThinkingL
                 != Some(false)
     }) {
         let key = match level {
-            ThinkingLevel::Minimal => ModelThinkingLevel::Minimal,
-            ThinkingLevel::Low => ModelThinkingLevel::Low,
-            ThinkingLevel::Medium => ModelThinkingLevel::Medium,
-            ThinkingLevel::High => ModelThinkingLevel::High,
-            ThinkingLevel::Xhigh => ModelThinkingLevel::Xhigh,
+            ThinkingLevel::Minimal => Some(ModelThinkingLevel::Minimal),
+            ThinkingLevel::Low => Some(ModelThinkingLevel::Low),
+            ThinkingLevel::Medium => Some(ModelThinkingLevel::Medium),
+            ThinkingLevel::High => Some(ModelThinkingLevel::High),
+            ThinkingLevel::Xhigh => Some(ModelThinkingLevel::Xhigh),
+            _ => None,
         };
-        let effort = model
-            .thinking_level_map
-            .as_ref()
-            .and_then(|map| map.get(&key))
+        let effort = key
+            .and_then(|key| model.thinking_level_map.as_ref()?.get(&key))
             .map_or_else(|| json!(level), |mapped| json!(mapped));
         if !effort.is_null() {
             body["reasoning"] = json!({"effort":effort,"summary":"auto"});
@@ -42,12 +41,13 @@ pub(super) fn body(model: &Model, context: &Context, reasoning: Option<ThinkingL
     body
 }
 
-fn part(content: &InputContent) -> Value {
+fn part(content: &InputContent) -> Option<Value> {
     match content {
-        InputContent::Text(t) => json!({"type":"input_text","text":t.text}),
-        InputContent::Image(i) => {
-            json!({"type":"input_image","image_url":format!("data:{};base64,{}",i.mime_type,i.data)})
-        }
+        InputContent::Text(t) => Some(json!({"type":"input_text","text":t.text})),
+        InputContent::Image(i) => Some(
+            json!({"type":"input_image","image_url":format!("data:{};base64,{}",i.mime_type,i.data)}),
+        ),
+        _ => None,
     }
 }
 
@@ -64,7 +64,7 @@ fn history(model: &Model, context: &Context) -> Vec<Value> {
         match message {
             Message::ToolResult(result) => {
                 if pending.remove(result.tool_call_id.as_str()) {
-                    let output: Vec<_> = result.content.iter().map(part).collect();
+                    let output: Vec<_> = result.content.iter().filter_map(part).collect();
                     input.push(json!({"type":"function_call_output","call_id":result.tool_call_id,"output":output}));
                 }
             }
@@ -72,7 +72,9 @@ fn history(model: &Model, context: &Context) -> Vec<Value> {
                 flush(&mut input, &mut pending);
                 let content = match &user.content {
                     UserContent::Text(s) => json!(s),
-                    UserContent::Blocks(parts) => Value::Array(parts.iter().map(part).collect()),
+                    UserContent::Blocks(parts) => {
+                        Value::Array(parts.iter().filter_map(part).collect())
+                    }
                 };
                 input.push(json!({"role":"user","content":content}));
             }
@@ -102,9 +104,11 @@ fn history(model: &Model, context: &Context) -> Vec<Value> {
                         AssistantContent::Text(t) => input.push(json!({"role":"assistant","content":t.text})),
                         AssistantContent::ToolCall(t) => input.push(json!({"type":"function_call","namespace":NAMESPACE,"call_id":t.id,"name":t.name,"arguments":t.arguments.to_string()})),
                         AssistantContent::Thinking(_) => {}
+                        _ => {}
                     }
                 }
             }
+            _ => {}
         }
     }
     flush(&mut input, &mut pending);

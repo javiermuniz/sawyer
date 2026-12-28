@@ -253,6 +253,7 @@ fn report(cp: &Checkpoint, labels: Option<&ChildReportMeta>, path: &Path) -> Opt
         }
         Terminal::Completed if wrapped => ("wrapped up", None),
         Terminal::Completed => ("completed", None),
+        _ => ("error", Some("unknown terminal state")),
     };
     if let Some(note) = cp
         .host
@@ -325,12 +326,15 @@ mod tests {
             closed: false,
             principal: "sawyer:session-input".into(),
             scope: "scope".into(),
-            kind: ControlKind::Steer(Message {
-                id: Id("steer-msg-1".into()),
-                role: Role::User,
-                content: vec![Content::Text(steer_text.into())],
-                metadata: MessageMetadata::new(),
-            }),
+            kind: ControlKind::Steer(
+                Message {
+                    id: Id("steer-msg-1".into()),
+                    role: Role::User,
+                    content: vec![Content::Text(steer_text.into())],
+                    metadata: MessageMetadata::new(),
+                }
+                .into(),
+            ),
         });
         cp
     }

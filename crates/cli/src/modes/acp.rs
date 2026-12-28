@@ -773,6 +773,7 @@ fn thinking_to_str(level: Option<ThinkingLevel>) -> &'static str {
         Some(ThinkingLevel::Medium) => "medium",
         Some(ThinkingLevel::High) => "high",
         Some(ThinkingLevel::Xhigh) => "xhigh",
+        Some(_) => "off",
     }
 }
 

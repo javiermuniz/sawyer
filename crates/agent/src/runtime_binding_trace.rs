@@ -172,12 +172,15 @@ fn control(lane: usize) -> AdmittedControl {
         lane: identity(lane).lane,
         scope: "scope".into(),
         principal: "operator".into(),
-        kind: ControlKind::FollowUp(sawyer_runtime::protocol::Message {
-            id: Id("text".into()),
-            role: Role::User,
-            content: vec![Content::Text("continue".into())],
-            metadata: Default::default(),
-        }),
+        kind: ControlKind::FollowUp(
+            sawyer_runtime::protocol::Message {
+                id: Id("text".into()),
+                role: Role::User,
+                content: vec![Content::Text("continue".into())],
+                metadata: Default::default(),
+            }
+            .into(),
+        ),
     }
 }
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize)]

@@ -39,7 +39,7 @@ fn input(id: &str) -> AdmittedControl {
         lane: Id("lane".into()),
         scope: "test:chat".into(),
         principal: "operator".into(),
-        kind: ControlKind::FollowUp(message(id)),
+        kind: ControlKind::FollowUp(message(id).into()),
     }
 }
 fn clear(repo: &sawyer_runtime::repository::Repository, rt: &sawyer_runtime::store::Runtime) {
