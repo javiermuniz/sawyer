@@ -810,22 +810,21 @@ async fn run(mut opts: Opts, setup: Option<modes::acp::server::Setup>) -> ExitCo
             None
         }
     };
-    if !want_interactive
-        && setup.is_none()
-        && banner::acts_without_asking(&tool_names, agent_allowed)
-    {
-        for (index, line) in banner::SAFETY_WARNING_LINES.iter().enumerate() {
-            let label = if index == 0 { "warning:" } else { "        " };
-            output.diagnostic(format_args!("{label} {line}"));
-        }
-    }
-    output.diagnostic(format_args!(
-        "using model '{}' via {provider_base}",
-        request.model.id
-    ));
     let parent_path = opened.location.as_ref().map(|l| l.path.as_path());
-    if let Some(path) = parent_path {
-        output.diagnostic(format_args!("session {}", path.display()));
+    if !want_interactive {
+        if setup.is_none() && banner::acts_without_asking(&tool_names, agent_allowed) {
+            for (index, line) in banner::SAFETY_WARNING_LINES.iter().enumerate() {
+                let label = if index == 0 { "warning:" } else { "        " };
+                output.diagnostic(format_args!("{label} {line}"));
+            }
+        }
+        output.diagnostic(format_args!(
+            "using model '{}' via {provider_base}",
+            request.model.id
+        ));
+        if let Some(path) = parent_path {
+            output.diagnostic(format_args!("session {}", path.display()));
+        }
     }
 
     let context_files = if opts.no_context_files {

@@ -57,6 +57,8 @@ fn app() -> App {
         thinking: None,
         cwd: "/work".into(),
         cwd_path: std::path::PathBuf::from("/work"),
+        source_label: "direct (local)".into(),
+        git_branch: None,
         session_name: None,
         initial_messages: &[],
         skills: &[],
@@ -107,6 +109,8 @@ fn app_with_skills(skills: &[sawyer_skills::Skill], enable: bool) -> App {
         thinking: None,
         cwd: "/work".into(),
         cwd_path: PathBuf::from("/work"),
+        source_label: "direct (local)".into(),
+        git_branch: None,
         session_name: None,
         initial_messages: &[],
         skills: &skill_pairs,
@@ -117,6 +121,25 @@ fn app_with_skills(skills: &[sawyer_skills::Skill], enable: bool) -> App {
 fn submit_line(app: &mut App, line: &str) -> Action {
     app.editor.set_text(line);
     app.submit()
+}
+
+#[test]
+fn launch_header_precedes_history_and_omits_absent_details() {
+    let fresh = app();
+    let [Item::Header(header)] = fresh.items.as_slice() else {
+        panic!("expected only the launch header");
+    };
+    assert_eq!(header.source, "direct (local)");
+    assert_eq!(header.model, fresh.model.id);
+    assert_eq!(header.directory, "/work");
+
+    let resumed = app_with_messages(&[Message::User(UserMessage {
+        content: UserContent::Text("previous turn".into()),
+        timestamp: 1,
+    })]);
+    assert!(
+        matches!(resumed.items.as_slice(), [Item::Header(_), Item::User(text)] if text == "previous turn")
+    );
 }
 
 #[test]
@@ -413,7 +436,7 @@ fn clear_resets_context_not_just_the_screen() {
         .items
         .iter()
         .any(|item| matches!(item, Item::User(t) if t == "hello")));
-    app.context_cleared();
+    app.context_cleared(None);
     assert!(app.last_usage.is_none());
     assert!(matches!(app.items.last(), Some(Item::System(t)) if t == "context cleared"));
     assert!(!app
@@ -1408,7 +1431,7 @@ fn pending_plan_cleared_by_clear_new_and_mode_toggle() {
         Action::ClearContext
     ));
     assert!(app.staged_plan.is_some());
-    app.context_cleared();
+    app.context_cleared(None);
     assert!(app.staged_plan.is_none(), "/clear drops the plan");
 
     let mut app = self::app();
@@ -1422,7 +1445,7 @@ fn pending_plan_cleared_by_clear_new_and_mode_toggle() {
         app.staged_plan.is_some(),
         "keep the previous session until open succeeds"
     );
-    app.new_session_opened();
+    app.new_session_opened(None);
     assert!(app.staged_plan.is_none(), "/new drops the plan");
 
     let mut app = self::app();
@@ -1649,6 +1672,8 @@ fn app_with_seed(messages: &[SeedMessage]) -> App {
         thinking: None,
         cwd: "/work".into(),
         cwd_path: std::path::PathBuf::from("/work"),
+        source_label: "direct (local)".into(),
+        git_branch: None,
         session_name: None,
         initial_messages: messages,
         skills: &[],
@@ -2033,6 +2058,8 @@ fn at_file_autocomplete_completes_on_tab() {
         thinking: None,
         cwd: "/work".into(),
         cwd_path: dir.path().to_path_buf(),
+        source_label: "direct (local)".into(),
+        git_branch: None,
         session_name: None,
         initial_messages: &[],
         skills: &[],
@@ -2063,6 +2090,8 @@ fn mention_matches_carry_highlight_positions() {
         thinking: None,
         cwd: "/work".into(),
         cwd_path: dir.path().to_path_buf(),
+        source_label: "direct (local)".into(),
+        git_branch: None,
         session_name: None,
         initial_messages: &[],
         skills: &[],

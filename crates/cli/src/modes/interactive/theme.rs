@@ -110,9 +110,23 @@ pub struct SyntaxPalette {
     pub default: (u8, u8, u8),
 }
 
-/// Theme-dependent surface, diff, and syntax colors.
+/// Colors for the launch header and the terminal in the Sawyer mark.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HeaderPalette {
+    pub outline: Color,
+    pub cobalt: Color,
+    pub screen: Color,
+    pub bar: Color,
+    pub red: Color,
+    pub prompt: Color,
+    pub cursor: Color,
+    pub title: Color,
+}
+
+/// Theme-dependent header, surface, diff, and syntax colors.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Palette {
+    pub header: HeaderPalette,
     pub user_msg_bg: Color,
     pub agent_msg_bg: Color,
     pub tool_success_bg: Color,
@@ -132,6 +146,16 @@ pub struct Palette {
 }
 
 pub const DARK_PALETTE: Palette = Palette {
+    header: HeaderPalette {
+        outline: Color::Rgb(0xf7, 0xf5, 0xee),
+        cobalt: Color::Rgb(0x2f, 0x5d, 0xff),
+        screen: Color::Rgb(0x16, 0x19, 0x22),
+        bar: Color::Rgb(0xff, 0xd8, 0x4d),
+        red: Color::Rgb(0xf0, 0x5d, 0x68),
+        prompt: Color::Rgb(0xc8, 0xf5, 0x60),
+        cursor: Color::Rgb(0xf7, 0xf5, 0xee),
+        title: Color::Rgb(0xc8, 0xf5, 0x60),
+    },
     user_msg_bg: Color::Rgb(0x1e, 0x24, 0x33),
     agent_msg_bg: Color::Rgb(0x17, 0x26, 0x2c),
     tool_success_bg: Color::Reset,
@@ -162,6 +186,11 @@ pub const DARK_PALETTE: Palette = Palette {
 };
 
 pub const LIGHT_PALETTE: Palette = Palette {
+    header: HeaderPalette {
+        outline: DARK_PALETTE.header.screen,
+        title: Color::Rgb(0x1c, 0x5c, 0x2e),
+        ..DARK_PALETTE.header
+    },
     user_msg_bg: Color::Rgb(0xe8, 0xee, 0xf7),
     agent_msg_bg: Color::Rgb(0xe6, 0xf3, 0xf6),
     tool_success_bg: Color::Reset,
@@ -192,6 +221,16 @@ pub const LIGHT_PALETTE: Palette = Palette {
 };
 
 pub const ANSI_PALETTE: Palette = Palette {
+    header: HeaderPalette {
+        outline: Color::White,
+        cobalt: Color::Blue,
+        screen: Color::Black,
+        bar: Color::Yellow,
+        red: Color::Red,
+        prompt: Color::Green,
+        cursor: Color::White,
+        title: Color::Green,
+    },
     user_msg_bg: Color::Reset,
     agent_msg_bg: Color::Reset,
     tool_success_bg: Color::Reset,
