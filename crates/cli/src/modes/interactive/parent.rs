@@ -46,16 +46,17 @@ pub(super) struct Parent {
     pub reported: Reported,
 }
 
-impl Parent {
-    pub fn messages(&self) -> Result<Vec<Message>, String> {
-        self.session
-            .composition
-            .committed_history()
-            .map_err(|e| e.to_string())?
-            .messages()
-            .collect()
-    }
+pub(super) fn messages(
+    composition: &sawyer_agent::composition::Composition,
+) -> Result<Vec<Message>, String> {
+    composition
+        .committed_history()
+        .map_err(|e| e.to_string())?
+        .messages()
+        .collect()
+}
 
+impl Parent {
     pub fn refresh_held(&self, app: &mut App) {
         match self.session.composition.held_listing() {
             Ok(list) if list.count() > 0 => {

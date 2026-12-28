@@ -91,8 +91,9 @@ pub enum Action {
     /// session id.
     ClearContext,
     NewSession,
-    /// Manually compact the session context.
-    Compact,
+    /// Manually compact the session context with optional instructions.
+    Compact(Option<String>),
+    CancelCompaction,
     /// Copy `text` (the last assistant reply) to the clipboard.
     CopyLast(String),
     /// Show session info + stats (composed by the shell).
@@ -499,11 +500,18 @@ pub struct LiveTool {
     pub skill_name: Option<String>,
 }
 
+pub struct CompactionStatus {
+    pub started: Instant,
+    pub overflow: bool,
+}
+
 /// Live streaming state for one active turn.
 #[derive(Default)]
 pub struct ActiveTurn {
     /// When the active turn began, driving the spinner and elapsed clock.
     pub started: Option<Instant>,
+    /// Automatic compaction has its own clock within the turn.
+    pub compaction: Option<CompactionStatus>,
     /// In-progress assistant markdown tail not yet committed to scrollback.
     pub text: Option<String>,
     /// Raw assistant markdown already committed to `App::items` during this message.
@@ -632,6 +640,8 @@ pub struct App {
     pub(super) clear_generation: u64,
     /// Active streaming turn state (`None` when idle).
     pub active_turn: Option<ActiveTurn>,
+    /// Manual compaction runs outside a turn.
+    pub manual_compaction: Option<Instant>,
     /// Live, concurrent sub-agent views keyed by id (insertion-ordered).
     pub subagents: Vec<SubagentView>,
     /// Id of the focused sub-agent (Ctrl-A) targeted by Enter steering.
@@ -737,6 +747,7 @@ impl App {
             session_generation: 0,
             clear_generation: 0,
             active_turn: None,
+            manual_compaction: None,
             subagents: Vec::new(),
             focused_subagent: None,
             staged_plan: None,
@@ -800,6 +811,26 @@ impl App {
     /// Return true while a turn is actively streaming.
     pub fn is_streaming(&self) -> bool {
         self.active_turn.is_some()
+    }
+
+    /// Only manual compaction changes how the composer handles input.
+    pub fn is_compacting(&self) -> bool {
+        self.manual_compaction.is_some()
+    }
+
+    pub fn start_manual_compaction(&mut self) {
+        self.manual_compaction = Some(Instant::now());
+    }
+
+    pub fn end_manual_compaction(&mut self) {
+        self.manual_compaction = None;
+    }
+
+    fn refuse_during_compaction(&mut self) -> Action {
+        self.items.push(Item::Error(
+            "wait for compaction to finish or press Esc to cancel".into(),
+        ));
+        Action::None
     }
 
     /// Begin a new streaming turn with a live clock.
@@ -1056,6 +1087,9 @@ impl App {
         // Any key other than a bare Ctrl-C disarms the quit-confirmation.
         if !(key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c')) {
             self.ctrl_c_armed = false;
+        } else if self.is_compacting() {
+            self.mode = Mode::Normal;
+            return Action::CancelCompaction;
         }
         // Read-only overlays must never hide the active turn's interrupt.
         // Ask and PlanGate retain their explicit Ctrl-C dismissal contracts.
@@ -1139,11 +1173,13 @@ impl App {
                     Action::None
                 }
             }
+            KeyCode::Char('p') if ctrl && self.is_compacting() => self.refuse_during_compaction(),
             KeyCode::Char('p') if ctrl => self.cycle_model(),
             KeyCode::Char('o') if ctrl => {
                 self.expand_tools = !self.expand_tools;
                 Action::None
             }
+            KeyCode::BackTab if self.is_compacting() => self.refuse_during_compaction(),
             KeyCode::BackTab => self.toggle_agent_mode(),
             KeyCode::Char('v') if ctrl => Action::Paste,
             KeyCode::Esc => {
@@ -1158,6 +1194,8 @@ impl App {
                     // the parent.
                     self.focused_subagent = None;
                     Action::None
+                } else if self.is_compacting() {
+                    Action::CancelCompaction
                 } else if self.is_streaming() {
                     self.turn_aborted = true;
                     Action::Abort
@@ -1179,11 +1217,12 @@ impl App {
                 self.complete_command();
                 Action::None
             }
-            // Tab while a turn streams, no popup open, non-empty draft: bank the draft as
-            // a queued follow-up chip (M9) instead of steering. The `mention`/`popup` Tab
-            // arms above win by match order, so `@file`/command completion is untouched.
-            KeyCode::Tab if self.is_streaming() && !self.editor.text().trim().is_empty() => {
-                self.queue_draft();
+            // File and command completion take priority over queueing.
+            KeyCode::Tab if self.is_streaming() || self.is_compacting() => {
+                if !self.editor.text().trim().is_empty() {
+                    let text = self.take_draft();
+                    self.queued.push(text);
+                }
                 Action::None
             }
             KeyCode::Enter if alt || shift => {
@@ -1909,23 +1948,18 @@ impl App {
             .collect()
     }
 
-    /// Bank the current editor draft as a queued follow-up chip (M9): trim it onto
-    /// [`App::queued`], record it in input history, and clear the editor + its
-    /// completion state (mirroring [`App::submit`]'s reset). FIFO — chips run in
-    /// order once the turn stops (drained by [`App::chip_admitted`]). The
-    /// Tab-while-streaming caller guarantees a non-empty draft.
-    fn queue_draft(&mut self) {
+    /// Record the draft and close both completion menus before dispatch.
+    fn take_draft(&mut self) -> String {
         let text = self.editor.text().trim().to_string();
-        if text.is_empty() {
-            return;
+        if !text.is_empty() {
+            self.editor.push_history(text.clone());
         }
-        self.editor.push_history(text.clone());
-        self.queued.push(text);
         self.editor.clear();
         self.cmd_dismissed = false;
         self.cmd_selected.reset();
         self.mention = None;
         self.mention_dismissed = false;
+        text
     }
 
     /// Move the first chip into the transcript after its admission receipt.
@@ -1980,12 +2014,10 @@ impl App {
     }
 
     fn submit(&mut self) -> Action {
-        let text = self.editor.text().trim().to_string();
-        self.editor.clear();
-        self.cmd_dismissed = false;
-        self.cmd_selected.reset();
-        self.mention = None;
-        self.mention_dismissed = false;
+        let text = self.take_draft();
+        if self.is_compacting() && text.is_empty() {
+            return Action::None;
+        }
         if text.is_empty() && self.pending_images.is_empty() {
             if self.has_held_inputs && !self.is_streaming() {
                 return Action::ReviewHeld;
@@ -1999,11 +2031,12 @@ impl App {
             }
             return Action::None;
         }
-        if !text.is_empty() {
-            self.editor.push_history(text.clone());
-        }
         if let Some(cmd) = commands::parse(&text) {
             return self.run_command(cmd, &text);
+        }
+        if self.is_compacting() {
+            self.queued.push(text);
+            return Action::None;
         }
         // While "entered" into a running sub-agent (Ctrl-A focus), Enter steers
         // *that* child — not the parent. Esc exits back to the parent, where Enter
@@ -2091,6 +2124,26 @@ impl App {
 
     fn run_command(&mut self, cmd: Command, raw: &str) -> Action {
         match cmd {
+            Command::Compact(_) if self.is_streaming() => {
+                self.items.push(Item::Error(
+                    "stop the current run before using /compact".into(),
+                ));
+                Action::None
+            }
+            // Session writes would invalidate the checkpoint used for the summary.
+            Command::Clear
+            | Command::New
+            | Command::Compact(_)
+            | Command::Resume
+            | Command::Fork
+            | Command::Name(_)
+            | Command::Model(_)
+            | Command::Thinking(_)
+            | Command::Plan
+                if self.is_compacting() =>
+            {
+                self.refuse_during_compaction()
+            }
             Command::Plan => self.toggle_agent_mode(),
             Command::Model(None) => {
                 self.mode = Mode::ModelPicker;
@@ -2133,11 +2186,7 @@ impl App {
                 Action::None
             }
             Command::New => Action::NewSession,
-            Command::Compact => {
-                self.items
-                    .push(Item::System("compacting context…".to_string()));
-                Action::Compact
-            }
+            Command::Compact(instructions) => Action::Compact(instructions),
             Command::Copy => match self.last_reply.clone() {
                 Some(text) => Action::CopyLast(text),
                 None => {
@@ -2210,6 +2259,9 @@ impl App {
                 let cmd = format!("/{word}");
                 if self.enable_skill_commands && self.skill_commands.iter().any(|(n, _)| *n == cmd)
                 {
+                    if self.is_compacting() {
+                        return self.refuse_during_compaction();
+                    }
                     let args = raw
                         .trim()
                         .strip_prefix('/')
@@ -2474,7 +2526,46 @@ impl App {
         }
     }
 
+    pub(super) fn push_compaction_notices(
+        &mut self,
+        before: usize,
+        after: usize,
+        omitted_messages: usize,
+        truncated_items: usize,
+    ) {
+        self.items.push(compaction_notice(before, after));
+        if omitted_messages > 0 || truncated_items > 0 {
+            self.items.push(Item::Notice {
+                text: format!(
+                    "the summary input did not fit: {omitted_messages} messages left out, {truncated_items} items shortened"
+                ),
+                tone: NoticeTone::Warn,
+            });
+        }
+    }
+
+    pub(super) fn compaction_failed(&mut self, error: &str) {
+        self.items.push(Item::Notice {
+            text: format!("compaction failed, full context kept: {error}"),
+            tone: NoticeTone::Warn,
+        });
+    }
+
     pub fn on_agent_event(&mut self, event: &AgentEvent) {
+        // A run can resume output without an explicit compaction result.
+        if matches!(
+            event,
+            AgentEvent::Compaction { .. }
+                | AgentEvent::CompactionFailed { .. }
+                | AgentEvent::MessageStart { .. }
+                | AgentEvent::MessageUpdate { .. }
+                | AgentEvent::ToolExecutionStart { .. }
+                | AgentEvent::RunError { .. }
+        ) {
+            if let Some(turn) = &mut self.active_turn {
+                turn.compaction = None;
+            }
+        }
         match event {
             AgentEvent::ToolExecutionStart {
                 tool_call_id,
@@ -2728,29 +2819,29 @@ impl App {
                 )));
             }
             AgentEvent::MessageEnd { message } => self.on_message_end(message),
+            AgentEvent::CompactionStart { overflow } => {
+                let turn = self.active_turn.get_or_insert_with(ActiveTurn::unclocked);
+                let started = turn
+                    .compaction
+                    .as_ref()
+                    .map_or_else(Instant::now, |c| c.started);
+                turn.compaction = Some(CompactionStatus {
+                    started,
+                    overflow: *overflow,
+                });
+            }
             AgentEvent::Compaction {
                 tokens_before,
                 tokens_after,
                 omitted_messages,
                 truncated_items,
-            } => {
-                self.items
-                    .push(compaction_notice(*tokens_before, *tokens_after));
-                if *omitted_messages > 0 || *truncated_items > 0 {
-                    self.items.push(Item::Notice {
-                        text: format!(
-                            "the summary input did not fit: {omitted_messages} messages left out, {truncated_items} items shortened"
-                        ),
-                        tone: NoticeTone::Warn,
-                    });
-                }
-            }
-            AgentEvent::CompactionFailed { error } => {
-                self.items.push(Item::Notice {
-                    text: format!("compaction failed, full context kept: {error}"),
-                    tone: NoticeTone::Warn,
-                });
-            }
+            } => self.push_compaction_notices(
+                *tokens_before,
+                *tokens_after,
+                *omitted_messages,
+                *truncated_items,
+            ),
+            AgentEvent::CompactionFailed { error } => self.compaction_failed(error),
             // Surface the parent's own retry / turn-limit signals as brief status lines.
             AgentEvent::Retry {
                 attempt,

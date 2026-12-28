@@ -131,6 +131,13 @@ async fn platform_responses_cutoff_retries_only_the_summary() {
     assert_eq!(
         events
             .iter()
+            .filter(|e| matches!(e, AgentEvent::CompactionStart { overflow: false }))
+            .count(),
+        1
+    );
+    assert_eq!(
+        events
+            .iter()
             .filter(|e| matches!(e, AgentEvent::Compaction { .. }))
             .count(),
         1

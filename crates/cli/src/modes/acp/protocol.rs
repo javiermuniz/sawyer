@@ -352,6 +352,7 @@ impl<W: tokio::io::AsyncWrite + Unpin> Session<W> {
             | AgentEvent::ToolExecutionEnd { .. }
             | AgentEvent::ToolExecutionSkipped { .. }
             | AgentEvent::ToolRecoveryRequired { .. }
+            | AgentEvent::CompactionStart { .. }
             | AgentEvent::Compaction { .. }
             | AgentEvent::CompactionFailed { .. }
             | AgentEvent::RunBlocked { .. }

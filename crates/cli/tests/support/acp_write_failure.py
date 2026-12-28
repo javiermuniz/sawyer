@@ -92,10 +92,9 @@ def check(binary, folder, server):
                 final_error = "the session could not be saved. Reopen it before continuing."
                 assert failures.pop() == final_error
                 assert answer["error"]["message"] == final_error
-                if stage == "bound":
-                    assert len(failures) == 1 and "File too large" in failures[0], failures
-                else:
-                    assert not failures and "message_end" in kinds
+                assert len(failures) == 1 and "File too large" in failures[0], failures
+                if stage == "release":
+                    assert "message_end" in kinds, events
         assert len(server.requests) - first == int(stage == "release")
         if stage == "claim":
             with connect(base, folder, env, session="fixture") as client:

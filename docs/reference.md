@@ -242,6 +242,11 @@ SAWYER_AUTO_COMPACT_THRESHOLD_PERCENT=80 sawyer
 - Auto-compaction keeps about 20,000 tokens of recent messages, capped at half the trigger.
 - The `/compact` command ignores the variable because you requested compaction directly.
 
+In the TUI, use `/compact [instructions]` to summarize older messages. For example, `/compact keep file paths` tells Sawyer what to retain.
+During manual compaction, press Enter or Tab to queue a draft. Press Esc or Ctrl-C to cancel compaction.
+After cancellation, Sawyer keeps queued drafts. To send them, press Enter with an empty composer. To edit the last draft, press Backspace with an empty composer.
+During automatic compaction, Esc interrupts the current run instead.
+
 Manual and automatic summaries request low reasoning effort when the model supports it. This does not change the session thinking level.
 If the provider reaches the output limit, Sawyer retries once with a shorter target. The retry can use the remaining token reserve within the model limit.
 If the retry fails, Sawyer keeps the original context. It never saves a partial summary.
