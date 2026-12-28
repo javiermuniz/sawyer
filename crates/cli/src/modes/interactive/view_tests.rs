@@ -2221,6 +2221,145 @@ fn status_line_shows_phase_and_elapsed() {
 }
 
 #[test]
+fn automatic_compaction_replaces_turn_metrics_until_output_resumes() {
+    use sawyer_agent::AgentEvent;
+    use std::time::{Duration, Instant};
+
+    let mut app = app_with(Vec::new());
+    app.active_turn = turn_with(|turn| {
+        turn.started = Some(Instant::now() - Duration::from_secs(60));
+        turn.turn_chars = 160;
+        turn.rate_samples = vec![0, 3];
+    });
+    for (overflow, label) in [
+        (false, "compacting context"),
+        (true, "compacting context (overflow)"),
+    ] {
+        app.on_agent_event(&AgentEvent::CompactionStart { overflow });
+        let rows = live_preview_rows(&app, 1, 100);
+        let status = line_text(&rows[0]);
+        let (frame, rest) = status.split_once(' ').expect("spinner");
+        assert!(SPINNER_FRAMES.contains(&frame));
+        assert_eq!(rest, format!("{label} 0s (esc to interrupt)"));
+        assert!(!status.contains("tok"));
+        assert!(!status.contains(['⣀', '⣿']));
+    }
+    app.on_agent_event(&AgentEvent::MessageStart {
+        message: sawyer_ai::Message::Assistant(Default::default()),
+    });
+    let status = line_text(&live_preview_rows(&app, 1, 100)[0]);
+    assert!(
+        status.contains("working 60s · 40 tok ⣀⣿ (esc to interrupt)"),
+        "{status}"
+    );
+}
+
+#[test]
+fn manual_compaction_renders_a_live_clock_below_both_queues() {
+    use std::time::Duration;
+
+    let mut app = app_with(Vec::new());
+    let idle_height = dock_height(&app, 30, 100);
+    app.start_manual_compaction();
+    *app.manual_compaction.as_mut().expect("clock") -= Duration::from_secs(7);
+    assert!(has_live_preview(&app));
+    assert_eq!(dock_height(&app, 30, 100), idle_height + 1);
+    assert_eq!(
+        line_text(&shortcut_line(&app, 100)),
+        "  ctrl+c:cancel  │  ctrl+o:details"
+    );
+    app.queued.push("run tests".into());
+    app.queued_messages.push(
+        super::super::ingress::parse_agent_message("[msg #1 from peer] done").expect("message"),
+    );
+    app.editor.set_text("draft");
+    let rows = live_preview_rows(&app, 3, 100);
+    assert_eq!(line_text(&rows[0]), "⧗ 1 queued: run tests");
+    assert_eq!(line_text(&rows[1]), "⧗ 1 msg queued: peer");
+    let status = line_text(&rows[2]);
+    let (frame, rest) = status.split_once(' ').expect("spinner");
+    assert!(SPINNER_FRAMES.contains(&frame));
+    assert_eq!(rest, "compacting context 7s (esc to cancel)");
+    assert!(line_text(&live_preview_rows(&app, 1, 100)[0]).contains("compacting context"));
+    assert_eq!(
+        line_text(&shortcut_line(&app, 100)),
+        "  ctrl+c:cancel  │  enter:queue  │  ctrl+o:details"
+    );
+    let dock = buf_text(&render_dock(&app, 100, dock_height(&app, 30, 100)));
+    assert!(
+        dock.contains("compacting context") && dock.contains("draft"),
+        "{dock}"
+    );
+    app.editor.set_text("/session");
+    assert_eq!(
+        line_text(&shortcut_line(&app, 100)),
+        "  enter:command  │  tab:complete  │  esc:back"
+    );
+    app.editor.clear();
+    app.end_manual_compaction();
+    assert!(!has_live_preview(&app));
+    assert!(!line_text(&shortcut_line(&app, 100)).contains("cancel"));
+}
+
+#[test]
+fn manual_and_automatic_compaction_render_the_same_notices() {
+    use super::super::ManualCompactionOutcome;
+    use sawyer_agent::{compaction::InputOmission, AgentEvent};
+
+    let lines = |app: &App| {
+        let mut rows = Vec::new();
+        for item in &app.items {
+            render_item(item, false, &mut rows);
+        }
+        rows.iter().map(line_text).collect::<Vec<_>>()
+    };
+    let mut manual = app_with(Vec::new());
+    manual.start_manual_compaction();
+    ManualCompactionOutcome::Compacted {
+        before: 1200,
+        after: 800,
+        omission: InputOmission {
+            omitted_messages: 2,
+            truncated_items: 1,
+        },
+    }
+    .apply(&mut manual);
+    let mut auto = app_with(Vec::new());
+    auto.on_agent_event(&AgentEvent::Compaction {
+        tokens_before: 1200,
+        tokens_after: 800,
+        omitted_messages: 2,
+        truncated_items: 1,
+    });
+    assert_eq!(lines(&manual), lines(&auto));
+    assert_eq!(
+        lines(&manual),
+        [
+            "⊙ compacted context — 1200 → 800 tokens (−400 reclaimed)",
+            "⟳ the summary input did not fit: 2 messages left out, 1 items shortened",
+        ]
+    );
+    assert!(!manual.is_compacting());
+    for (outcome, expected) in [
+        (ManualCompactionOutcome::Nothing, "· nothing to compact yet"),
+        (
+            ManualCompactionOutcome::Cancelled,
+            "⊙ compaction cancelled — full context kept",
+        ),
+        (
+            ManualCompactionOutcome::Failed("offline".into()),
+            "⟳ compaction failed, full context kept: offline",
+        ),
+    ] {
+        manual.items.clear();
+        manual.start_manual_compaction();
+        outcome.apply(&mut manual);
+        assert!(!manual.is_compacting());
+        assert_eq!(lines(&manual), [expected]);
+    }
+}
+
+#[test]
 fn live_tool_uses_committed_result_geometry_and_style() {
     let mut app = app_with(vec![]);
     app.active_turn = turn_with(|t| t.tool_output = Some("line one\nline two".into()));

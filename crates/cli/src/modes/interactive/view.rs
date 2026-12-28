@@ -112,7 +112,7 @@ pub fn dock_height(app: &App, term_rows: u16, term_width: u16) -> u16 {
 }
 
 fn has_live_preview(app: &App) -> bool {
-    app.active_turn.is_some()
+    app.active_turn.is_some() || app.is_compacting()
 }
 
 /// Mutable render caches owned by the IO shell and passed into draw calls.
@@ -292,10 +292,34 @@ pub fn live_preview_rows(app: &App, max: usize, width: usize) -> Vec<Line<'stati
     if max == 0 || width == 0 {
         return Vec::new();
     }
-    let Some(turn) = app.active_turn.as_ref() else {
+    let (mut rows, status) = if let Some(started) = app.manual_compaction {
+        let status = spinner_line(
+            started.elapsed().as_secs_f64(),
+            "compacting context",
+            None,
+            "cancel",
+            width,
+        );
+        (Vec::new(), status)
+    } else if let Some(turn) = &app.active_turn {
+        (
+            turn_preview_rows(app, turn, width),
+            status_spinner_line(turn, width),
+        )
+    } else {
         return Vec::new();
     };
-    let mut rows: Vec<Line<'static>> = Vec::new();
+    rows.extend(queued_summary_line(app, width));
+    rows.extend(queued_messages_summary_line(app, width));
+    rows.push(Line::from(truncate_spans(status.spans, width)));
+    if rows.len() > max {
+        rows.drain(0..rows.len() - max);
+    }
+    rows
+}
+
+fn turn_preview_rows(app: &App, turn: &ActiveTurn, width: usize) -> Vec<Line<'static>> {
+    let mut rows = Vec::new();
     if app.expand_tools {
         if let Some(thinking) = &turn.thinking {
             let elapsed = turn
@@ -343,24 +367,9 @@ pub fn live_preview_rows(app: &App, max: usize, width: usize) -> Vec<Line<'stati
             );
         }
     }
-    let mut rows: Vec<_> = rows
-        .into_iter()
+    rows.into_iter()
         .flat_map(|line| hard_wrap_line(line, width))
-        .collect();
-    if let Some(line) = queued_summary_line(app, width) {
-        rows.push(line);
-    }
-    if let Some(line) = queued_messages_summary_line(app, width) {
-        rows.push(line);
-    }
-    rows.push(Line::from(truncate_spans(
-        status_spinner_line(turn, width).spans,
-        width,
-    )));
-    if rows.len() > max {
-        rows.drain(0..rows.len() - max);
-    }
-    rows
+        .collect()
 }
 
 /// Draw the content-sized inline dock directly after the committed transcript: an
@@ -680,6 +689,20 @@ fn status_phase(active_tool: Option<&str>, has_text: bool, has_thinking: bool) -
 /// honest "(esc to interrupt)" hint are appended only while `width` allows,
 /// dropped last-added-first on narrow terminals.
 fn status_spinner_line(turn: &ActiveTurn, width: usize) -> Line<'static> {
+    if let Some(status) = &turn.compaction {
+        let phase = if status.overflow {
+            "compacting context (overflow)"
+        } else {
+            "compacting context"
+        };
+        return spinner_line(
+            status.started.elapsed().as_secs_f64(),
+            phase,
+            None,
+            "interrupt",
+            width,
+        );
+    }
     let elapsed = turn
         .started
         .map(|t| t.elapsed().as_secs_f64())
@@ -690,7 +713,16 @@ fn status_spinner_line(turn: &ActiveTurn, width: usize) -> Line<'static> {
         .as_deref()
         .is_some_and(|s| !s.trim().is_empty());
     let phase = status_phase(turn.active_tool.as_deref(), has_text, has_thinking);
+    spinner_line(elapsed, &phase, Some(turn), "interrupt", width)
+}
 
+fn spinner_line(
+    elapsed: f64,
+    phase: &str,
+    output: Option<&ActiveTurn>,
+    escape: &str,
+    width: usize,
+) -> Line<'static> {
     // Mandatory head: spinner + phase verb + elapsed. Always kept.
     let mut spans = vec![
         Span::styled(
@@ -719,20 +751,22 @@ fn status_spinner_line(turn: &ActiveTurn, width: usize) -> Line<'static> {
             spans.push(Span::styled(text, Style::default().fg(fg)));
         }
     };
-    push_seg(
-        &mut spans,
-        &mut used,
-        format!(" · {} tok", compact_count(turn.turn_chars / 4)),
-        theme::MUTED,
-    );
-    let spark = sparkline(&turn.rate_samples);
-    if !spark.is_empty() {
-        push_seg(&mut spans, &mut used, format!(" {spark}"), theme::ACCENT);
+    if let Some(turn) = output {
+        push_seg(
+            &mut spans,
+            &mut used,
+            format!(" · {} tok", compact_count(turn.turn_chars / 4)),
+            theme::MUTED,
+        );
+        let spark = sparkline(&turn.rate_samples);
+        if !spark.is_empty() {
+            push_seg(&mut spans, &mut used, format!(" {spark}"), theme::ACCENT);
+        }
     }
     push_seg(
         &mut spans,
         &mut used,
-        " (esc to interrupt)".to_string(),
+        format!(" (esc to {escape})"),
         theme::DIM,
     );
     Line::from(spans)
@@ -1906,6 +1940,14 @@ fn shortcut_line(app: &App, width: usize) -> Line<'static> {
         Mode::Normal if app.editor.text().trim_start().starts_with('/') => {
             &[("enter", "command"), ("tab", "complete"), ("esc", "back")]
         }
+        Mode::Normal if app.is_compacting() && app.editor.is_empty() => {
+            &[("ctrl+c", "cancel"), ("ctrl+o", "details")]
+        }
+        Mode::Normal if app.is_compacting() => &[
+            ("ctrl+c", "cancel"),
+            ("enter", "queue"),
+            ("ctrl+o", "details"),
+        ],
         Mode::Normal if app.is_streaming() && app.editor.is_empty() => &[
             ("ctrl+c", "stop"),
             ("ctrl+o", "details"),

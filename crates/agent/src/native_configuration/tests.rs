@@ -673,7 +673,9 @@ fn platform_compaction_cutoff_ends_when_the_same_session_is_reopened() {
         let events = turn(&session);
         assert!(!events.iter().any(|e| matches!(
             e,
-            crate::AgentEvent::CompactionFailed { .. } | crate::AgentEvent::Compaction { .. }
+            crate::AgentEvent::CompactionStart { .. }
+                | crate::AgentEvent::CompactionFailed { .. }
+                | crate::AgentEvent::Compaction { .. }
         )));
         assert_eq!(provider.requests.lock().unwrap().len() - before, 1);
     };
@@ -786,6 +788,9 @@ fn configured_session_compacts_and_retries_a_size_refusal_once() {
         3,
         "main refusal, one summary, second main refusal"
     );
+    assert!(events
+        .iter()
+        .any(|e| matches!(e, crate::AgentEvent::CompactionStart { overflow: true })));
     assert_eq!(
         events
             .iter()

@@ -119,7 +119,7 @@ Images in queue extensions use `{ "data": "BASE64", "mimeType": "image/png" }`. 
 | `tool_execution_start`, `tool_execution_update`, `tool_execution_end`, `tool_execution_skipped` | Hosts receive tool starts, results, and skipped calls. Standard `tool_call` and `tool_call_update` also carry progress. Successful exact edits include diff content. |
 | `tool_approval_request` | A standard `session/request_permission` request pauses execution. Malformed, negative, and cancelled decisions do not permit the action. |
 | `tool_recovery_required`, `run_blocked` | Host events name the required intervention. Standard clients receive an explanation. Never infer a tool result or retry a side effect from history. |
-| `compaction`, `compaction_failed` | Host events report compaction measurements or the failure reason. |
+| `compaction_start`, `compaction`, `compaction_failed` | The start event sets `overflow` to `true` for overflow recovery. The result reports token counts or the failure reason. |
 | `retry`, `max_turns`, `truncated` | No host event. The standard prompt response reports supported stop reasons. |
 | `run_error`, `warning` | The host receives diagnostics. A failed prompt returns a JSON-RPC error. Store errors can occur after the final model output. |
 

@@ -266,7 +266,21 @@ impl<O: Write, E: Write> Output<O, E> {
                     .error_message
                     .as_deref()
                     .is_some_and(|s| self.stderr.emit(|w| writeln!(w, "\n[error] {s}"))),
-                _ => false,
+                AgentEvent::AgentStart
+                | AgentEvent::AgentEnd { .. }
+                | AgentEvent::TurnStart
+                | AgentEvent::TurnEnd { .. }
+                | AgentEvent::MessageStart { .. }
+                | AgentEvent::MessageEnd { .. }
+                | AgentEvent::ToolExecutionUpdate { .. }
+                | AgentEvent::ToolExecutionEnd { .. }
+                | AgentEvent::ToolExecutionSkipped { .. }
+                | AgentEvent::CompactionStart { .. }
+                | AgentEvent::Compaction { .. }
+                | AgentEvent::CompactionFailed { .. }
+                | AgentEvent::Retry { .. }
+                | AgentEvent::MaxTurns { .. }
+                | AgentEvent::Truncated { .. } => false,
             }
         };
         self.reported.observe(event, written);
@@ -398,6 +412,23 @@ mod tests {
             "  [tool] read 1.txt\n  [tool] read 2.txt\n  [tool] read 3.txt: skipped (policy_denied)\n  \
              [tool] read 4.txt\n  [tool] read 4.txt: failed\n"
         );
+    }
+
+    #[test]
+    fn compaction_start_is_a_json_event_only() {
+        let event = AgentEvent::CompactionStart { overflow: true };
+        let mut print = Output::new(false, Vec::new(), Vec::new());
+        print.event(&event);
+        assert!(print.stdout.writer.is_empty());
+        assert!(print.stderr.writer.is_empty());
+
+        let mut json = Output::new(true, Vec::new(), Vec::new());
+        json.event(&event);
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&json.stdout.writer).expect("event"),
+            serde_json::json!({"type": "compaction_start", "overflow": true})
+        );
+        assert!(json.stderr.writer.is_empty());
     }
 
     #[test]
