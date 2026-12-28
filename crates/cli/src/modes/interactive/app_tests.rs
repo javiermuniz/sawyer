@@ -4138,3 +4138,93 @@ fn check_stored_script(app: &App, name: &str, source: &str, report: &str) {
         Some(Item::ToolResult { output, is_error: true, .. }) if output.contains(report)
     ));
 }
+
+#[test]
+fn background_bash_handoff_uses_description_and_clean_summary() {
+    let mut app = app();
+    app.on_agent_event(&AgentEvent::ToolExecutionStart {
+        tool_call_id: "tc-bg-1".into(),
+        tool_name: "bash".into(),
+        args: serde_json::json!({
+            "command": "cargo test --workspace",
+            "run_in_background": true,
+            "_call_description": "Run workspace unit tests"
+        }),
+    });
+    assert_eq!(
+        app.job_description("tc-bg-1", "cargo test --workspace"),
+        "Run workspace unit tests"
+    );
+    assert_eq!(app.job_description("tc-unknown", "echo hi"), "echo hi");
+
+    let mut result = sawyer_tools::AgentToolResult::text(
+        "Started background job job_1234. This is not the exit result. Do not poll.",
+    );
+    result.details = serde_json::json!({
+        "kind": "shell_job",
+        "id": "job_1234",
+        "short_id": "bg-1",
+        "status": "running",
+    });
+    app.on_agent_event(&AgentEvent::ToolExecutionEnd {
+        tool_call_id: "tc-bg-1".into(),
+        tool_name: "bash".into(),
+        result,
+        is_error: false,
+    });
+
+    assert!(matches!(
+        app.items.last(),
+        Some(Item::ToolResult {
+            summary: Some(summary),
+            output,
+            detail: ToolDetail::BashBackground,
+            ..
+        }) if summary == "running in background (bg-1)"
+            && output.contains("/tasks bg-1")
+            && !output.contains("Do not poll")
+    ));
+}
+
+#[test]
+fn tasks_workbench_keys_navigate_cancel_inspect_and_close() {
+    let mut app = app();
+    app.running_jobs = vec![
+        JobView {
+            id: "job_1".into(),
+            short_id: "bg-1".into(),
+            description: "First job".into(),
+            command: "sleep 10".into(),
+            started_at: Instant::now(),
+            output_tail: String::new(),
+        },
+        JobView {
+            id: "job_2".into(),
+            short_id: "bg-2".into(),
+            description: "Second job".into(),
+            command: "sleep 20".into(),
+            started_at: Instant::now(),
+            output_tail: String::new(),
+        },
+    ];
+    app.mode = Mode::Tasks;
+
+    let _ = app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+    let cancel = app.on_key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE));
+    assert!(matches!(
+        cancel,
+        Action::CancelTask { ref id, is_subagent: false } if id == "bg-2"
+    ));
+
+    let _ = app.on_key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE));
+    let inspect = app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    assert!(matches!(
+        inspect,
+        Action::InspectTask { ref id, is_subagent: false } if id == "bg-1"
+    ));
+    assert!(app.mode.is_normal());
+
+    app.mode = Mode::Tasks;
+    let _ = app.on_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    assert!(app.mode.is_normal());
+}

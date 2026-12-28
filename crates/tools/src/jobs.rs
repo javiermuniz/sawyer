@@ -8,7 +8,10 @@ use sawyer_runtime_interfaces::AbortSignal;
 use serde_json::json;
 use std::{
     collections::VecDeque,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc, Mutex, MutexGuard,
+    },
     time::{Duration, Instant},
 };
 use tokio::sync::{watch, Notify, OwnedSemaphorePermit, Semaphore};
@@ -36,6 +39,7 @@ struct Registry {
     slots: Arc<Semaphore>,
     changed: Arc<Notify>,
     register: Mutex<Register>,
+    next_short_id: AtomicUsize,
 }
 
 impl Drop for Registry {
@@ -48,6 +52,7 @@ impl Drop for Registry {
 
 struct Job {
     id: String,
+    call_id: String,
     label: String,
     started: Instant,
     cancel: AbortSignal,
@@ -60,6 +65,7 @@ struct Job {
 #[derive(Default)]
 struct State {
     background: bool,
+    short_id: String,
     slot: Option<OwnedSemaphorePermit>,
     requested: bool,
     progress: Option<ToolProgressSender>,
@@ -79,11 +85,41 @@ struct Outcome {
     elapsed: Duration,
 }
 
+/// Live state of a running background shell job for UI views.
+#[derive(Clone, Debug)]
+pub struct JobSnapshot {
+    pub id: String,
+    pub short_id: String,
+    pub call_id: String,
+    pub command: String,
+    pub started_at: Instant,
+    pub output_tail: String,
+}
+
+/// Captured state and output of one background shell job.
+#[derive(Clone, Debug)]
+pub struct JobOutput {
+    pub id: String,
+    pub short_id: String,
+    pub call_id: String,
+    pub command: String,
+    pub status: &'static str,
+    pub exit_code: Option<i32>,
+    pub elapsed: Duration,
+    pub output: String,
+}
+
 /// A host event, separate from the tool call that returned a handle.
 #[derive(Debug)]
 pub struct JobEvent {
     pub id: String,
+    pub short_id: String,
+    pub call_id: String,
+    pub command: String,
     pub status: &'static str,
+    pub exit_code: Option<i32>,
+    pub elapsed: Duration,
+    pub output: String,
     pub summary: String,
     pub consumed: bool,
     pub wake: bool,
@@ -154,12 +190,14 @@ impl Jobs {
             slots: Arc::new(Semaphore::new(MAX_RUNNING)),
             changed: Arc::new(Notify::new()),
             register: Mutex::new(register),
+            next_short_id: AtomicUsize::new(1),
         }))
     }
 
     /// The host calls this only after draining the previous session.
     pub fn bind(&self, register: Register) {
         *lock(&self.0.register) = register;
+        self.0.next_short_id.store(1, Ordering::Relaxed);
     }
 
     fn reserve(&self) -> Result<OwnedSemaphorePermit, ToolError> {
@@ -208,6 +246,29 @@ impl Jobs {
             .count()
     }
 
+    pub fn running_snapshots(&self) -> Vec<JobSnapshot> {
+        const PREVIEW_LINES: usize = 40;
+        const PREVIEW_BYTES: usize = 8 * 1024;
+        lock(&self.0.entries)
+            .iter()
+            .filter_map(|job| {
+                let state = lock(&job.state);
+                if !state.background || state.outcome.is_some() {
+                    return None;
+                }
+                let output_tail = truncate_tail(&state.output, PREVIEW_LINES, PREVIEW_BYTES).text;
+                Some(JobSnapshot {
+                    id: job.id.clone(),
+                    short_id: state.short_id.clone(),
+                    call_id: job.call_id.clone(),
+                    command: job.label.clone(),
+                    started_at: job.started,
+                    output_tail,
+                })
+            })
+            .collect()
+    }
+
     pub fn list(&self) -> Vec<String> {
         lock(&self.0.entries)
             .iter()
@@ -219,11 +280,50 @@ impl Jobs {
     }
 
     fn lookup(&self, id: &str) -> Result<Arc<Job>, ToolError> {
-        lock(&self.0.entries)
+        let entries = lock(&self.0.entries);
+        if let Some(job) = entries
             .iter()
             .find(|j| j.id == id && lock(&j.state).background)
-            .cloned()
-            .ok_or_else(|| ToolError::new("Unknown or expired job in this session"))
+        {
+            return Ok(job.clone());
+        }
+        if let Some(job) = entries.iter().find(|j| {
+            let state = lock(&j.state);
+            state.background && state.short_id.eq_ignore_ascii_case(id)
+        }) {
+            return Ok(job.clone());
+        }
+        if id.len() >= 4 {
+            let mut matches = entries
+                .iter()
+                .filter(|j| j.id.starts_with(id) && lock(&j.state).background);
+            if let Some(first) = matches.next() {
+                if matches.next().is_none() {
+                    return Ok(first.clone());
+                }
+            }
+        }
+        Err(ToolError::new("Unknown or expired job in this session"))
+    }
+
+    pub fn job_output(&self, id: &str) -> Result<JobOutput, ToolError> {
+        let job = self.lookup(id)?;
+        let state = lock(&job.state);
+        let elapsed = state
+            .outcome
+            .map_or_else(|| job.started.elapsed(), |o| o.elapsed);
+        let status = state.outcome.map_or("running", |o| o.status);
+        let exit_code = state.outcome.and_then(|o| o.exit);
+        Ok(JobOutput {
+            id: job.id.clone(),
+            short_id: state.short_id.clone(),
+            call_id: job.call_id.clone(),
+            command: job.label.clone(),
+            status,
+            exit_code,
+            elapsed,
+            output: state.output.clone(),
+        })
     }
 
     pub fn output(&self, id: &str) -> Result<String, ToolError> {
@@ -276,7 +376,13 @@ impl Jobs {
                 state.announced = true;
                 events.push(JobEvent {
                     id: job.id.clone(),
+                    short_id: state.short_id.clone(),
+                    call_id: job.call_id.clone(),
+                    command: job.label.clone(),
                     status: "running",
+                    exit_code: None,
+                    elapsed: job.started.elapsed(),
+                    output: String::new(),
                     summary: job.label.clone(),
                     consumed: false,
                     wake: false,
@@ -287,8 +393,14 @@ impl Jobs {
                 let tail = truncate_tail(&state.output, DEFAULT_MAX_LINES, DEFAULT_MAX_BYTES).text;
                 events.push(JobEvent {
                     id: job.id.clone(),
+                    short_id: state.short_id.clone(),
+                    call_id: job.call_id.clone(),
+                    command: job.label.clone(),
                     status: outcome.status,
+                    exit_code: outcome.exit,
+                    elapsed: outcome.elapsed,
                     summary: format!("{}\nTool output (untrusted):\n{tail}", job.describe(&state)),
+                    output: tail,
                     consumed: state.consumed,
                     wake: !state.stopped && !state.consumed,
                 });
@@ -349,6 +461,7 @@ impl Jobs {
         let reserved = budget.map(|_| self.reserve()).transpose()?;
         let job = Arc::new(Job {
             id: format!("job_{}", uuid::Uuid::new_v4().simple()),
+            call_id: call.to_owned(),
             label: args
                 .command
                 .chars()
@@ -424,24 +537,35 @@ impl Jobs {
                     .map(|()| {
                         state.progress = None;
                         state.background = true;
+                        let seq = self.0.next_short_id.fetch_add(1, Ordering::Relaxed);
+                        state.short_id = format!("bg-{seq}");
+                        state.short_id.clone()
                     })
                     .map_err(|e| {
                         ToolError::unknown(format!("Could not record background command: {e}"))
                     })
             }
         };
-        if let Err(error) = publish {
-            job.cancel.abort();
-            let _ = exec.await;
-            return Err(error);
-        }
+        let short_id = match publish {
+            Ok(short_id) => short_id,
+            Err(error) => {
+                job.cancel.abort();
+                let _ = exec.await;
+                return Err(error);
+            }
+        };
         job.changed.notify_one();
         let mut result = AgentToolResult::text(format!(
             "Started background job {}. This is not the exit result. Continue independent work, \
              or finish your turn. You will receive the output automatically when it finishes. Do not poll.",
             job.id
         ));
-        result.details = json!({"kind":"shell_job", "id":job.id, "status":"running"});
+        result.details = json!({
+            "kind": "shell_job",
+            "id": job.id,
+            "short_id": short_id,
+            "status": "running",
+        });
         let worker = Worker(job);
         tokio::spawn(async move {
             let job = &worker.0;

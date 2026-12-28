@@ -430,7 +430,9 @@ def check_shell_jobs(binary, cwd, env, server):
             assert len(server.requests) == first + 2
             result = server.requests[-1]["messages"][-1]
             assert result["role"] == "tool" and "Started background job" in str(result), result
-            term.command("/tasks", b"for command output")
+            term.command("/tasks", b"Esc close")
+            term.send(b"\x1b")
+            term.until(b":exit")
             assert len(server.requests) == first + 2
             if case != "quit":
                 fd = os.open(cwd / "wait.fifo", os.O_WRONLY | os.O_NONBLOCK)

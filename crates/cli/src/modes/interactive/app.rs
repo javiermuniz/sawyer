@@ -62,6 +62,16 @@ pub enum Action {
     Abort,
     Background,
     Tasks(Option<String>),
+    /// Cancel a running shell job or sub-agent selected in the `/tasks` workbench.
+    CancelTask {
+        id: String,
+        is_subagent: bool,
+    },
+    /// Show the current output of a task selected in the `/tasks` workbench.
+    InspectTask {
+        id: String,
+        is_subagent: bool,
+    },
     Quit,
     SetModel(Box<Model>),
     RefreshModels,
@@ -146,6 +156,7 @@ pub enum ToolDetail {
     Find,
     Ls,
     Bash,
+    BashBackground,
     Skill {
         description: Option<String>,
         rendered: Vec<Line<'static>>,
@@ -239,6 +250,18 @@ pub enum Item {
         tokens: u64,
         duration_ms: i64,
         transcript_path: Option<String>,
+    },
+    /// Completion card for a finished background shell job.
+    JobNotification {
+        id: String,
+        short_id: String,
+        description: String,
+        command: String,
+        status: String,
+        exit_code: Option<i32>,
+        elapsed_ms: u64,
+        summary: Option<String>,
+        output: String,
     },
     /// A calm/warning inline status line (M8). `Calm` narrates a context
     /// compaction; `Warn` narrates a turn retry. See [`NoticeTone`].
@@ -347,6 +370,8 @@ pub enum Mode {
     ModelPicker,
     ProtocolPicker(Box<Model>),
     Ledger,
+    /// Interactive workbench for currently running background jobs and sub-agents.
+    Tasks,
     /// The plan-gate chooser: a `present_plan` run ended and the plan awaits
     /// approval or dismissal.
     PlanGate(PendingPlan),
@@ -426,6 +451,23 @@ pub struct Mention {
     /// Ranked path matches.
     pub matches: Vec<MentionMatch>,
     pub selected: usize,
+}
+
+/// Live view of one running background shell job.
+#[derive(Clone, Debug)]
+pub struct JobView {
+    pub id: String,
+    pub short_id: String,
+    pub description: String,
+    pub command: String,
+    pub started_at: Instant,
+    pub output_tail: String,
+}
+
+/// One active row in the running tasks workbench.
+pub enum ActiveTask<'a> {
+    Job(&'a JobView),
+    Subagent(&'a SubagentView),
 }
 
 /// A UI projection of one live sub-agent (foreground `details` or a background
@@ -694,15 +736,20 @@ pub struct App {
     pub ledger_selected: Selection,
     /// Fail-only filter toggle for the ledger overlay (`f`).
     pub ledger_fail_only: bool,
+    /// Highlight cursor for the `/tasks` running workbench modal.
+    pub tasks_selected: Selection,
     /// Start-time tool metadata keyed by `tool_call_id`.
     pending_tools: HashMap<String, PendingToolMeta>,
+    /// Descriptions of `bash` tool calls keyed by `tool_call_id` for background jobs.
+    job_descriptions: HashMap<String, String>,
     /// Follow-up drafts banked mid-turn with Tab.
     pub queued: Vec<String>,
     /// Host-delivered realtime agent messages waiting for turn end or steer boundary.
     pub queued_messages: Vec<super::ingress::HostMessage>,
     /// Set when the user aborts the streaming turn (Esc or Ctrl-C).
     pub turn_aborted: bool,
-    pub running_jobs: usize,
+    /// Currently running background shell jobs.
+    pub running_jobs: Vec<JobView>,
     /// Set when an aborted turn left follow-up chips banked and held.
     pub queued_held: bool,
     /// When set, mirror sub-agent upserts and removals over OSC 5523.
@@ -778,11 +825,13 @@ impl App {
             ledger: Vec::new(),
             ledger_selected: Selection::default(),
             ledger_fail_only: false,
+            tasks_selected: Selection::default(),
             pending_tools: HashMap::new(),
+            job_descriptions: HashMap::new(),
             queued: Vec::new(),
             queued_messages: Vec::new(),
             turn_aborted: false,
-            running_jobs: 0,
+            running_jobs: Vec::new(),
             queued_held: false,
             emit_fleet_osc: false,
         };
@@ -1026,6 +1075,7 @@ impl App {
                     meta.read_path,
                     meta.read_offset,
                     fallback_desc,
+                    trm.details.as_ref(),
                 ) {
                     self.items.push(item);
                 }
@@ -1096,7 +1146,7 @@ impl App {
         if self.is_streaming()
             && matches!(
                 self.mode,
-                Mode::ModelPicker | Mode::ProtocolPicker(_) | Mode::Ledger
+                Mode::ModelPicker | Mode::ProtocolPicker(_) | Mode::Ledger | Mode::Tasks
             )
             && key.modifiers.contains(KeyModifiers::CONTROL)
             && key.code == KeyCode::Char('c')
@@ -1110,6 +1160,7 @@ impl App {
             Mode::ModelPicker => self.on_key_picker(key),
             Mode::ProtocolPicker(_) => self.on_protocol_key(key),
             Mode::Ledger => self.on_key_ledger(key),
+            Mode::Tasks => self.on_key_tasks(key),
             Mode::PlanGate(_) => self.on_key_plan_gate(key),
             Mode::Ask(_) => self.on_key_ask(key),
             Mode::Held(_) => self.on_held_key(key),
@@ -1465,6 +1516,17 @@ impl App {
                     .map(|cmd| oneline(&super::sanitize::for_display(cmd)))
             })
             .flatten();
+        if tool_name == "bash" {
+            let desc = super::tool_format::call_description(args).or_else(|| {
+                args.get("description")
+                    .and_then(|v| v.as_str())
+                    .map(|d| oneline(&super::sanitize::for_display(d)))
+                    .filter(|s| !s.is_empty())
+            });
+            if let Some(desc) = desc {
+                self.job_descriptions.insert(tool_call_id.to_string(), desc);
+            }
+        }
         self.pending_tools.insert(
             tool_call_id.to_string(),
             PendingToolMeta {
@@ -1641,6 +1703,123 @@ impl App {
                     self.editor.set_text(&l);
                 }
                 Action::None
+            }
+            _ => Action::None,
+        }
+    }
+
+    /// Return all currently running background shell jobs and active sub-agents.
+    pub fn active_tasks(&self) -> Vec<ActiveTask<'_>> {
+        let mut tasks: Vec<ActiveTask<'_>> =
+            self.running_jobs.iter().map(ActiveTask::Job).collect();
+        tasks.extend(
+            self.subagents
+                .iter()
+                .filter(|agent| !agent.status.is_terminal())
+                .map(ActiveTask::Subagent),
+        );
+        tasks
+    }
+
+    /// Return the total count of running shell jobs and active sub-agents.
+    pub fn active_task_count(&self) -> usize {
+        self.running_jobs.len()
+            + self
+                .subagents
+                .iter()
+                .filter(|agent| !agent.status.is_terminal())
+                .count()
+    }
+
+    /// Resolve a background job's description from its tool call, falling back to command text.
+    pub fn job_description(&self, call_id: &str, fallback_command: &str) -> String {
+        if let Some(desc) = self.job_descriptions.get(call_id) {
+            if !desc.trim().is_empty() {
+                return desc.clone();
+            }
+        }
+        oneline(&super::sanitize::for_display(fallback_command))
+    }
+
+    /// Parse a short summary stat (such as test counts) for a completed shell job.
+    pub fn job_result_summary(status: &str, output: &str) -> Option<String> {
+        if status == "succeeded" {
+            Some(bash_success_summary(output))
+        } else {
+            None
+        }
+    }
+
+    /// Strip trailing bash exit status text already shown in the job card header and footer.
+    pub fn clean_job_output(status: &str, output: &str) -> String {
+        if matches!(status, "failed" | "timed_out" | "cancelled") {
+            strip_bash_status(output)
+        } else {
+            output.to_string()
+        }
+    }
+
+    /// Key handling for the running `/tasks` workbench ([`Mode::Tasks`]).
+    fn on_key_tasks(&mut self, key: KeyEvent) -> Action {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        match key.code {
+            KeyCode::Esc | KeyCode::Char('q') => {
+                self.mode = Mode::Normal;
+                Action::None
+            }
+            KeyCode::Char('c') if ctrl => {
+                self.mode = Mode::Normal;
+                Action::None
+            }
+            KeyCode::Up | KeyCode::Char('k') => {
+                self.tasks_selected.up();
+                Action::None
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                let n = self.active_task_count();
+                self.tasks_selected.down(n);
+                Action::None
+            }
+            KeyCode::Char('x') | KeyCode::Delete | KeyCode::Backspace => {
+                let tasks = self.active_tasks();
+                let selected = tasks
+                    .get(self.tasks_selected.clamped(tasks.len()))
+                    .map(|task| match task {
+                        ActiveTask::Job(job) => {
+                            let handle = if job.short_id.is_empty() {
+                                job.id.clone()
+                            } else {
+                                job.short_id.clone()
+                            };
+                            (handle, false)
+                        }
+                        ActiveTask::Subagent(agent) => (agent.id.clone(), true),
+                    });
+                match selected {
+                    Some((id, is_subagent)) => Action::CancelTask { id, is_subagent },
+                    None => Action::None,
+                }
+            }
+            KeyCode::Enter => {
+                let tasks = self.active_tasks();
+                let selected = tasks
+                    .get(self.tasks_selected.clamped(tasks.len()))
+                    .map(|task| match task {
+                        ActiveTask::Job(job) => {
+                            let handle = if job.short_id.is_empty() {
+                                job.id.clone()
+                            } else {
+                                job.short_id.clone()
+                            };
+                            (handle, false)
+                        }
+                        ActiveTask::Subagent(agent) => (agent.id.clone(), true),
+                    });
+                self.mode = Mode::Normal;
+                match selected {
+                    Some((id, is_subagent)) => Action::InspectTask { id, is_subagent },
+                    None => Action::None,
+                }
             }
             _ => Action::None,
         }
@@ -2511,6 +2690,7 @@ impl App {
                 tool.read_path.clone(),
                 tool.read_offset,
                 fallback_desc,
+                None,
             )
         } else if !output.is_empty() {
             Some(Item::ToolResult {
@@ -2740,6 +2920,7 @@ impl App {
                     meta.read_path,
                     meta.read_offset,
                     fallback_desc,
+                    Some(&result.details),
                 ) {
                     self.items.push(item);
                 }
@@ -2774,6 +2955,7 @@ impl App {
                     meta.read_path,
                     meta.read_offset,
                     fallback_desc,
+                    None,
                 ) {
                     self.items.push(item);
                 }
@@ -3173,6 +3355,7 @@ fn is_collapsible_tool(tool_name: &str) -> bool {
             | "grep"
             | "find"
             | "bash"
+            | "manage_job"
             | "open_skill"
             | "Agent"
             | "get_subagent_result"
@@ -3202,13 +3385,19 @@ fn tool_result_item(
     read_path: Option<String>,
     read_offset: usize,
     fallback_skill_desc: Option<&str>,
+    details: Option<&serde_json::Value>,
 ) -> Option<Item> {
     let collapsed = is_collapsible_tool(tool_name).then(|| label.to_string());
     let quiet_success = matches!(tool_name, "edit" | "write" | "present_plan" | "ask_user");
     if collapsed.is_none() && (output.trim().is_empty() || (quiet_success && !is_error)) {
         return None;
     }
-    let output = if tool_name == "bash" && is_error {
+    let bg_handle = (tool_name == "bash" && !is_error)
+        .then(|| shell_job_handle(details))
+        .flatten();
+    let output = if let Some(handle) = &bg_handle {
+        format!("running in background · /tasks {handle} · /tasks stop {handle}")
+    } else if tool_name == "bash" && is_error {
         strip_bash_status(&output)
     } else {
         output
@@ -3222,6 +3411,7 @@ fn tool_result_item(
         "grep" => ToolDetail::Grep,
         "find" => ToolDetail::Find,
         "ls" => ToolDetail::Ls,
+        "bash" if bg_handle.is_some() => ToolDetail::BashBackground,
         "bash" => ToolDetail::Bash,
         "open_skill" if !is_error => {
             let (description, body) = parse_skill_output(&output, fallback_skill_desc);
@@ -3435,7 +3625,14 @@ fn result_summary_with_details(
         };
     }
     match tool_name {
-        "bash" => Some(bash_success_summary(output)),
+        "bash" => {
+            if let Some(handle) = shell_job_handle(details) {
+                Some(format!("running in background ({handle})"))
+            } else {
+                Some(bash_success_summary(output))
+            }
+        }
+        "manage_job" => Some(manage_job_summary(output, details)),
         "grep" => Some(grep_summary(output)),
         "find" => Some(find_summary(output)),
         "read" => Some(read_summary(output, content)),
@@ -3454,6 +3651,33 @@ fn result_summary_with_details(
         name if name.starts_with("mcp__") => Some(generic_tool_summary(output)),
         _ => None,
     }
+}
+
+/// Return the short handle (or ID) when a `bash` result handed off to a background job.
+fn shell_job_handle(details: Option<&serde_json::Value>) -> Option<String> {
+    let d = details?;
+    if d.get("kind").and_then(|v| v.as_str()) != Some("shell_job") {
+        return None;
+    }
+    d.get("short_id")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            d.get("id")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+        })
+        .map(str::to_owned)
+}
+
+fn manage_job_summary(output: &str, details: Option<&serde_json::Value>) -> String {
+    if let Some(status) = details
+        .and_then(|d| d.get("status"))
+        .and_then(|v| v.as_str())
+    {
+        return status.to_string();
+    }
+    generic_tool_summary(output)
 }
 
 /// Classify a failed non-bash tool error into a short honest stat.

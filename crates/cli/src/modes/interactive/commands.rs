@@ -73,7 +73,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ),
     (
         "/tasks",
-        "list jobs and agents, /tasks <id> for output, /tasks stop <id> to cancel",
+        "open running tasks workbench, /tasks <id> for output, /tasks stop <id> to cancel",
     ),
     ("/copy", "copy the last reply to the clipboard"),
     ("/session", "show session info and stats"),

@@ -54,6 +54,7 @@ pub fn modal_name(mode: &Mode) -> Option<&'static str> {
         Mode::ProtocolPicker(_) => Some("protocol_picker"),
         Mode::Held(_) => Some("held"),
         Mode::Ledger => Some("ledger"),
+        Mode::Tasks => Some("tasks"),
     }
 }
 

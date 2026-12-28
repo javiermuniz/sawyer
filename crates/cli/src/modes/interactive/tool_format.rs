@@ -56,6 +56,13 @@ pub(crate) fn tool_phase_verb(name: &str, args: &serde_json::Value) -> String {
         ("ls", None) => "listing directory".to_string(),
         ("grep" | "find", _) => "searching".to_string(),
         ("bash", _) => "running bash".to_string(),
+        ("manage_job", _) => match str_arg("action").as_deref() {
+            Some("list") => "listing background jobs".to_string(),
+            Some("status") => "checking background job".to_string(),
+            Some("output") => "reading job output".to_string(),
+            Some("cancel") => "cancelling background job".to_string(),
+            _ => "managing background jobs".to_string(),
+        },
         (tool, _) if is_script(tool) => "running script".to_string(),
         ("open_skill", _) => match str_arg("name").or_else(|| str_arg("skill")) {
             Some(skill) => format!("opening skill {skill}"),
@@ -134,6 +141,12 @@ pub(crate) fn format_tool_call(name: &str, args: &serde_json::Value, base: &Path
         "read" | "write" | "edit" => s("path").map(|p| rel_path(&clean(p), base)),
         "ls" => Some(rel_path(&clean(s("path").unwrap_or(".")), base)),
         "bash" => sc("description").or_else(|| sc("command")),
+        "manage_job" => match (sc("action"), sc("job_id")) {
+            (Some(action), Some(id)) => Some(format!("{action} {id}")),
+            (Some(action), None) => Some(action),
+            (None, Some(id)) => Some(id),
+            (None, None) => None,
+        },
         // A script has many lines. Show its size and its first line of code.
         tool if is_script(tool) => s("code").map(|code| {
             let lines = code.lines().filter(|l| !l.trim().is_empty()).count();

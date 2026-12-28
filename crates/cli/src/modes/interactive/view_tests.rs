@@ -2619,71 +2619,221 @@ fn fleet_glance_hidden_when_empty() {
     assert!(!text.contains("fleet"), "glance hidden with no sub-agents");
 }
 
+fn running_job(short_id: &str, desc: &str) -> JobView {
+    JobView {
+        id: format!("job_{short_id}"),
+        short_id: short_id.into(),
+        description: desc.into(),
+        command: format!("cmd {short_id}"),
+        started_at: std::time::Instant::now(),
+        output_tail: format!("output from {short_id}\nsecond line"),
+    }
+}
+
 #[test]
 fn jobs_glance_hidden_when_zero() {
     let app = app_with(system_lines(1));
     assert_eq!(dock_height(&app, 40, 80), 4);
     let text = buf_text(&render_dock(&app, 80, dock_height(&app, 40, 80)));
     assert!(
-        !text.contains("background job"),
+        !text.contains("● jobs"),
         "jobs glance hidden with no running jobs: {text:?}"
     );
 }
 
 #[test]
-fn jobs_glance_in_footer_shows_singular_and_plural() {
+fn jobs_glance_in_footer_shows_descriptions_and_short_ids() {
     let mut app = app_with(system_lines(1));
-    app.running_jobs = 1;
-    let h = dock_height(&app, 40, 80);
+    app.running_jobs = vec![running_job("bg-1", "Run workspace unit tests")];
+    let h = dock_height(&app, 40, 90);
     assert_eq!(h, 5);
-    let text = buf_text(&render_dock(&app, 80, h));
+    let text = buf_text(&render_dock(&app, 90, h));
     assert!(
-        text.contains("● 1 background job running  (/tasks to view)"),
-        "singular jobs glance renders below shortcuts: {text:?}"
+        text.contains("● jobs")
+            && text.contains("[bg-1]")
+            && text.contains("Run workspace unit tests")
+            && text.contains("(/tasks)"),
+        "jobs glance renders description, short id, and hint: {text:?}"
     );
     assert!(
         !text.contains("/tasks: 1 running"),
         "shortcut row stays free of the old inline counter: {text:?}"
     );
 
-    app.running_jobs = 2;
-    let text = buf_text(&render_dock(&app, 80, dock_height(&app, 40, 80)));
+    app.running_jobs = vec![
+        running_job("bg-1", "Run unit tests"),
+        running_job("bg-2", "Build website"),
+    ];
+    let text = buf_text(&render_dock(&app, 100, dock_height(&app, 40, 100)));
     assert!(
-        text.contains("● 2 background jobs running  (/tasks to view)"),
-        "plural jobs glance renders: {text:?}"
+        text.contains("[bg-1]") && text.contains("[bg-2]"),
+        "multiple running jobs render in footer: {text:?}"
     );
 }
 
 #[test]
 fn jobs_glance_drops_hint_on_narrow_width() {
     let mut app = app_with(system_lines(1));
-    app.running_jobs = 1;
+    app.running_jobs = vec![running_job("bg-1", "Run workspace unit tests")];
     let text = buf_text(&render_dock(&app, 32, dock_height(&app, 40, 32)));
     assert!(
-        text.contains("● 1 background job running"),
-        "count fits on narrow width: {text:?}"
+        text.contains("● jobs") && text.contains("[bg-1]"),
+        "prefix and first handle fit on narrow width: {text:?}"
     );
     assert!(
-        !text.contains("(/tasks to view)"),
-        "hint drops before truncating the count: {text:?}"
+        !text.contains("(/tasks)"),
+        "hint drops before truncating the job entry: {text:?}"
     );
 }
 
 #[test]
 fn jobs_glance_coexists_with_fleet_glance_and_grows_dock() {
     let mut app = app_with(system_lines(1));
-    app.running_jobs = 2;
+    app.running_jobs = vec![
+        running_job("bg-1", "Run unit tests"),
+        running_job("bg-2", "Build website"),
+    ];
     app.subagents = vec![running_view("a1")];
     let h = dock_height(&app, 40, 100);
     assert_eq!(h, 6);
     let text = buf_text(&render_dock(&app, 100, h));
     assert!(
-        text.contains("● 2 background jobs running  (/tasks to view)"),
+        text.contains("● jobs") && text.contains("[bg-1]"),
         "jobs glance renders alongside fleet glance: {text:?}"
     );
     assert!(
         text.contains("● fleet"),
         "fleet glance renders alongside jobs glance: {text:?}"
+    );
+}
+
+#[test]
+fn job_notification_renders_framed_success_and_failure_cards() {
+    let ok = Item::JobNotification {
+        id: "job_1111".into(),
+        short_id: "bg-1".into(),
+        description: "Run workspace tests".into(),
+        command: "cargo test --workspace".into(),
+        status: "succeeded".into(),
+        exit_code: Some(0),
+        elapsed_ms: 18_400,
+        summary: Some("42 passed".into()),
+        output: "line 1\nline 2\nline 3\nline 4\ntest result: ok. 42 passed".into(),
+    };
+    let mut collapsed = Vec::new();
+    render_item_at(&ok, false, 100, &mut collapsed);
+    let text: String = collapsed
+        .iter()
+        .map(line_text)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        text.contains("✓ job Run workspace tests — succeeded"),
+        "{text}"
+    );
+    assert!(text.contains("$ cargo test --workspace"), "{text}");
+    assert!(
+        text.contains("… 2 earlier lines (Ctrl-O to expand)"),
+        "{text}"
+    );
+    assert!(
+        text.contains("42 passed · 18.4s · exit 0 · /tasks bg-1"),
+        "{text}"
+    );
+
+    let mut expanded = Vec::new();
+    render_item_at(&ok, true, 100, &mut expanded);
+    let exp_text: String = expanded
+        .iter()
+        .map(line_text)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        exp_text.contains("line 1"),
+        "Ctrl-O reveals earlier output: {exp_text}"
+    );
+
+    let fail = Item::JobNotification {
+        id: "job_2222".into(),
+        short_id: "bg-2".into(),
+        description: "Build website bundle".into(),
+        command: "npm run build".into(),
+        status: "failed".into(),
+        exit_code: Some(1),
+        elapsed_ms: 8_200,
+        summary: None,
+        output: "error TS2345: mismatch".into(),
+    };
+    let mut fail_lines = Vec::new();
+    render_item_at(&fail, false, 100, &mut fail_lines);
+    let fail_text: String = fail_lines
+        .iter()
+        .map(line_text)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        fail_text.contains("✗ job Build website bundle — failed (exit 1)"),
+        "{fail_text}"
+    );
+    assert!(fail_text.contains("error TS2345: mismatch"), "{fail_text}");
+    assert!(
+        fail_text.contains("8.2s · exit 1 · /tasks bg-2"),
+        "{fail_text}"
+    );
+}
+
+#[test]
+fn tasks_workbench_shows_only_running_tasks_and_live_preview() {
+    let mut app = app_with(system_lines(1));
+    app.running_jobs = vec![
+        running_job("bg-1", "Run workspace unit tests"),
+        running_job("bg-2", "Watch TUI benchmarks"),
+    ];
+    let mut live_agent = running_view("live-1");
+    live_agent.display_name = "live-agent".into();
+    let mut finished_agent = running_view("done-1");
+    finished_agent.display_name = "done-agent".into();
+    finished_agent.status = SubagentStatus::Completed;
+    app.subagents = vec![live_agent, finished_agent];
+    app.mode = Mode::Tasks;
+
+    let h = dock_height(&app, 40, 100);
+    let text = buf_text(&render_dock(&app, 100, h));
+    let workbench_only: String = text
+        .lines()
+        .take_while(|line| !line.contains("● jobs"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_eq!(app.active_task_count(), 3);
+    assert!(
+        workbench_only.contains("tasks — 3 running"),
+        "{workbench_only}"
+    );
+    assert!(
+        workbench_only.contains("bg-1") && workbench_only.contains("Run workspace unit tests"),
+        "{workbench_only}"
+    );
+    assert!(
+        workbench_only.contains("bg-2") && workbench_only.contains("Watch TUI benchmarks"),
+        "{workbench_only}"
+    );
+    assert!(workbench_only.contains("live-agent"), "{workbench_only}");
+    assert!(
+        !workbench_only.contains("done-agent"),
+        "completed tasks excluded from workbench: {workbench_only}"
+    );
+    assert!(
+        workbench_only.contains("live output") && workbench_only.contains("output from bg-1"),
+        "{workbench_only}"
+    );
+
+    // Narrow width drops the preview pane while keeping the running list.
+    let narrow_h = dock_height(&app, 40, 52);
+    let narrow = buf_text(&render_dock(&app, 52, narrow_h));
+    assert!(narrow.contains("tasks — 3 running"), "{narrow}");
+    assert!(
+        !narrow.contains("live output"),
+        "preview hidden below 60 cols: {narrow}"
     );
 }
 
