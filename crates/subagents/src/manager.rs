@@ -34,7 +34,7 @@ use crate::model_scope::ModelScope;
 use crate::progress::progress_result;
 use crate::prompts::build_agent_system_prompt;
 use crate::record::{AgentActivity, AgentInvocation, SubagentRecord, SubagentStatus};
-use crate::registry::{AgentRegistry, BUILTIN_TOOL_NAMES};
+use crate::registry::AgentRegistry;
 use crate::runner::{child_limits, run_subagent, RecordSink, RunSpec};
 use crate::scope::{is_read_only, scoped_child_tools};
 use crate::worktree::{create_managed, finalize_worktree, prune_orphans, Checkout};
@@ -746,11 +746,7 @@ impl SubagentManager {
         run_cwd: &Path,
         child_env: Arc<dyn ExecutionEnv>,
     ) -> Result<(Vec<SelectedTool>, String), SubagentError> {
-        let tool_names = resolved
-            .config
-            .builtin_tool_names
-            .clone()
-            .unwrap_or_else(|| BUILTIN_TOOL_NAMES.iter().map(|s| s.to_string()).collect());
+        let tool_names = self.registry.tools_for_config(&resolved.config);
         let disallowed = resolved.config.disallowed_tools.clone().unwrap_or_default();
         let mut tools = scoped_child_tools(
             &tool_names,

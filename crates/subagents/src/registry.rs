@@ -8,22 +8,8 @@
 use crate::config::AgentConfig;
 use crate::defaults::default_agents;
 
-/// The default tool names for a child. The CLI checks their order against the
-/// parent's tool list. Conditional launch tools require an explicit child selection.
-pub const BUILTIN_TOOL_NAMES: &[&str] = &[
-    "read",
-    "ls",
-    "find",
-    "grep",
-    "write",
-    "edit",
-    "bash",
-    "mcp_search",
-    "mcp_call",
-    "brief_update",
-    "research",
-    "fetch_url",
-];
+/// Default local tools for a child. The launcher can grant extra remote tools.
+pub const BUILTIN_TOOL_NAMES: &[&str] = &["read", "ls", "find", "grep", "write", "edit", "bash"];
 
 /// All built-in names as owned `String`s.
 fn all_builtins() -> Vec<String> {
@@ -35,6 +21,7 @@ fn all_builtins() -> Vec<String> {
 pub struct AgentRegistry {
     /// Ordered: defaults first (unless suppressed), then custom overlay.
     agents: Vec<AgentConfig>,
+    child_defaults: Vec<String>,
 }
 
 impl AgentRegistry {
@@ -52,7 +39,24 @@ impl AgentRegistry {
         for cfg in custom {
             upsert(&mut agents, cfg);
         }
-        Self { agents }
+        Self {
+            agents,
+            ..Self::default()
+        }
+    }
+
+    /// Keep implicit defaults distinct from explicit lists for the local search policy.
+    pub fn with_child_defaults(mut self, names: &[String]) -> Self {
+        self.child_defaults = names.to_vec();
+        self
+    }
+
+    pub(crate) fn tools_for_config(&self, config: &AgentConfig) -> Vec<String> {
+        config.builtin_tool_names.clone().unwrap_or_else(|| {
+            let mut tools = all_builtins();
+            tools.extend_from_slice(&self.child_defaults);
+            tools
+        })
     }
 
     /// Resolves a type name by exact match first, then case-insensitive match
@@ -97,18 +101,19 @@ impl AgentRegistry {
                     .as_ref()
                     .is_some_and(|names| names.iter().any(|n| n == name))
                 && config.builtin_tool_names.as_ref().map_or_else(
-                    || BUILTIN_TOOL_NAMES.contains(&name),
+                    || {
+                        BUILTIN_TOOL_NAMES.contains(&name)
+                            || self.child_defaults.iter().any(|n| n == name)
+                    },
                     |names| names.iter().any(|n| n == name),
                 )
         })
     }
 
-    /// Returns the resolved built-in tool names for a type: the config list if
-    /// set, or all built-in names otherwise. Returns `None` if the type is
-    /// unknown or disabled.
+    /// Return the explicit list or the defaults for an enabled type.
     pub fn tool_names_for(&self, name: &str) -> Option<Vec<String>> {
         let cfg = self.resolve(name).filter(|a| a.enabled)?;
-        Some(cfg.builtin_tool_names.clone().unwrap_or_else(all_builtins))
+        Some(self.tools_for_config(cfg))
     }
 }
 
@@ -169,6 +174,27 @@ mod tests {
         // Explore's explicit read-only set is returned verbatim.
         let ex = reg.tool_names_for("Explore").expect("enabled");
         assert_eq!(ex, vec!["read", "bash", "grep", "find", "ls"]);
+    }
+
+    #[test]
+    fn child_grants_only_extend_implicit_defaults() {
+        let reg = AgentRegistry::new(true, vec![custom("locked", Some(vec![]), true)])
+            .with_child_defaults(&["lookup".into()]);
+        assert!(reg
+            .resolve("general-purpose")
+            .unwrap()
+            .builtin_tool_names
+            .is_none());
+        assert!(reg.permits_child_tool("lookup"));
+        assert!(reg
+            .tool_names_for("general-purpose")
+            .unwrap()
+            .contains(&"lookup".into()));
+        assert!(!reg
+            .tool_names_for("Explore")
+            .unwrap()
+            .contains(&"lookup".into()));
+        assert_eq!(reg.tool_names_for("locked"), Some(vec![]));
     }
 
     #[test]

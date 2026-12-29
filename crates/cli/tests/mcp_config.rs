@@ -162,6 +162,95 @@ fn platform_configured_tools_replace_the_builtins_and_answer_calls() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn platform_plan_mode_calls_only_the_tool_granted_by_its_launcher() {
+    let launch = Server::start(&["lookup", "change"]);
+    let file = Server::start(&["other"]);
+    let model = fixture::Server::with_sse("openai-completions", "fixture", |round| {
+        let answer =
+            |text| fixture::response("openai-completions", true).replace("visible partial", text);
+        Some(match round {
+            1 => answer("catalog-ready"),
+            2 => tool_call("change"),
+            3 => tool_call("lookup"),
+            _ => answer("lookup-finished"),
+        })
+    });
+    let home = tempfile::tempdir().unwrap();
+    std::fs::write(home.path().join("file.json"), config(&file.url).to_string()).unwrap();
+    let launcher = json!({
+        "mcpServers":{"workspace":{"url":launch.url}},
+        "policies":{"workspace":{"planTools":["lookup", "other"]}}
+    });
+    let output = std::process::Command::new("python3")
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/support/plan_mcp.py"
+        ))
+        .arg(env!("CARGO_BIN_EXE_sawyer"))
+        .args([
+            "-i",
+            "--no-session",
+            "--no-skills",
+            "--no-context-files",
+            "--no-builtin-tools",
+            "--model-catalog-url",
+            &format!("{}/agent/model-catalog", model.url()),
+            "--mcp-config",
+            "file.json",
+            "ready",
+        ])
+        .current_dir(home.path())
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap())
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .env("TERM", "xterm-256color")
+        .env("LANG", "C.UTF-8")
+        .env("HOME", home.path())
+        .env("SAWYER_CONFIG_DIR", home.path())
+        .env("HOST_TOKEN", mcp_http::HOST_TOKEN)
+        .env("SAWYER_MCP_CONFIG", launcher.to_string())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let requests = model.requests.lock().unwrap();
+    let names = |i: usize| {
+        requests[i].body["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["function"]["name"].as_str().unwrap())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(requests.len(), 4);
+    assert_eq!(names(0), ["other", "lookup", "change"]);
+    for i in 1..4 {
+        assert_eq!(names(i), ["lookup", "present_plan"]);
+    }
+    assert!(requests[3].body["messages"]
+        .to_string()
+        .contains("host says hello"));
+    assert_eq!(
+        launch.methods(),
+        [
+            "initialize",
+            "notifications/initialized",
+            "tools/list",
+            "tools/call"
+        ]
+    );
+    assert_eq!(
+        launch.seen.lock().unwrap().last().unwrap().2["name"],
+        "lookup"
+    );
+    assert!(!file.methods().iter().any(|m| m == "tools/call"));
+}
+
 #[test]
 fn platform_a_used_name_or_a_missing_secret_stops_the_run() {
     let home = tempfile::tempdir().unwrap();

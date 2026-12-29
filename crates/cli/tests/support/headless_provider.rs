@@ -143,7 +143,7 @@ impl Drop for Server {
     }
 }
 
-pub(super) fn read(socket: &mut TcpStream) -> Request {
+pub(crate) fn read(socket: &mut TcpStream) -> Request {
     // Windows accepts sockets in the listener's nonblocking mode.
     socket.set_nonblocking(false).expect("blocking HTTP reader");
     let mut bytes = Vec::new();

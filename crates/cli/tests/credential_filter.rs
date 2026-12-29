@@ -10,6 +10,7 @@ use serde_json::json;
 fn platform_shell_does_not_inherit_mcp_or_provider_credentials() {
     let first = Server::start(&["first_tool"]);
     let second = Server::start(&["second_tool"]);
+    let third = Server::start(&["third_tool"]);
     let model = http::Server::with_sse("openai-completions", "fixture", |round| {
         if round != 1 {
             return Some(http::response("openai-completions", true));
@@ -40,6 +41,8 @@ fn platform_shell_does_not_inherit_mcp_or_provider_credentials() {
     let output = mcp_http::headless(home.path(), &model.url(), &config)
         .env("PART", "private-part")
         .env("SECOND_TOKEN", "private-second")
+        .env("THIRD_TOKEN", "private-third")
+        .env("SAWYER_MCP_CONFIG", json!({"mcpServers":{"three":{"url":third.url,"headers":{"Authorization":"Bearer ${THIRD_TOKEN}"}}}}).to_string())
         .env("SAWYER_MCP_TOKEN_ENV", "LAUNCH_GRANT")
         .env("LAUNCH_GRANT", "private-grant")
         .env("OPENAI_API_KEY", "private-openai")
@@ -62,6 +65,7 @@ fn platform_shell_does_not_inherit_mcp_or_provider_credentials() {
             "Bearer from-the-environment:private-part:private-part",
         ),
         (&second, "Bearer private-second"),
+        (&third, "Bearer private-third"),
     ] {
         let seen = server.seen.lock().unwrap();
         assert!(!seen.is_empty());
@@ -78,5 +82,6 @@ fn platform_shell_does_not_inherit_mcp_or_provider_credentials() {
         let payload = format!("{:?} {}", request.headers, request.body);
         assert!(!payload.contains(mcp_http::HOST_TOKEN));
         assert!(!payload.contains("private-"));
+        assert!(!payload.contains("SAWYER_MCP_CONFIG="));
     }
 }

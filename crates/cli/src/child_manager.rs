@@ -12,7 +12,6 @@ use std::{path::Path, sync::Arc};
 
 pub(super) struct LaunchInputs<'a> {
     pub registry: AgentRegistry,
-    pub launch_tools: bool,
     pub remote: Option<&'a crate::headless_mcp::Discovery>,
     pub key_env: Option<&'a str>,
     pub env: Arc<dyn ExecutionEnv>,
@@ -44,8 +43,19 @@ pub(super) fn build(inputs: LaunchInputs<'_>) -> Arc<SubagentManager> {
     for warning in warnings {
         let _ = writeln!(std::io::stderr(), "sawyer: settings: {warning}");
     }
+    let registry = inputs
+        .registry
+        .with_child_defaults(inputs.remote.map_or(&[], |d| &d.child_defaults));
+    let child_tools = inputs.remote.map(|remote| {
+        remote
+            .children
+            .iter()
+            .filter(|(name, _)| registry.permits_child_tool(name))
+            .map(|(name, tool)| (name.clone(), tool.clone()))
+            .collect()
+    });
     let mut manager = SubagentManager::new(SubagentManagerConfig {
-        registry: inputs.registry,
+        registry,
         env: inputs.env,
         cwd: inputs.cwd.to_path_buf(),
         parent_system_prompt: inputs.native_prompt.to_string(),
@@ -66,11 +76,9 @@ pub(super) fn build(inputs: LaunchInputs<'_>) -> Arc<SubagentManager> {
         model_scope: scope,
         system_policy: inputs.system_policy,
     });
-    if inputs.launch_tools {
-        manager =
-            manager.with_launch_tools(inputs.remote.map(|d| d.tools.clone()).unwrap_or_default());
-    } else {
-        manager = manager.with_local_tools(inputs.key_env);
+    manager = manager.with_local_tools(inputs.key_env);
+    if let Some(tools) = child_tools {
+        manager = manager.with_launch_tools(tools);
     }
     if let Some(cap) = inputs.parent_tool_cap {
         manager = manager.with_parent_tool_cap(cap);

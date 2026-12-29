@@ -305,9 +305,8 @@ module code_mode_display_protocol {
   // The script API of the run: see plan_mode_api.qnt, which has the rule
   // and its old rules. The tool "read" is read-only. The tool "write" is in
   // the full list only. The tool "other" is in no list. The tool "remote"
-  // is a tool of a configured MCP server. It is in each list: the read-only
-  // view keeps each such tool.
-  def inApi(tool:str):bool = tool=="remote" or scriptApi(d.plan).contains(tool)
+  // belongs to a configured server. Only the full script API includes it.
+  def inApi(tool:str):bool = (tool=="remote" and not(d.plan)) or scriptApi(d.plan).contains(tool)
   // The kind of the tool in the imported model.
   pure def kindOf(tool:str):str = if(tool=="write" or tool=="remote") tool else "read"
   def tried(p:int,tool:str):Display = d.with("tried",d.tried.append({script:p,tool:tool,plan:d.plan,api:inApi(tool)}))
@@ -395,7 +394,7 @@ module code_mode_display_protocol {
   // In plan mode, `exec` gives the runtime no call of a tool that
   // writes. With `ScriptApiOnly` of the imported model, no such call starts.
   val PlanReachesNoWriter = d.tried.indices().forall(i=>
-    not(d.tried[i].plan and d.tried[i].tool=="write" and d.tried[i].api))
+    not(d.tried[i].plan and Set("write", "remote").contains(d.tried[i].tool) and d.tried[i].api))
   // Progress: outside plan mode, `exec` refuses no tool of the full list.
   val AgentHasFullApi = d.tried.indices().forall(i=>
     d.tried[i].plan or d.tried[i].tool=="other" or d.tried[i].api)
@@ -607,6 +606,8 @@ module code_mode_display_protocol {
     .expect(Safe and d.out.length()==0 and d.asks==cm::c.questions.length())
   // Plan mode: `exec` has no tool that writes. The call of the script
   // does not reach the runtime. Outside plan mode it does.
+  run planRemoteTest = initScriptsWith(true).then(ScriptCall(0,"remote"))
+    .expect(PlanReachesNoWriter and reached==2)
   run planTest = initScriptsWith(true).then(ScriptCall(0,"write"))
     .expect(PlanReachesNoWriter and reached==2)
     .then(ScriptCall(1,"read")).expect(reached>=3)

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.4
+
+- Sawyer discovers HTTP tools from `SAWYER_MCP_CONFIG`. The launcher can grant Plan, display and child permissions per server.
+- Plan mode no longer offers MCP tools from `--mcp-config` files or ACP descriptors, even under familiar read-only names. Only the launcher can grant remote access with `planTools`.
+
 ## 0.2.3
 
 - Updated Sawyer Runtime to [0.6.0](https://github.com/javiermuniz/sawyer-runtime/tree/v0.6.0). The runtime adds `AgentEvent::CompactionStart`, `NotRun` nested outcomes, unknown-result holds, and `#[non_exhaustive]` public enums.

@@ -173,6 +173,7 @@ pub struct RemoteTool {
     /// The configured MCP server that lists this tool: see
     /// [`RemoteTool::server`].
     server: Option<String>,
+    plan_allowed: bool,
 }
 
 impl RemoteTool {
@@ -183,6 +184,7 @@ impl RemoteTool {
             inner,
             surface: None,
             server: None,
+            plan_allowed: false,
         }
     }
 
@@ -202,7 +204,18 @@ impl RemoteTool {
             inner,
             surface: Some(surface),
             server: None,
+            plan_allowed: false,
         }
+    }
+
+    /// Set the permission from the launcher, not from server annotations.
+    pub fn with_plan_access(mut self, allowed: bool) -> Self {
+        self.plan_allowed = allowed;
+        self
+    }
+
+    pub fn plan_allowed(&self) -> bool {
+        self.plan_allowed
     }
 
     pub fn name(&self) -> &str {

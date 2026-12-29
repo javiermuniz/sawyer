@@ -94,11 +94,14 @@ impl LocalToolMode {
 pub fn read_only_view(tools: &[SelectedTool], env: Arc<dyn ExecutionEnv>) -> Vec<SelectedTool> {
     let mut out: Vec<SelectedTool> = Vec::with_capacity(tools.len());
     for tool in tools {
+        if let SelectedTool::Bound(remote) = tool {
+            if remote.plan_allowed() {
+                out.push(tool.clone());
+            }
+            continue;
+        }
         match tool.name() {
             "write" | "edit" | "manage_job" => continue,
-            // `mcp_call` can have side effects (an MCP server may write); drop it in
-            // read-only/plan mode, but keep `mcp_search` (pure discovery).
-            "mcp_call" => continue,
             "bash" => out.push(SelectedTool::Native(Arc::new(ReadOnlyBashTool::new(
                 env.clone(),
             )))),
@@ -406,6 +409,24 @@ mod write_effect_tests;
 mod platform_plan_view_tests {
     use super::*;
     use crate::native_env::NativeEnv;
+
+    #[test]
+    fn remote_plan_access_is_explicit_and_not_a_name_check() {
+        let env: Arc<dyn ExecutionEnv> = Arc::new(NativeEnv::new(std::env::temp_dir()));
+        let tool = local_tools(env.clone())
+            .into_iter()
+            .find(|tool| tool.name() == "read")
+            .unwrap();
+        let (inner, _) = native_tool::adapt_native_tool(tool, ToolExecutionMode::Sequential);
+        for allowed in [false, true] {
+            let remote = native_tool::RemoteTool::new(inner.clone()).with_plan_access(allowed);
+            let tools = [SelectedTool::Bound(Arc::new(remote))];
+            assert_eq!(
+                read_only_view(&tools, env.clone()).len(),
+                usize::from(allowed)
+            );
+        }
+    }
 
     #[test]
     fn read_only_view_drops_writers_and_restricts_bash() {

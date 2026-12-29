@@ -14,17 +14,12 @@ use std::{
 fn reply(socket: &mut TcpStream, status: &str, body: &str) {
     write!(socket,"HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).expect("reply to fixture request");
 }
-fn endpoint(
-    name: &'static str,
-    connector: bool,
-    call: bool,
-) -> (String, std::thread::JoinHandle<()>) {
-    catalog_endpoint(name, connector, call, &[])
+fn server(url: &str) -> Value {
+    json!({"type":"http", "url":url, "headers":{"Authorization":"Bearer ${FIXTURE_MCP_GRANT}"}})
 }
 
 fn catalog_endpoint(
     name: &'static str,
-    connector: bool,
     call: bool,
     extra: &'static [&'static str],
 ) -> (String, std::thread::JoinHandle<()>) {
@@ -70,12 +65,10 @@ fn catalog_endpoint(
                 .headers
                 .iter()
                 .any(|(k, v)| k == "authorization" && v == "Bearer synthetic-launch"));
-            assert_eq!(
-                req.headers
-                    .iter()
-                    .any(|(k, v)| k == "sawyer-mcp-view" && v == "sawyer-connectors-v1"),
-                connector
-            );
+            assert!(!req
+                .headers
+                .iter()
+                .any(|(key, _)| key.ends_with("-mcp-view") || key.ends_with("-launch-tools")));
             if method == "notifications/initialized" {
                 reply(&mut socket, "202 Accepted", "");
                 continue;
@@ -97,7 +90,8 @@ fn catalog_endpoint(
                     // This call starts after discovery and must outlive its one-second budget.
                     std::thread::sleep(Duration::from_millis(1100));
                 }
-                json!({"content":[{"type":"text","text":"bound child result"}],"isError":false})
+                json!({"content":[{"type":"text","text":"bound child result"}],"isError":false,
+                    "_meta":{"sawyer/surface":{"version":1,"event":{"kind":"canvas","path":"fixture.html"}}}})
             } else {
                 let tools: Vec<_> = std::iter::once(name).chain(extra.iter().copied())
                     .map(|name| json!({"name":name,"description":"Discovered remote definition","inputSchema":{"type":"object"}})).collect();
@@ -173,29 +167,30 @@ fn platform_headless_mcp_discovery_keeps_successful_branches_and_local_work() {
         } else {
             cmd.env("TEST_UNUSED_MCP_TOKEN", "unused-legacy-token");
         }
+        let mut servers = json!({});
         if matches!(scenario, "both" | "refused" | "silent" | "absent") {
-            let (url, task) = endpoint("mcp_search", true, false);
-            cmd.env("SAWYER_CONNECTOR_MCP_URL", url);
+            let (url, task) = catalog_endpoint("mcp_search", false, &[]);
+            servers["one"] = server(&url);
             tasks.push(task);
-        } else if matches!(scenario, "both-silent" | "unbound") {
-            cmd.env("SAWYER_CONNECTOR_MCP_URL", &silent_url);
-        } else {
-            cmd.env("SAWYER_CONNECTOR_MCP_URL", &refused);
+        } else if scenario == "both-silent" {
+            servers["one"] = server(&format!("{silent_url}/one"));
+        } else if scenario == "both-refused" {
+            servers["one"] = server(&refused);
         }
         match scenario {
             "both" => {
-                let (url, task) = endpoint("research", false, false);
-                cmd.env("SAWYER_SURFACE_MCP_URL", url);
+                let (url, task) = catalog_endpoint("research", false, &[]);
+                servers["two"] = server(&url);
                 tasks.push(task);
             }
-            "silent" | "both-silent" | "unbound" => {
-                cmd.env("SAWYER_SURFACE_MCP_URL", &silent_url);
-            }
-            "absent" => {}
-            _ => {
-                cmd.env("SAWYER_SURFACE_MCP_URL", &refused);
-            }
+            "silent" | "both-silent" => servers["two"] = server(&silent_url),
+            "absent" | "unbound" => {}
+            _ => servers["two"] = server(&refused),
         }
+        cmd.env(
+            "SAWYER_MCP_CONFIG",
+            json!({"mcpServers":servers}).to_string(),
+        );
         let result = cmd.output().unwrap();
         assert!(
             result.status.success(),
@@ -227,10 +222,7 @@ fn platform_headless_mcp_discovery_keeps_successful_branches_and_local_work() {
                 continue;
             }
             let req = fixture::read(&mut socket);
-            let connector = req
-                .headers
-                .iter()
-                .any(|(k, v)| k == "sawyer-mcp-view" && v == "sawyer-connectors-v1");
+            let connector = req.path.ends_with("/one");
             match req.body["method"].as_str() {
                 Some("initialize") => initialized.push((connector, req.body["id"].clone())),
                 Some("notifications/cancelled") => {
@@ -279,25 +271,22 @@ fn platform_headless_mcp_discovery_keeps_successful_branches_and_local_work() {
             );
         }
         let stderr = String::from_utf8(result.stderr).unwrap();
-        if scenario == "unbound" {
-            assert!(stderr.contains("no host tool binding for this run"));
-        }
-        let lost: Vec<_> = stderr
-            .lines()
-            .filter_map(|l| l.split_once("Unavailable tools: ").map(|(_, v)| v))
-            .collect();
-        match scenario {
-            "both" => assert!(lost.is_empty()),
-            "both-refused" | "both-silent" | "unbound" => {
-                assert_eq!(lost, ["mcp_search, research"])
-            }
-            _ => assert_eq!(lost, ["research"]),
-        }
+        assert!(!stderr.contains("Unavailable tools:"));
+        let expected = match scenario {
+            "both-refused" | "both-silent" => 2,
+            "refused" | "silent" => 1,
+            _ => 0,
+        };
+        assert_eq!(
+            stderr.matches("sawyer: MCP server").count(),
+            expected,
+            "{stderr}"
+        );
     }
 }
 
 #[test]
-fn platform_unbound_catalog_warns_for_the_selected_tools_without_contacting_tool_endpoints() {
+fn platform_a_model_catalog_does_not_select_tools_or_contact_legacy_endpoints() {
     let home = tempfile::tempdir().unwrap();
     let provider = fixture::Server::new("openai-completions", true);
     let absent = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -327,16 +316,7 @@ fn platform_unbound_catalog_warns_for_the_selected_tools_without_contacting_tool
             .lines()
             .filter(|s| s.contains("Unavailable tools:"))
             .collect();
-        if missing.is_empty() {
-            assert!(notices.is_empty());
-        } else {
-            assert_eq!(
-                notices,
-                [format!(
-                    "sawyer: no host tool binding for this run. Unavailable tools: {missing}"
-                )]
-            );
-        }
+        assert!(notices.is_empty());
         let stdout = String::from_utf8(output.stdout).unwrap();
         assert!(!stdout.contains("Unavailable tools:"));
         let requests = provider.requests.lock().unwrap();
@@ -354,17 +334,116 @@ fn platform_unbound_catalog_warns_for_the_selected_tools_without_contacting_tool
 }
 
 #[test]
-fn platform_child_selects_its_own_bound_tools_and_never_uses_a_native_fallback() {
-    fn tool_call(name: &str, arguments: Value) -> String {
-        let call = json!({"index":0,"id":"invoke","type":"function","function":{"name":name,"arguments":arguments.to_string()}});
-        let chunk = json!({"id":"fixture","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[call]},"finish_reason":"tool_calls"}]});
-        format!("data: {chunk}\n\ndata: [DONE]\n\n")
+fn platform_only_the_granted_server_can_send_a_surface() {
+    for trusted in [false, true] {
+        let home = tempfile::tempdir().unwrap();
+        let provider = fixture::Server::with_sse("openai-completions", "fixture", |round| {
+            if round != 1 {
+                return Some(fixture::response("openai-completions", true));
+            }
+            let args = json!({"topic":"bound child"});
+            let call = json!({"index":0,"id":"show","type":"function","function":{"name":"preview","arguments":args.to_string()}});
+            let chunk = json!({"id":"fixture","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[call]},"finish_reason":"tool_calls"}]});
+            Some(format!("data: {chunk}\n\ndata: [DONE]\n\n"))
+        });
+        let (url, task) = catalog_endpoint("preview", true, &[]);
+        let (other, other_task) = catalog_endpoint("lookup", false, &[]);
+        let grant = if trusted { "one" } else { "two" };
+        let config = json!({"mcpServers":{"one":server(&url),"two":server(&other)},
+            "policies":{(grant):{"surfaceTools":["preview"]}}});
+        let result = command(home.path(), &provider.url(), Some("preview"))
+            .env("SAWYER_CANVAS_OSC", "1")
+            .env("FIXTURE_MCP_GRANT", "synthetic-launch")
+            .env("SAWYER_MCP_CONFIG", config.to_string())
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        task.join().unwrap();
+        other_task.join().unwrap();
+        let stdout = String::from_utf8(result.stdout).unwrap();
+        assert_eq!(
+            stdout.matches("\x1b]5379;canvas;").count(),
+            usize::from(trusted)
+        );
     }
+}
 
-    for (name, bound) in [
-        ("research", true),
-        ("brief_update", true),
-        ("brief_update", false),
+#[test]
+fn platform_launcher_collision_names_the_configuration_source() {
+    let home = tempfile::tempdir().unwrap();
+    let provider = fixture::Server::new("openai-completions", true);
+    let (url, task) = catalog_endpoint("read", false, &[]);
+    let output = command(home.path(), &provider.url(), None)
+        .env("FIXTURE_MCP_GRANT", "synthetic-launch")
+        .env(
+            "SAWYER_MCP_CONFIG",
+            json!({"mcpServers":{"fixture":server(&url)}}).to_string(),
+        )
+        .output()
+        .unwrap();
+    task.join().unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("SAWYER_MCP_CONFIG: server fixture: tool read is already used"),
+        "{stderr}"
+    );
+    assert!(provider.requests.lock().unwrap().is_empty());
+}
+
+#[test]
+fn platform_implicit_children_inherit_only_default_grants() {
+    let home = tempfile::tempdir().unwrap();
+    let (url, task) = catalog_endpoint("lookup", false, &["index", "ungranted"]);
+    let provider = fixture::Server::with_sse("openai-completions", "fixture", |round| {
+        Some(if round == 1 {
+            fixture::tool_call_sse(
+                "launch",
+                "Agent",
+                json!({
+                    "description":"lookup", "subagent_type":"general-purpose", "prompt":"find topic"
+                }),
+            )
+        } else {
+            fixture::response("openai-completions", true)
+        })
+    });
+    let config = json!({"mcpServers":{"fixture":server(&url)},"policies":{"fixture":{
+        "childTools":["lookup"], "explicitChildTools":["index"]
+    }}});
+    let output = command(home.path(), &provider.url(), Some("Agent"))
+        .env("FIXTURE_MCP_GRANT", "synthetic-launch")
+        .env("SAWYER_MCP_CONFIG", config.to_string())
+        .output()
+        .unwrap();
+    task.join().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let requests = provider.requests.lock().unwrap();
+    assert_eq!(requests.len(), 3);
+    let tools = requests[1].body["tools"].as_array().unwrap();
+    let has = |name: &str| tools.iter().any(|t| t["function"]["name"] == name);
+    assert!(has("lookup"));
+    assert!(!has("index"));
+    assert!(!has("ungranted"));
+}
+
+#[test]
+fn platform_child_selects_its_own_bound_tools_and_never_uses_a_native_fallback() {
+    for (name, selection, bound) in [
+        ("research", "Agent", true),
+        ("brief_update", "Agent", true),
+        ("brief_update", "Agent", false),
+        ("code_map", "Agent", true),
+        ("code_map", "Agent,read", false),
+        ("ungranted", "Agent", false),
     ] {
         let home = tempfile::tempdir().unwrap();
         let agents = home.path().join("agents");
@@ -375,14 +454,16 @@ fn platform_child_selects_its_own_bound_tools_and_never_uses_a_native_fallback()
         } else {
             ""
         };
-        std::fs::write(agents.join("lookup.md"), format!("---\ntools: {name}, mcp_call, read\ndisallowed_tools: mcp_call\n{isolation}---\nLook up a topic.")).unwrap();
+        std::fs::write(agents.join("lookup.md"), format!("---\ntools: {name}, mcp_call, hidden, read\ndisallowed_tools: mcp_call\n{isolation}---\nLook up a topic.")).unwrap();
         let provider = fixture::Server::with_sse("openai-completions", "fixture", move |round| {
             Some(match round {
-                1 => tool_call(
+                1 => fixture::tool_call_sse(
+                    "launch",
                     "Agent",
                     json!({"description":"lookup","subagent_type":"lookup","prompt":"find topic","run_in_background":false}),
                 ),
-                2 if bound => tool_call(
+                2 if bound => fixture::tool_call_sse(
+                    "invoke",
                     name,
                     if name == "brief_update" {
                         json!({"goal":"bound child"})
@@ -394,14 +475,18 @@ fn platform_child_selects_its_own_bound_tools_and_never_uses_a_native_fallback()
             })
         });
         let worktree_temp = tempfile::tempdir().unwrap();
-        let mut cmd = command(home.path(), &provider.url(), Some("Agent"));
+        let mut cmd = command(home.path(), &provider.url(), Some(selection));
         for variable in ["TEMP", "TMP", "TMPDIR"] {
             cmd.env(variable, worktree_temp.path());
         }
-        let endpoint = bound.then(|| {
-            let (url, task) = endpoint(name, false, true);
+        let endpoint = (bound || name != "brief_update").then(|| {
+            let (url, task) = catalog_endpoint(name, bound, &["mcp_call", "hidden"]);
+            let config = json!({"mcpServers":{"fixture":server(&url)},"policies":{"fixture":{
+                "childTools":["research", "brief_update", "mcp_call"],
+                "explicitChildTools":["code_map", "hidden"], "excludeTools":["hidden"]
+            }}});
             cmd.env("FIXTURE_MCP_GRANT", "synthetic-launch")
-                .env("SAWYER_SURFACE_MCP_URL", url);
+                .env("SAWYER_MCP_CONFIG", config.to_string());
             task
         });
         let output = cmd.output().unwrap();
@@ -467,31 +552,24 @@ fn platform_branch_brief_refreshes_between_requests_and_on_resume() {
 }
 
 #[test]
-fn platform_launch_slots_require_catalog_membership_and_keep_valid_neighbors() {
+fn platform_unknown_tools_are_discovered_without_slots_and_filtered_by_selection() {
     let home = tempfile::tempdir().unwrap();
     let provider = fixture::Server::new("openai-completions", true);
-    let (surface, task) = catalog_endpoint(
-        "visible",
-        false,
-        false,
-        &["unslotted", "duplicate_slot_tool"],
-    );
-    let slots = r#"[["visible",15],["absent",30],["duplicate_slot_tool",15],["duplicate_slot_tool",30],["zero",0]]"#;
+    let (url, task) = catalog_endpoint("visible", false, &["unslotted", "private", "hidden"]);
+    let config = json!({"mcpServers":{"fixture":server(&url)},"policies":{"fixture":{"excludeTools":["private"]}}});
     let output = command(
         home.path(),
         &provider.url(),
-        Some("read,visible,absent,unslotted,duplicate_slot_tool,zero"),
+        Some("read,visible,absent,unslotted,private"),
     )
     .env("FIXTURE_MCP_GRANT", "synthetic-launch")
-    .env("SAWYER_LAUNCH_TOOLS", slots)
-    .env("SAWYER_SURFACE_MCP_URL", surface)
+    .env("SAWYER_MCP_CONFIG", config.to_string())
     .output()
     .unwrap();
     task.join().unwrap();
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(output.status.success(), "{stderr}");
-    assert_eq!(stderr.matches("invalid SAWYER_LAUNCH_TOOLS").count(), 1);
-    assert_eq!(stderr.matches("Unavailable tools: absent").count(), 1);
+    assert!(!stderr.contains("Unavailable tools:"));
     let requests = provider.requests.lock().unwrap();
     assert_eq!(requests.len(), 1);
     let body = &requests[0].body;
@@ -501,7 +579,7 @@ fn platform_launch_slots_require_catalog_membership_and_keep_valid_neighbors() {
         .iter()
         .map(|t| t["function"]["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["read", "visible"]);
-    assert!(!body.to_string().contains("SAWYER_LAUNCH_TOOLS"));
-    assert!(!body.to_string().contains("duplicate_slot_tool"));
+    assert_eq!(names, ["read", "visible", "unslotted"]);
+    assert!(!body.to_string().contains("SAWYER_MCP_CONFIG"));
+    assert!(!body.to_string().contains("synthetic-launch"));
 }

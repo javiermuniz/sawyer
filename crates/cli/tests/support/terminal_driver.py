@@ -1,4 +1,4 @@
-"""Drive a Linux terminal and answer its capability queries during rendering."""
+"""Drive a Unix terminal and answer its capability queries during rendering."""
 import errno
 import fcntl
 import os
@@ -33,8 +33,9 @@ class Terminal:
     def __exit__(self, *args):
         if not self.exited:
             os.kill(self.pid, signal.SIGKILL)
-            os.waitpid(self.pid, 0)
         os.close(self.fd)
+        if not self.exited:
+            os.waitpid(self.pid, 0)
 
     def send(self, keys):
         os.write(self.fd, keys)
@@ -75,5 +76,11 @@ class Terminal:
                 self.exited = True
                 assert os.waitstatus_to_exitcode(status) == 0, status
                 return
-            time.sleep(0.01)
+            # macOS can wait for the reader to drain the last frame before the child exits.
+            if select.select([self.fd], [], [], 0.01)[0]:
+                try:
+                    self.screen.extend(os.read(self.fd, 65536))
+                except OSError as error:
+                    if error.errno != errno.EIO:
+                        raise
         raise AssertionError(("terminal did not exit", self.screen[-1500:]))

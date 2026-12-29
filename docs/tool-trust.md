@@ -29,7 +29,7 @@ Sawyer excludes the following names from native shell commands and tool helpers 
 
 - `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY` and the active provider key name.
 - The host credential named by `SAWYER_MCP_TOKEN_ENV`.
-- Every variable expanded in headers across all `--mcp-config` files, including nonsecret variables.
+- `SAWYER_MCP_CONFIG` and every variable expanded in launcher headers or `--mcp-config` files, including nonsecret variables.
 
 The filter removes names, not copies of their values. Other variables remain available. Start with a minimal environment.
 Sawyer retains the original environment. A trusted launcher can pass credentials to Sawyer workers.
@@ -40,11 +40,11 @@ The filter does not prevent access through files, process inspection, shell init
 ## Plan mode and delegation
 
 Neither plan mode nor the JavaScript engine is an operating system sandbox.
-Plan mode removes `write`, `edit`, `manage_job` and `mcp_call` and restricts `bash`.
+Plan mode removes `write`, `edit` and `manage_job`. It restricts `bash` and excludes remote tools by default.
 JavaScript has no direct environment access. Nested tool calls still use the available tools and their authorization rules.
 
-- **Configured MCP tools:** Treat them as capable of changes, even in plan mode.
-  HTTP and ACP stdio tools can remain available directly and through scripts. Omit these servers for reviews that must not change external state.
+- **Configured MCP tools:** Only the launcher can permit remote tools in Plan mode. It must list them under the server's `planTools` in `SAWYER_MCP_CONFIG`.
+  A tool name or server annotation cannot grant this permission. Check the implementation before granting access.
 - **Subagents:** Exclude `Agent` for reviews that must not change files. A child can have write tools in plan mode.
   `--tools Agent` alone does not limit the child to research. A Git worktree separates changes, not permissions.
   A mode change does not stop existing work. Stop children and background jobs before review. Check their effects.

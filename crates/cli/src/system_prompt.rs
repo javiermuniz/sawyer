@@ -197,8 +197,11 @@ fn default_body(tool_names: &[String], policy: Option<&str>, code_mode: bool) ->
         .filter(described)
         .filter_map(|name| tool_snippet(name).map(|s| format!("- {name}: {s}")))
         .collect();
-    let tools_list = if visible.is_empty() {
+    let tools_list = if tool_names.is_empty() {
         "(none)".to_string()
+    } else if visible.is_empty() {
+        // Keep untrusted server text in the tool definitions, outside the system prompt.
+        "(see tool definitions)".to_string()
     } else {
         visible.join("\n")
     };
@@ -287,6 +290,15 @@ mod tests {
         assert!(p.contains("- bash: run a shell command"));
         assert!(p.contains("Current working directory: /work/app"));
         assert!(p.contains("Current date: "));
+    }
+
+    #[test]
+    fn a_remote_only_run_does_not_claim_that_no_tools_are_available() {
+        let tools = vec!["new_remote_tool".to_string()];
+        let prompt = build_system_prompt(&opts(None, &[], &tools, &[]));
+        assert!(!prompt.contains("(none)"));
+        assert!(!prompt.contains("new_remote_tool"));
+        assert!(build_system_prompt(&opts(None, &[], &[], &[])).contains("(none)"));
     }
 
     #[test]
