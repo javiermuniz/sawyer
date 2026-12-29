@@ -51,7 +51,19 @@ for (const route of ['/', '/benchmarks/', '/download/', '/install/', '/changelog
   const page = pages.get(route)
   assert.equal(page('meta[property="og:image"]').attr('content'), origin + '/sawyer.png')
   assert.equal(page('meta[property="og:url"]').attr('content'), origin + route)
+  assert.equal(page('meta[name="twitter:image"]').attr('content'), origin + '/sawyer.png')
   assert.equal(page('meta[name="robots"]').attr('content'), preview ? 'noindex,nofollow' : undefined)
+}
+for (const [path, $] of pages) {
+  if (path === '/404.html') continue
+  assert.equal($('meta[property="og:image"]').attr('content'), origin + '/sawyer.png', path)
+  assert.equal($('meta[property="og:image:width"]').attr('content'), '1200', path)
+  assert.equal($('meta[property="og:image:height"]').attr('content'), '630', path)
+  const alt = $('meta[property="og:image:alt"]').attr('content') ?? ''
+  assert(alt.length > 0 && !/empty cart/i.test(alt), `${path}: stale og:image:alt`)
+  assert.equal($('meta[name="twitter:card"]').attr('content'), 'summary_large_image', path)
+  assert.equal($('meta[name="twitter:image"]').attr('content'), origin + '/sawyer.png', path)
+  assert(($('meta[property="og:description"]').attr('content') ?? '').length > 0, `${path}: missing og:description`)
 }
 const { release } = JSON.parse(readFileSync('.generated/site.json'))
 assert.equal(readFileSync('dist/install.sh', 'utf8'), bootstrap(preview ? beta : release))

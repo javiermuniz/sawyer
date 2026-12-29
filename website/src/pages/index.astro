@@ -4,13 +4,13 @@ import Commands from '../Commands.astro'
 import { release } from '../../.generated/site.json'
 ---
 <Layout
-  title="Small, formally verified coding harness"
-  description="Sawyer is a Rust coding harness verified with Quint specifications and benchmarked for low memory usage. Runs in the terminal, scripts, and ACP editors."
+  title="Small, formally verified async harness"
+  description="Sawyer is a Rust agent harness verified with Quint specifications and benchmarked for low memory usage. Runs in the terminal, scripts, and ACP editors."
 >
   <section class="hero">
     <div class="hero-copy">
       <p class="eyebrow">{release.installer ? 'Open-source beta' : 'Open-source'} / Rust + Quint</p>
-      <h1>A small, formally verified coding harness.</h1>
+      <h1>A small, formally verified <em>async</em> harness.</h1>
       <p class="lead">
         Sawyer is written in Rust, specified in Quint, and memory-benchmarked before every release.
         We focus heavily on developer experience and correctness, so Sawyer is a joy to use.
