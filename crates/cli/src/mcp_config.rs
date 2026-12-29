@@ -244,16 +244,32 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "set SAWYER_MCP_FIXTURE to a launcher's synthetic JSON configuration"]
+    #[ignore = "run by CLI replay CI or with a launcher fixture in SAWYER_MCP_FIXTURE"]
     fn platform_external_launcher_contract() {
-        let path = std::env::var_os("SAWYER_MCP_FIXTURE").expect("set SAWYER_MCP_FIXTURE");
-        let text = std::fs::read_to_string(path).unwrap();
+        let text = match std::env::var_os("SAWYER_MCP_FIXTURE") {
+            Some(path) => std::fs::read_to_string(path).expect("read launcher fixture"),
+            None => serde_json::json!({
+                "mcpServers": {"example": {
+                    "type": "http", "url": "https://example.test/mcp",
+                    "headers": {"Authorization": "Bearer ${TOKEN}"}, "callTimeoutSeconds": 35
+                }},
+                "policies": {"example": {
+                    "childTools": ["lookup"], "explicitChildTools": ["index"],
+                    "planTools": ["lookup"], "surfaceTools": ["preview"],
+                    "excludeTools": ["private"], "toolTimeoutSeconds": {"index": 300}
+                }}
+            })
+            .to_string(),
+        };
         let servers = parse_launch(&text, |_| Some("synthetic".into())).unwrap();
+        let json: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert!(!servers.is_empty());
         for server in servers {
             let policy = server.source.policy().expect("launcher policy");
-            let json: serde_json::Value = serde_json::from_str(&text).unwrap();
             let expected = &json["policies"][&server.name];
+            if let Some(timeouts) = expected.get("toolTimeoutSeconds") {
+                assert_eq!(timeouts, &serde_json::json!(policy.tool_timeout_seconds));
+            }
             for (key, names) in [
                 ("childTools", &policy.child_tools),
                 ("explicitChildTools", &policy.explicit_child_tools),
