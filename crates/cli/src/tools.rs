@@ -6,93 +6,25 @@
 //! tools last. `--no-builtin-tools` stays distinct from `--no-tools` because
 //! `--mcp-config` tools are not built-in tools.
 
-use std::{borrow::Cow, sync::Arc};
+use std::sync::Arc;
 
 use sawyer_agent::composition::Composition;
 use sawyer_agent::native_configuration::{NativeTools, BUILD_LIST, PLAN_LIST};
 use sawyer_codemode::{ExecTool, Options, QuickJsEngine, ScriptEngine, ScriptSelector, EXEC};
 use sawyer_runtime_host::controller::{ToolList, Withheld};
+use sawyer_tools::AskUserTool;
 use sawyer_tools::ExecutionEnv;
-use sawyer_tools::{native_tool::SelectedTool, AgentTool, LocalToolMode, ReadOnlyBashTool};
-use sawyer_tools::{AskBroker, AskUserTool};
+use sawyer_tools::{native_tool::SelectedTool, LocalToolMode, ReadOnlyBashTool};
+#[cfg(test)]
+use sawyer_tools::{AgentTool, AskBroker};
 
-/// Ordered tool candidates before launch discovery. A remote name has no
-/// executable implementation until its endpoint advertises it.
-pub enum Candidate {
-    Native(Arc<dyn AgentTool>),
-    Remote(Cow<'static, str>),
-}
-
-impl Candidate {
-    pub fn name(&self) -> &str {
-        match self {
-            Self::Native(tool) => tool.name(),
-            Self::Remote(name) => name,
-        }
-    }
-
-    pub fn remote_name(&self) -> Option<&str> {
-        match self {
-            Self::Native(_) => None,
-            Self::Remote(name) => Some(name),
-        }
-    }
-
-    pub fn bind(self, discovery: Option<&crate::headless_mcp::Discovery>) -> Option<SelectedTool> {
-        match self {
-            Self::Native(tool) => Some(SelectedTool::Native(tool)),
-            Self::Remote(name) => Some(SelectedTool::Bound(
-                discovery?.tools.get(name.as_ref())?.clone(),
-            )),
-        }
-    }
-}
-
-pub fn canvas_show_available() -> bool {
-    std::env::var("SAWYER_CANVAS_OSC").as_deref() == Ok("1")
-}
-
-pub fn candidates(
-    env: Arc<dyn ExecutionEnv>,
-    catalog_tools: bool,
-    broker: Arc<AskBroker>,
-    launch_tools: &[(String, u32)],
-) -> Vec<Candidate> {
-    let mut tools: Vec<_> = sawyer_tools::local_tools(env.clone())
+/// Remote tools enter the list only after MCP discovery.
+pub fn candidates(env: Arc<dyn ExecutionEnv>, ask: AskUserTool) -> Vec<SelectedTool> {
+    let mut tools: Vec<_> = sawyer_tools::local_tools(env)
         .into_iter()
-        .map(Candidate::Native)
+        .map(SelectedTool::Native)
         .collect();
-    let ask = if catalog_tools {
-        if canvas_show_available() {
-            tools.push(Candidate::Remote("canvas_show".into()));
-        }
-        for (name, _) in launch_tools {
-            if !tools.iter().any(|tool| tool.name() == name) {
-                tools.push(Candidate::Remote(name.clone().into()));
-            }
-        }
-        if std::env::var("SAWYER_CODE_MAP").as_deref() == Ok("1") {
-            tools.push(Candidate::Remote("code_map".into()));
-        }
-        tools.extend(
-            [
-                "mcp_search",
-                "mcp_call",
-                "brief_update",
-                "research",
-                "fetch_url",
-            ]
-            .map(|name| Candidate::Remote(name.into())),
-        );
-        let ask = AskUserTool::local(broker, env);
-        match std::env::var("SAWYER_ASK_EVENTS_URL") {
-            Ok(url) if !url.trim().is_empty() => ask.with_events(url),
-            _ => ask,
-        }
-    } else {
-        AskUserTool::local(broker, env)
-    };
-    tools.push(Candidate::Native(Arc::new(ask)));
+    tools.push(SelectedTool::Native(Arc::new(ask)));
     tools
 }
 
@@ -141,9 +73,10 @@ impl ToolSelection {
         self.read_only_bash
             || self.exclude.is_some()
             || self.allow.as_ref().is_some_and(|allow| {
-                allow
-                    .iter()
-                    .any(|name| sawyer_subagents::BUILTIN_TOOL_NAMES.contains(&name.as_str()))
+                allow.iter().any(|name| {
+                    name != "ask_user"
+                        && !sawyer_subagents::tool_names::ALL.contains(&name.as_str())
+                })
             })
     }
 }
@@ -172,16 +105,16 @@ impl ToolSelection {
 /// When `selection.read_only_bash` is true, `bash` is replaced with
 /// [`ReadOnlyBashTool`].
 pub fn select_tools(
-    tools: Vec<Candidate>,
+    tools: Vec<SelectedTool>,
     selection: &ToolSelection,
     env: Arc<dyn ExecutionEnv>,
-) -> Vec<Candidate> {
+) -> Vec<SelectedTool> {
     tools
         .into_iter()
         .filter(|tool| selection.permits(tool.name()))
         .map(|tool| {
             if selection.read_only_bash && tool.name() == "bash" {
-                Candidate::Native(Arc::new(ReadOnlyBashTool::new(env.clone())))
+                SelectedTool::Native(Arc::new(ReadOnlyBashTool::new(env.clone())))
             } else {
                 tool
             }
@@ -561,7 +494,7 @@ mod tests {
     use super::*;
     use sawyer_tools::NativeEnv;
 
-    fn names(tools: &[Candidate]) -> Vec<String> {
+    fn names(tools: &[SelectedTool]) -> Vec<String> {
         tools.iter().map(|t| t.name().to_string()).collect()
     }
 
@@ -569,13 +502,16 @@ mod tests {
         Arc::new(NativeEnv::new(std::env::temp_dir()))
     }
 
-    fn builtins() -> Vec<Candidate> {
-        candidates(test_env(), true, Arc::new(AskBroker::new()), &[])
+    fn builtins() -> Vec<SelectedTool> {
+        candidates(
+            test_env(),
+            AskUserTool::local(Arc::new(AskBroker::new()), test_env()),
+        )
     }
 
-    fn bash_is_read_only(tools: &[Candidate]) -> bool {
+    fn bash_is_read_only(tools: &[SelectedTool]) -> bool {
         tools.iter().find(|t| t.name() == "bash").is_some_and(
-            |t| matches!(t, Candidate::Native(tool) if tool.description().contains("READ-ONLY")),
+            |t| matches!(t, SelectedTool::Native(tool) if tool.description().contains("READ-ONLY")),
         )
     }
 
@@ -585,12 +521,7 @@ mod tests {
         let kept = select_tools(builtins(), &selection, test_env());
         assert!(!bash_is_read_only(&kept));
         let selected = names(&kept);
-        // Launch-dependent tools are optional. Compare the baseline in any environment.
-        let core: Vec<String> = selected
-            .into_iter()
-            .filter(|n| !matches!(n.as_str(), "canvas_show" | "code_map"))
-            .collect();
-        let (ask, children) = core.split_last().expect("built-in tools");
+        let (ask, children) = selected.split_last().expect("built-in tools");
         assert_eq!(ask, "ask_user");
         assert_eq!(children, sawyer_subagents::BUILTIN_TOOL_NAMES);
     }
@@ -675,9 +606,6 @@ mod tests {
 
     pub(super) fn bound(selection: &ToolSelection) -> Vec<SelectedTool> {
         select_tools(builtins(), selection, test_env())
-            .into_iter()
-            .filter_map(|tool| tool.bind(None))
-            .collect()
     }
 
     #[test]

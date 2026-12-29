@@ -54,7 +54,7 @@ use sawyer_ai::{
     ThinkingLevel, UserContent, UserMessage,
 };
 use sawyer_tools::ExecutionEnv;
-use sawyer_tools::{AskBroker, NativeEnv};
+use sawyer_tools::{AskBroker, AskUserTool, NativeEnv};
 
 use args::{parse_args, Mode, Opts, Parsed, DEFAULT_THINKING_LEVEL, HELP};
 use config::{paths, SettingsManager};
@@ -405,11 +405,10 @@ async fn run(mut opts: Opts, setup: Option<modes::acp::server::Setup>) -> ExitCo
         sawyer_tools::native_env::exclude_tool_env(name);
     }
     let provider_base = catalog.provider_base();
-    let catalog_tools = match catalog.as_ref() {
+    match catalog.as_ref() {
         model_catalog::ModelSource::Account(account) => {
             settings.default_model = None;
             register_api_provider(account.clone());
-            false
         }
         model_catalog::ModelSource::Direct(profile) => {
             let protocols: &[&str] = if profile.model.api.is_empty() {
@@ -430,7 +429,6 @@ async fn run(mut opts: Opts, setup: Option<modes::acp::server::Setup>) -> ExitCo
                     }
                 }
             }
-            false
         }
         model_catalog::ModelSource::Catalog(source) => {
             let brief = settings
@@ -465,9 +463,8 @@ async fn run(mut opts: Opts, setup: Option<modes::acp::server::Setup>) -> ExitCo
                 provider_base,
                 provider_client,
             )));
-            true
         }
-    };
+    }
     let env_impl: Arc<dyn ExecutionEnv> =
         Arc::new(NativeEnv::new(cwd.clone()).without_env(catalog.key_env()));
     let tool_selection = tools::ToolSelection {
@@ -493,50 +490,27 @@ async fn run(mut opts: Opts, setup: Option<modes::acp::server::Setup>) -> ExitCo
             }
         }
     }
+    match mcp_config::launch_servers() {
+        Ok(servers) => mcp_servers.extend(servers),
+        Err(error) => {
+            eprintln!("sawyer: SAWYER_MCP_CONFIG: {error}");
+            return ExitCode::from(2);
+        }
+    }
     // The shared `ask_user` rendezvous. Built once here; the same `Arc` is
     // handed to whichever frontend can answer (interactive TUI / RPC host),
     // which calls `attach()`. Headless print/json never attach, so asks there
     // auto-resolve to their recommended defaults instead of hanging.
     let ask_broker = Arc::new(AskBroker::new());
-    if !catalog_tools {
-        let missing: Vec<_> = [
-            "canvas_show",
-            "mcp_search",
-            "mcp_call",
-            "brief_update",
-            "research",
-            "fetch_url",
-        ]
-        .into_iter()
-        .filter(|name| {
-            tool_selection.allow.is_some()
-                && tool_selection.permits(name)
-                && (*name != "canvas_show" || tools::canvas_show_available())
-        })
-        .collect();
-        if !missing.is_empty() {
-            output.diagnostic(format_args!(
-                "no host tool binding for this run. Unavailable tools: {}",
-                missing.join(", ")
-            ));
+    let mut ask = AskUserTool::local(ask_broker.clone(), env_impl.clone());
+    if matches!(catalog.as_ref(), model_catalog::ModelSource::Catalog(_)) {
+        if let Ok(url) = std::env::var("SAWYER_ASK_EVENTS_URL") {
+            if !url.trim().is_empty() {
+                ask = ask.with_events(url);
+            }
         }
     }
-    let (launch_tools, invalid_slots) = if catalog_tools {
-        headless_mcp::launch_tools()
-    } else {
-        (Vec::new(), false)
-    };
-    if invalid_slots {
-        output.diagnostic(format_args!(
-            "invalid SAWYER_LAUNCH_TOOLS. Ignoring invalid tool slots."
-        ));
-    }
-    let builtins = tools::candidates(
-        env_impl.clone(),
-        catalog_tools,
-        ask_broker.clone(),
-        &launch_tools,
-    );
+    let builtins = tools::candidates(env_impl.clone(), ask);
     // Names that a `--mcp-config` tool cannot take.
     let taken: Vec<String> = builtins
         .iter()
@@ -546,16 +520,11 @@ async fn run(mut opts: Opts, setup: Option<modes::acp::server::Setup>) -> ExitCo
                 .iter()
                 .map(|s| s.to_string()),
         )
+        .chain(["open_skill", "present_plan", "manage_job"].map(str::to_owned))
         .collect();
     let agent_allowed = tool_selection.permits("Agent");
     let caps_children = tool_selection.caps_child_tools();
-    let child_candidates: Vec<_> = builtins
-        .iter()
-        .filter(|tool| agent_allowed && (!caps_children || tool_selection.permits(tool.name())))
-        .filter_map(tools::Candidate::remote_name)
-        .map(str::to_owned)
-        .collect();
-    let tools = tools::select_tools(builtins, &tool_selection, env_impl.clone());
+    let mut tools = tools::select_tools(builtins, &tool_selection, env_impl.clone());
 
     // --- session resolution ---
     let sessions_root = opts
@@ -696,57 +665,13 @@ async fn run(mut opts: Opts, setup: Option<modes::acp::server::Setup>) -> ExitCo
         Err(code) => return code,
     };
     let registry = child_manager::registry(&cwd);
-    let launch_token = catalog_tools.then(headless_mcp::launch_token).flatten();
     let mut remote = None;
-    if catalog_tools {
-        let selected: Vec<_> = tools
-            .iter()
-            .filter_map(tools::Candidate::remote_name)
-            .map(str::to_owned)
-            .collect();
-        let mut discover = selected.clone();
-        for name in child_candidates {
-            if registry.permits_child_tool(&name) && !discover.contains(&name) {
-                discover.push(name);
-            }
-        }
-        if !discover.is_empty() {
-            if let Some(token) = launch_token.as_deref() {
-                remote = Some(
-                    headless_mcp::Discovery::open(
-                        &discover,
-                        token,
-                        output.surface_sender(),
-                        &launch_tools,
-                    )
-                    .await,
-                );
-            }
-            let missing: Vec<_> = selected
-                .iter()
-                .filter(|n| !remote.as_ref().is_some_and(|d| d.tools.contains_key(*n)))
-                .map(String::as_str)
-                .collect();
-            if !missing.is_empty() {
-                let reason = if launch_token.is_none() {
-                    "no host tool binding for this run"
-                } else {
-                    "could not discover all selected host tools"
-                };
-                output.diagnostic(format_args!(
-                    "{reason}. Unavailable tools: {}",
-                    missing.join(", ")
-                ));
-            }
-        }
-    }
-    let mut tools: Vec<_> = tools
-        .into_iter()
-        .filter_map(|tool| tool.bind(remote.as_ref()))
-        .collect();
     if !mcp_servers.is_empty() && !tool_selection.no_tools {
         let discovery = remote.get_or_insert_with(headless_mcp::Discovery::empty);
-        match discovery.add_servers(&mcp_servers, &taken).await {
+        match discovery
+            .add_servers(&mcp_servers, &taken, output.surface_sender())
+            .await
+        {
             Ok(added) => tools.extend(
                 added
                     .into_iter()
@@ -754,7 +679,7 @@ async fn run(mut opts: Opts, setup: Option<modes::acp::server::Setup>) -> ExitCo
                     .map(sawyer_tools::native_tool::SelectedTool::Bound),
             ),
             Err(error) => {
-                let _ = writeln!(std::io::stderr(), "sawyer: --mcp-config: {error}");
+                let _ = writeln!(std::io::stderr(), "sawyer: {error}");
                 return ExitCode::from(2);
             }
         }
@@ -762,7 +687,6 @@ async fn run(mut opts: Opts, setup: Option<modes::acp::server::Setup>) -> ExitCo
     if let Some(setup) = setup.as_ref().filter(|_| !tool_selection.no_tools) {
         let mut reserved = taken;
         reserved.extend(tools.iter().map(|t| t.name().to_owned()));
-        reserved.push("open_skill".into());
         match modes::acp::stdio_mcp::discover(
             &setup.params,
             &opts,
@@ -942,7 +866,6 @@ async fn run(mut opts: Opts, setup: Option<modes::acp::server::Setup>) -> ExitCo
     };
     let subagent_manager = child_manager::build(child_manager::LaunchInputs {
         registry,
-        launch_tools: catalog_tools,
         remote: remote.as_ref(),
         key_env: catalog.key_env(),
         env: env_impl.clone(),

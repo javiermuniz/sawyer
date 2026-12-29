@@ -2395,7 +2395,7 @@ dependencies = [
 
 [[package]]
 name = "sawyer-agent"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -2420,7 +2420,7 @@ dependencies = [
 
 [[package]]
 name = "sawyer-ai"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "async-stream",
  "futures",
@@ -2437,7 +2437,7 @@ dependencies = [
 
 [[package]]
 name = "sawyer-cli"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2483,7 +2483,7 @@ dependencies = [
 
 [[package]]
 name = "sawyer-codebench"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "sawyer-tools",
  "serde",
@@ -2493,7 +2493,7 @@ dependencies = [
 
 [[package]]
 name = "sawyer-codemode"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2516,7 +2516,7 @@ dependencies = [
 
 [[package]]
 name = "sawyer-gitdir"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "proptest",
  "tempfile",
@@ -2524,7 +2524,7 @@ dependencies = [
 
 [[package]]
 name = "sawyer-membench"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "async-trait",
  "futures",
@@ -2676,7 +2676,7 @@ dependencies = [
 
 [[package]]
 name = "sawyer-skills"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "futures",
  "sawyer-runtime-interfaces",
@@ -2688,7 +2688,7 @@ dependencies = [
 
 [[package]]
 name = "sawyer-subagents"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "async-trait",
  "futures",
@@ -2711,7 +2711,7 @@ dependencies = [
 
 [[package]]
 name = "sawyer-tools"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "async-stream",
  "async-trait",

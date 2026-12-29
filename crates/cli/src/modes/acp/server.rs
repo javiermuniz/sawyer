@@ -129,6 +129,7 @@ impl Setup {
                     url: url.into(),
                     headers,
                     call_seconds: crate::mcp_config::DEFAULT_CALL_SECONDS,
+                    source: crate::mcp_config::Source::Acp,
                 })
             })
             .collect()

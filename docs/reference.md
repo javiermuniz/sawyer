@@ -85,7 +85,48 @@ An explicit CLI flag takes precedence over environment variables. Without a flag
 
 A host can set `SAWYER_ASK_EVENTS_URL` to an HTTP endpoint to observe interactive and ACP user questions in catalog mode. Choose a trusted endpoint. Sawyer sends the questions and working directory without an authentication header. Delivery is best effort, and answers still come from the terminal or ACP client.
 
-To add remote MCP tools, pass `--mcp-config <PATH>` as described in [the MCP guide](ACP.md#mcp-servers). A host can also set `SAWYER_MCP_TOKEN_ENV` to the environment variable that holds a bearer token for MCP endpoints. Sawyer checks MCP endpoints in parallel and allows one second for discovery before the first model request. If an endpoint fails to respond, Sawyer prints its missing tools to stderr and continues with available tools.
+To add required MCP servers, pass `--mcp-config <PATH>` or use [ACP `mcpServers`](ACP.md#mcp-servers). Model selection does not enable any MCP servers.
+
+### Optional launcher servers
+
+A trusted launcher can set `SAWYER_MCP_CONFIG` to a JSON string. Use the same HTTP entries as `--mcp-config`.
+Only the launcher can add `policies`. Each key must match a server in this configuration.
+
+```json
+{
+  "mcpServers": {
+    "workspace": {
+      "type": "http",
+      "url": "http://127.0.0.1:8080/mcp",
+      "headers": {"Authorization": "Bearer ${WORKSPACE_TOKEN}"}
+    }
+  },
+  "policies": {
+    "workspace": {
+      "planTools": ["lookup"],
+      "childTools": ["lookup"],
+      "explicitChildTools": ["inspect_index"],
+      "surfaceTools": ["preview"],
+      "excludeTools": ["admin"],
+      "toolTimeoutSeconds": {"lookup": 30}
+    }
+  }
+}
+```
+
+Sawyer discovers these servers in parallel. Each server has one second to initialize and return `tools/list`.
+If discovery fails, Sawyer reports the server name and continues. Invalid configuration or a duplicate tool name stops the launch.
+The list is a snapshot for the run. A policy never creates a tool. The server supplies the names, descriptions and schemas.
+
+- `planTools` permits named tools in Plan mode. Grant this only to trusted read-only tools.
+- `childTools` permits named tools for children. Children without a `tools` list inherit these tools.
+- `explicitChildTools` permits additional tools only when the child names them in `tools`. Neither list overrides exclusions or parent restrictions.
+- `surfaceTools` permits successful results to send display events. These tools require `SAWYER_CANVAS_OSC=1`.
+- `excludeTools` removes tools before registration. `toolTimeoutSeconds` overrides individual call limits in seconds, from 1 to 86400.
+
+All policy lists default to empty. The script API does not expose launcher tools.
+Tools from `--mcp-config` files and ACP descriptors are unavailable in Plan mode. A grant for another server cannot change this.
+`SAWYER_MCP_TOKEN_ENV` still names the credential for context and message delivery. It does not configure MCP discovery.
 
 ## CLI modes
 
@@ -200,8 +241,8 @@ Code mode is off by default. To turn it on, pass `--code-mode` or set `"codeMode
   - A `write` of a script waits while a different call of the model is at work, also if that call writes nothing ([runtime issue 18](https://github.com/javiermuniz/sawyer-runtime/issues/18)).
   - After an unknown result, Sawyer stops the run. The runtime can start a `write` of a second script that waited before that stop. With the runtime of today, the stop comes before the first step of that tool, so Sawyer does not start it: the call ends with a known error, and its file has no change. The runtime gives no contract for that order ([runtime issue 23](https://github.com/javiermuniz/sawyer-runtime/issues/23)). With a different order, that `write` runs to its end.
   - If a selected MCP tool is named `exec`, Sawyer keeps that tool and cannot add the JavaScript tool. `--exclude-tools exec` excludes both tools. Remove the tool from the MCP configuration or turn code mode off.
-  - In plan mode, scripts can call configured MCP tools. These tools can change external state.
-  - Sawyer removes variables expanded in `--mcp-config` headers from shell and helper environments. See [credential limits](tool-trust.md#credentials).
+  - In Plan mode, scripts cannot call configured MCP tools.
+  - Sawyer excludes variables in expanded MCP headers from shell commands and helpers. See [credential limits](tool-trust.md#credentials).
   - When Sawyer cancels a call, it sends no cancellation notice to a stdio MCP server.
   - Sawyer reads the MCP tool list only at startup.
 - **Full output:** if the output of a script is above the output limits, the model gets the head of the output, and Sawyer writes the full output to a file. The result ends with the path of the file and the last day on which Sawyer keeps it. The model can read the file with `read` or search it with `grep`. The file is in `~/.sawyer/run-code-output/` (in `$SAWYER_CONFIG_DIR` if it is set), and only the user can read it. The path does not depend on the session, so a resumed session finds the file. Sawyer keeps the output for 30 days. At a start with code mode on, Sawyer replaces an older file with a short text that says that the output is gone, so a later read of the path gives a clear answer. Sawyer removes that text after one year. The console output of one script has its own limit of 256 KB, and the file has the console output up to that limit.

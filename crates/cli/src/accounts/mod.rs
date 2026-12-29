@@ -268,10 +268,8 @@ pub(crate) fn managed() -> bool {
     [
         "SAWYER_MODEL_CATALOG_URL",
         "SAWYER_MCP_TOKEN_ENV",
-        "SAWYER_LAUNCH_TOOLS",
+        "SAWYER_MCP_CONFIG",
         "SAWYER_CONTEXT_URL",
-        "SAWYER_SURFACE_MCP_URL",
-        "SAWYER_CONNECTOR_MCP_URL",
         "SAWYER_MESSAGE_INGRESS_URL",
         "SAWYER_MESSAGE_ACK_URL",
         "SAWYER_ASK_EVENTS_URL",

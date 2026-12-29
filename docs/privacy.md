@@ -20,7 +20,8 @@ Check [tool trust](tool-trust.md) before you open a project.
 
 ## Optional connections
 
-Catalog launches can contact connector and surface endpoints and request context from `SAWYER_CONTEXT_URL`.
+Sawyer can contact servers in `SAWYER_MCP_CONFIG` even with a direct provider. Model catalogs do not select tools.
+Catalog launches can request context from `SAWYER_CONTEXT_URL`.
 In catalog mode, `SAWYER_ASK_EVENTS_URL` can receive questions and the working directory without authentication.
 Interactive message delivery can use `SAWYER_MESSAGE_INGRESS_URL` and `SAWYER_MESSAGE_ACK_URL`, even with a direct provider.
 HTTP delivery and receipts can use the host token. Remove unused host variables before a standalone launch.

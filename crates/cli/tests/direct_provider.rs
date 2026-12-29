@@ -1,7 +1,8 @@
 //! Direct-provider fixtures exercise the executable with an isolated environment.
 #[allow(dead_code)]
-#[path = "support/headless_provider.rs"]
-mod fixture;
+#[path = "support/mcp_http.rs"]
+mod mcp_http;
+use mcp_http::http as fixture;
 
 use serde_json::{json, Value};
 use std::io::Write;
@@ -241,6 +242,8 @@ async fn platform_direct_provider_shell_keeps_the_credential_out_of_history() {
         let provider = TcpListener::bind("127.0.0.1:0").unwrap();
         let daemon = TcpListener::bind("127.0.0.1:0").unwrap();
         let daemon_url = format!("http://{}", daemon.local_addr().unwrap());
+        let mcp = mcp_http::Server::start(&["independent_lookup"]);
+        let config = json!({"mcpServers":{"one":{"url":mcp.url}}});
         settings(
             &home.join("user"),
             profile(&format!(
@@ -268,6 +271,9 @@ async fn platform_direct_provider_shell_keeps_the_credential_out_of_history() {
                 let tools = req.body["tools"].as_array().unwrap();
                 assert!(tools.iter().any(|t| t["function"]["name"] == "bash"));
                 assert!(!tools.iter().any(|t| t["function"]["name"] == "fetch_url"));
+                assert!(tools
+                    .iter()
+                    .any(|t| t["function"]["name"] == "independent_lookup"));
                 if round == 0 {
                     let command = if cfg!(windows) {
                         "set && cmd /D /C set"
@@ -312,9 +318,10 @@ async fn platform_direct_provider_shell_keeps_the_credential_out_of_history() {
                     "--mode",
                     mode,
                     "--tools",
-                    "bash,fetch_url",
+                    "bash,fetch_url,independent_lookup",
                     "hello",
                 ])
+                .env("SAWYER_MCP_CONFIG", config.to_string())
                 .env("TEST_DAEMON_URL", &daemon_url)
                 .env(
                     "SAWYER_MODEL_CATALOG_URL",
@@ -325,7 +332,7 @@ async fn platform_direct_provider_shell_keeps_the_credential_out_of_history() {
         assert!(!result.1.contains(KEY) && !result.2.contains(KEY));
         assert_eq!(result.0, 0, "{}", result.2);
         assert!(result.1.contains("visible partial"));
-        assert_eq!(result.2.matches("Unavailable tools: fetch_url").count(), 1);
+        assert!(!result.2.contains("Unavailable tools:"));
         server.join().unwrap();
         daemon.set_nonblocking(true).unwrap();
         assert_eq!(

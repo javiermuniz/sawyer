@@ -32,6 +32,91 @@ pub struct McpServer {
     pub url: String,
     pub headers: HeaderMap,
     pub call_seconds: u32,
+    pub source: Source,
+}
+
+#[derive(Debug)]
+pub enum Source {
+    File,
+    Acp,
+    Launcher(LaunchPolicy),
+}
+
+impl Source {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::File => "--mcp-config",
+            Self::Acp => "ACP mcpServers",
+            Self::Launcher(_) => "SAWYER_MCP_CONFIG",
+        }
+    }
+
+    pub fn policy(&self) -> Option<&LaunchPolicy> {
+        match self {
+            Self::Launcher(policy) => Some(policy),
+            Self::File | Self::Acp => None,
+        }
+    }
+}
+
+/// Only the launcher can grant privileges. Files, ACP servers and MCP replies cannot set these fields.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub struct LaunchPolicy {
+    pub plan_tools: Vec<String>,
+    pub surface_tools: Vec<String>,
+    pub child_tools: Vec<String>,
+    pub explicit_child_tools: Vec<String>,
+    pub exclude_tools: Vec<String>,
+    pub tool_timeout_seconds: BTreeMap<String, u32>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Launch {
+    mcp_servers: BTreeMap<String, Entry>,
+    #[serde(default)]
+    policies: BTreeMap<String, LaunchPolicy>,
+}
+
+/// A launcher can supply the HTTP configuration without a file, including for a PTY.
+pub fn launch_servers() -> Result<Vec<McpServer>, String> {
+    const VAR: &str = "SAWYER_MCP_CONFIG";
+    let text = match std::env::var(VAR) {
+        Ok(text) => text,
+        Err(std::env::VarError::NotPresent) => return Ok(Vec::new()),
+        Err(_) => return Err("configuration is not Unicode".into()),
+    };
+    sawyer_tools::native_env::exclude_tool_env(VAR);
+    parse_launch(&text, |name| {
+        sawyer_tools::native_env::exclude_tool_env(name);
+        std::env::var(name).ok()
+    })
+}
+
+fn parse_launch(
+    text: &str,
+    env: impl Fn(&str) -> Option<String>,
+) -> Result<Vec<McpServer>, String> {
+    let mut config: Launch = serde_json::from_str(text).map_err(|_| "invalid MCP configuration")?;
+    let mut servers = Vec::new();
+    for (name, entry) in config.mcp_servers {
+        let policy = config.policies.remove(&name).unwrap_or_default();
+        if policy
+            .tool_timeout_seconds
+            .values()
+            .any(|n| !(1..=MAX_CALL_SECONDS).contains(n))
+        {
+            return Err(format!("server {name}: invalid tool timeout"));
+        }
+        let mut server = server(&name, entry, &env).map_err(|e| format!("server {name}: {e}"))?;
+        server.source = Source::Launcher(policy);
+        servers.push(server);
+    }
+    if !config.policies.is_empty() {
+        return Err("policy for an unknown server".into());
+    }
+    Ok(servers)
 }
 
 #[derive(Deserialize)]
@@ -106,6 +191,7 @@ fn server(
         url: entry.url,
         headers,
         call_seconds,
+        source: Source::File,
     })
 }
 
@@ -141,6 +227,44 @@ mod tests {
             "TOKEN" => Some("secret".into()),
             "EMPTY" => Some(String::new()),
             _ => None,
+        }
+    }
+
+    #[test]
+    fn only_launch_config_can_grant_tools_on_the_named_server() {
+        let text = r#"{"mcpServers":{"a":{"url":"http://a"},"b":{"url":"http://b"}},"policies":{"a":{"surfaceTools":["show"],"planTools":["lookup"],"toolTimeoutSeconds":{"lookup":30}}}}"#;
+        assert!(parse(text, env).is_err());
+        let servers = parse_launch(text, env).unwrap();
+        let a = servers[0].source.policy().unwrap();
+        assert_eq!(a.surface_tools, ["show"]);
+        assert_eq!(a.plan_tools, ["lookup"]);
+        assert!(servers[1].source.policy().unwrap().surface_tools.is_empty());
+        assert!(parse_launch(&text.replace(":30", ":0"), env).is_err());
+        assert!(parse_launch(&text.replace("\"a\":{\"surface", "\"c\":{\"surface"), env).is_err());
+    }
+
+    #[test]
+    #[ignore = "set SAWYER_MCP_FIXTURE to a launcher's synthetic JSON configuration"]
+    fn platform_external_launcher_contract() {
+        let path = std::env::var_os("SAWYER_MCP_FIXTURE").expect("set SAWYER_MCP_FIXTURE");
+        let text = std::fs::read_to_string(path).unwrap();
+        let servers = parse_launch(&text, |_| Some("synthetic".into())).unwrap();
+        assert!(!servers.is_empty());
+        for server in servers {
+            let policy = server.source.policy().expect("launcher policy");
+            let json: serde_json::Value = serde_json::from_str(&text).unwrap();
+            let expected = &json["policies"][&server.name];
+            for (key, names) in [
+                ("childTools", &policy.child_tools),
+                ("explicitChildTools", &policy.explicit_child_tools),
+                ("planTools", &policy.plan_tools),
+                ("surfaceTools", &policy.surface_tools),
+                ("excludeTools", &policy.exclude_tools),
+            ] {
+                if let Some(list) = expected.get(key) {
+                    assert_eq!(list, &serde_json::json!(names), "{key}");
+                }
+            }
         }
     }
 

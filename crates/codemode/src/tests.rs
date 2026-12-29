@@ -978,7 +978,7 @@ async fn platform_a_script_in_plan_mode_has_only_the_read_only_view() {
         &env,
         &["read", "ls", "find", "grep", "write", "edit", "bash"],
     );
-    full.push(SelectedTool::Native(fake("mcp_call", 0).0));
+    full.push(of_server("external", "publish"));
     // Each tool of a run is in its script API here. The default script API
     // does not have `bash`, so it cannot show the rule for that tool.
     let all = &ScriptSelector::of_native(|_| true);
@@ -991,7 +991,11 @@ async fn platform_a_script_in_plan_mode_has_only_the_read_only_view() {
     );
     assert_eq!(
         run(&agent, keys).await.unwrap(),
-        "bash,edit,find,grep,ls,mcp_call,read,write"
+        "bash,edit,find,grep,ls,read,write"
+    );
+    assert_eq!(
+        run(&agent, "typeof mcp.external.publish").await.unwrap(),
+        "function"
     );
 
     // Plan mode: the run gets an `exec` that comes from the read-only
@@ -1005,8 +1009,9 @@ async fn platform_a_script_in_plan_mode_has_only_the_read_only_view() {
     assert!(plan.iter().any(|tool| tool.name() == EXEC));
     let in_plan = in_run(made.expect("plan mode has exec"), &plan);
     assert_eq!(run(&in_plan, keys).await.unwrap(), "bash,find,grep,ls,read");
-    // `write`, `edit`, and `mcp_call` are not functions of the script.
-    for name in ["write", "edit", "mcp_call"] {
+    // Neither file writers nor an untrusted remote tool enter the script API.
+    assert!(!plan.iter().any(|tool| tool.name() == "publish"));
+    for name in ["write", "edit"] {
         let kind = run(&in_plan, &format!("typeof tools.{name}")).await;
         assert_eq!(kind.unwrap(), "undefined", "{name}");
     }
@@ -1029,7 +1034,7 @@ async fn platform_a_script_in_plan_mode_has_only_the_read_only_view() {
     // that list. Thus plan mode does not take it from the full list.
     assert_eq!(
         agent.script_tool_names(),
-        ["read", "ls", "find", "grep", "write", "edit", "bash", "mcp_call"]
+        ["read", "ls", "find", "grep", "write", "edit", "bash", "publish"]
     );
     assert_eq!(
         in_plan.script_tool_names(),
