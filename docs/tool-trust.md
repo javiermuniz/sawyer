@@ -43,7 +43,7 @@ Neither plan mode nor the JavaScript engine is an operating system sandbox.
 Plan mode removes `write`, `edit` and `manage_job`. It restricts `bash` and excludes remote tools by default.
 JavaScript has no direct environment access. Nested tool calls still use the available tools and their authorization rules.
 
-- **Configured MCP tools:** Only [launcher policy](reference.md#optional-launcher-servers) can allow a remote tool in Plan mode.
+- **Configured MCP tools:** Only the launcher can permit remote tools in Plan mode. It must list them under the server's `planTools` in `SAWYER_MCP_CONFIG`.
   A tool name or server annotation cannot grant this permission. Check the implementation before granting access.
 - **Subagents:** Exclude `Agent` for reviews that must not change files. A child can have write tools in plan mode.
   `--tools Agent` alone does not limit the child to research. A Git worktree separates changes, not permissions.
