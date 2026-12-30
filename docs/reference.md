@@ -173,6 +173,8 @@ Remove `--expertise` from scripts. Sawyer no longer accepts this flag. Sawyer ig
 
 Sawyer discovers Agent Skills (`SKILL.md` directories) from `~/.sawyer/skills`, `~/.agents/skills`, `.sawyer/skills`, and `.agents/skills`. Pass `--skill <PATH>` to load an extra skill, or `--no-skills` to skip automatic discovery. Sawyer includes only each skill's name, description, and path in the system prompt. The model reads `SKILL.md` on demand.
 
+If a project ancestor and the global settings specify the same skill directory with the same rules, Sawyer scans it once. The project entry keeps its priority. This does not change explicit `--skill` arguments.
+
 Sawyer supports built-in subagents and custom Markdown subagent definitions in `.sawyer/agents/*.md`. Subagents can run in the foreground or background with persisted child sessions. A subagent can also use `isolation: "worktree"` to work in an isolated git worktree.
 
 ## Background commands
