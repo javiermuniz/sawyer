@@ -1,0 +1,34 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe the problem before the solution. Changes to protocols or session formats should be discussed here before implementation.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Sawyer CLI and terminal
+        - Scripts and headless use
+        - ACP and MCP
+        - Providers and accounts
+        - sawyer-runtime
+        - Specs and verification
+        - Docs and website
+        - Other
