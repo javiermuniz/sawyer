@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.5
+
+- Start typing in a new interactive session while Sawyer opens the session and discovers tools. If you press `Enter` early, Sawyer keeps your draft. Press `Enter` again after startup to send it.
+- Sawyer now scans a shared project and global skill directory only once when the discovery rules match.
+- Updated [Sawyer Runtime](https://github.com/javiermuniz/sawyer-runtime/commit/194d2b83abb96480119db982812e1b1d168f50c6) to avoid redundant directory syncs when opening sessions. The session format and durability requirements are unchanged.
+- Use `--` before prompt text that starts with a dash. For example, `sawyer -- '- Summarize the changes'` treats the text as a prompt.
+
 ## 0.2.4
 
 - Sawyer discovers HTTP tools from `SAWYER_MCP_CONFIG`. The launcher can grant Plan, display and child permissions per server.
