@@ -87,19 +87,32 @@ fn skill_discovery_roots(cwd: &Path) -> Vec<sawyer_skills::SkillRoot> {
         // Compatibility root: lowest precedence within each ancestor level.
         roots.push(SkillRoot::new(claude_dir, SkillSource::Project, false).command_only());
     }
-    roots.push(SkillRoot::new(
-        paths::global_skills_dir(),
-        SkillSource::Global,
-        true,
-    ));
-    if let Some(dir) = paths::agents_skills_dir() {
-        roots.push(SkillRoot::new(dir, SkillSource::Global, false));
-    }
-    // Compatibility root: lowest precedence among global roots.
-    if let Some(dir) = paths::claude_skills_dir() {
-        roots.push(SkillRoot::new(dir, SkillSource::Global, false).command_only());
+    let globals = [
+        Some(SkillRoot::new(
+            paths::global_skills_dir(),
+            SkillSource::Global,
+            true,
+        )),
+        paths::agents_skills_dir().map(|dir| SkillRoot::new(dir, SkillSource::Global, false)),
+        paths::claude_skills_dir()
+            .map(|dir| SkillRoot::new(dir, SkillSource::Global, false).command_only()),
+    ];
+    for root in globals.into_iter().flatten() {
+        add_global_root(&mut roots, root);
     }
     roots
+}
+
+// The ancestor walk often includes the home directory. Keep the first scan
+// only when both the path and the discovery rules match.
+fn add_global_root(roots: &mut Vec<sawyer_skills::SkillRoot>, root: sawyer_skills::SkillRoot) {
+    if !roots.iter().any(|prior| {
+        prior.dir == root.dir
+            && prior.include_root_files == root.include_root_files
+            && prior.command_only == root.command_only
+    }) {
+        roots.push(root);
+    }
 }
 
 /// A model resolved from the requested query, plus an optional notice when the
@@ -1232,6 +1245,28 @@ mod tests {
             futures::executor::block_on(sawyer_skills::open_command_skill(&catalog, &claude.key))
                 .unwrap();
         assert!(text.ends_with("body"));
+    }
+
+    #[test]
+    fn platform_global_skills_skip_only_identical_ancestor_scans() {
+        use sawyer_skills::{SkillRoot, SkillSource};
+        let path = "home/.agents/skills";
+        let mut roots = vec![SkillRoot::new(path, SkillSource::Project, false)];
+        let global = SkillRoot::new(path, SkillSource::Global, false);
+        add_global_root(&mut roots, global.clone());
+        assert_eq!(roots.len(), 1);
+        assert_eq!(roots[0].source, SkillSource::Project);
+
+        add_global_root(&mut roots, global.command_only());
+        add_global_root(&mut roots, SkillRoot::new(path, SkillSource::Global, true));
+        add_global_root(
+            &mut roots,
+            SkillRoot::new("other", SkillSource::Global, false),
+        );
+        assert_eq!(roots.len(), 4);
+        assert!(roots[1].command_only);
+        assert!(roots[2].include_root_files);
+        assert_eq!(roots[3].dir, Path::new("other"));
     }
 
     #[test]
