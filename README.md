@@ -86,6 +86,14 @@ To test this example without signing in, run `node website/scripts/demo.mjs ./ta
 - [Architecture and formal specifications](specs/agent-runtime/README.md) · [Public runtime](https://github.com/javiermuniz/sawyer-runtime)
 - [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [Binary releases](docs/binary-releases.md)
 
+## Community
+
+- Questions and ideas: [GitHub Discussions](https://github.com/javiermuniz/sawyer/discussions)
+- Bugs and feature requests: [GitHub Issues](https://github.com/javiermuniz/sawyer/issues)
+- Security reports: [SECURITY.md](SECURITY.md)
+
+Discussions for sawyer-runtime are in the same place.
+
 ## License
 
 Copyright (c) 2026 Sawyer Contributors.
