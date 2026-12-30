@@ -38,6 +38,12 @@ fn platform_help_flags_print_the_usage() {
         assert!(stdout.starts_with("sawyer — "), "sawyer {flag}: {stdout}");
         assert!(stdout.contains("--model-catalog-url"));
         assert!(stdout.contains("SAWYER_MODEL_CATALOG_URL"));
+        assert!(stdout.contains("sawyer [OPTIONS] [--] [@FILE...] [PROMPT]"));
+        assert!(
+            stdout.contains("End option parsing; all remaining arguments are literal prompt text")
+        );
+        assert!(stdout
+            .contains("Use -- before a prompt that starts with a dash: sawyer -- \"- item\"."));
         assert!(!stdout.contains("--url <URL>"), "sawyer {flag}: {stdout}");
         assert!(output.stderr.is_empty(), "sawyer {flag}: {output:?}");
         let entries = std::fs::read_dir(&home).expect("read home").count();

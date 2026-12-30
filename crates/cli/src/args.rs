@@ -7,7 +7,7 @@ pub(crate) const HELP: &str = "\
 sawyer — a coding agent
 
 USAGE:
-    sawyer [OPTIONS] [@FILE...] [PROMPT]
+    sawyer [OPTIONS] [--] [@FILE...] [PROMPT]
     sawyer acp [OPTIONS]
     sawyer login [chatgpt|openrouter|openai|anthropic|local] [NAME] [--env|--browser]
     sawyer login chatgpt|openrouter [NAME] --remote
@@ -72,6 +72,7 @@ OPTIONS:
         --send-held           Send the held prompts before the new prompt (print and JSON mode)
         --drop-held           Remove the held inputs before the new prompt (print and JSON mode)
     -p, --print               Print mode (default)
+        --                    End option parsing; all remaining arguments are literal prompt text
     -h, --help                Print help
     -V, --version             Print version
 
@@ -80,8 +81,9 @@ ENVIRONMENT:
                               Auto-compact when the context is above this percent
                               of the model's context window (1-100, default: 50)
 
-@FILE arguments are expanded into the first prompt: text files are inlined and
-images are attached. Piped stdin is combined with the prompt too.
+@FILE arguments before -- are expanded into the first prompt: text files are
+inlined and images are attached. Piped stdin is combined with the prompt too.
+Use -- before a prompt that starts with a dash: sawyer -- \"- item\".
 ";
 
 pub(crate) enum Mode {
@@ -192,9 +194,15 @@ pub(crate) fn parse_args(args: &[String]) -> Parsed {
     let mut session_dir = None;
     let mut no_session = false;
     let mut held = HeldAction::Refuse;
+    let mut options_done = false;
 
     let mut i = usize::from(acp);
     while i < args.len() {
+        if options_done {
+            prompt_parts.push(args[i].clone());
+            i += 1;
+            continue;
+        }
         let arg = args[i].as_str();
         let mut take_value = |name: &str| -> Result<String, String> {
             if i + 1 < args.len() {
@@ -205,6 +213,7 @@ pub(crate) fn parse_args(args: &[String]) -> Parsed {
             }
         };
         match arg {
+            "--" => options_done = true,
             "-h" | "--help" => return Parsed::Help,
             "-V" | "--version" => return Parsed::Version,
             "-p" | "--print" => mode = Mode::Print,
@@ -728,5 +737,67 @@ mod tests {
         assert!(opts.resume);
         assert_eq!(opts.resume_id, None);
         assert_eq!(opts.file_args, vec!["notes.md".to_string()]);
+    }
+
+    #[test]
+    fn double_dash_stops_option_parsing_and_keeps_prompt() {
+        let opts = run_opts(&["--mode", "json", "--", "- Summarize the changes"]);
+        assert!(matches!(opts.mode, Mode::Json));
+        assert!(opts.file_args.is_empty());
+        assert_eq!(opts.prompt, "- Summarize the changes");
+    }
+
+    #[test]
+    fn tokens_after_double_dash_are_literal() {
+        let opts = run_opts(&["--", "--help", "@notes.md", "--"]);
+        assert!(opts.file_args.is_empty());
+        assert_eq!(opts.prompt, "--help @notes.md --");
+    }
+
+    #[test]
+    fn options_and_at_files_before_double_dash_still_parse() {
+        let opts = run_opts(&[
+            "--no-tools",
+            "@notes.md",
+            "--",
+            "@literal.md",
+            "--mode",
+            "json",
+        ]);
+        assert!(opts.no_tools);
+        assert_eq!(opts.file_args, vec!["notes.md".to_string()]);
+        assert!(matches!(opts.mode, Mode::Print));
+        assert_eq!(opts.prompt, "@literal.md --mode json");
+    }
+
+    #[test]
+    fn double_dash_preserves_multiple_positional_join_and_whitespace() {
+        let opts = run_opts(&["--", "-first", "-second"]);
+        assert_eq!(opts.prompt, "-first -second");
+
+        let opts = run_opts(&["--", "- Summarize the changes\n"]);
+        assert_eq!(opts.prompt, "- Summarize the changes\n");
+    }
+
+    #[test]
+    fn resume_before_double_dash_stays_picker() {
+        let opts = run_opts(&["--resume", "--", "- item"]);
+        assert!(opts.resume);
+        assert_eq!(opts.resume_id, None);
+        assert_eq!(opts.prompt, "- item");
+    }
+
+    #[test]
+    fn double_dash_as_an_option_value_is_unchanged() {
+        let opts = run_opts(&["--name", "--", "hello"]);
+        assert_eq!(opts.name.as_deref(), Some("--"));
+        assert_eq!(opts.prompt, "hello");
+    }
+
+    #[test]
+    fn double_dash_before_acp_is_prompt_text() {
+        let opts = run_opts(&["--", "acp"]);
+        assert!(matches!(opts.mode, Mode::Print));
+        assert_eq!(opts.prompt, "acp");
     }
 }

@@ -137,7 +137,13 @@ Sawyer supports four run modes:
 - **JSON (`--json`, `--mode json`):** Runs one prompt and writes newline-delimited JSON events to stdout.
 - **Editor (`sawyer acp`):** Serves ACP v1 over stdio. See [editor setup and host API](ACP.md).
 
-Pass `@FILE` arguments to attach text files or images to the first prompt. Piped stdin is combined with the prompt argument.
+Pass `@FILE` arguments before `--` to attach text files or images to the first prompt. Piped stdin is combined with the prompt argument.
+
+Use `--` before a prompt that starts with a dash. Each argument after `--` is literal prompt text:
+
+```sh
+sawyer --mode json -- '- Summarize the changes'
+```
 
 ## Interactive colors
 

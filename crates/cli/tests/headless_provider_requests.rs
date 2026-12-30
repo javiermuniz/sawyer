@@ -643,6 +643,54 @@ async fn platform_closed_stderr_keeps_startup_refusals_and_successful_runs_disti
 }
 
 #[tokio::test]
+async fn platform_double_dash_delivers_literal_prompt_to_provider() {
+    let fake = server::Server::new("openai-completions", true);
+    let home = tempfile::tempdir().unwrap();
+    let cwd = fixture_cwd(&home);
+    let prompt = "- Summarize the changes\n";
+    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_sawyer"));
+    command
+        .env_clear()
+        .env("HOME", &cwd)
+        .env("USERPROFILE", &cwd)
+        .env("SAWYER_CONFIG_DIR", cwd.join("config"))
+        .current_dir(&cwd)
+        .args([
+            "--model-catalog-url",
+            &format!("{}/agent/model-catalog", fake.url()),
+            "--mode",
+            "json",
+            "--no-session",
+            "--no-tools",
+            "--no-skills",
+            "--no-context-files",
+            "--system-prompt",
+            "SYNTHETIC SYSTEM",
+            "--thinking",
+            "off",
+            "--",
+        ])
+        .arg(prompt)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    for key in ["PATH", "SystemRoot"] {
+        if let Some(value) = std::env::var_os(key) {
+            command.env(key, value);
+        }
+    }
+    let output = tokio::time::timeout(Duration::from_secs(60), command.output())
+        .await
+        .expect("CLI did not terminate")
+        .expect("spawn and collect CLI");
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let requests = fake.requests.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].body["messages"][1]["content"], json!(prompt));
+}
+
+#[tokio::test]
 async fn platform_closed_stderr_allows_compaction_and_subagent_configuration_warnings() {
     let fake = server::Server::new("openai-completions", true);
     for mode in ["print", "json"] {
