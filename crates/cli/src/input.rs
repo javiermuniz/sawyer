@@ -221,6 +221,15 @@ mod tests {
     }
 
     #[test]
+    fn build_initial_message_preserves_literal_prompt_bytes() {
+        let prompt = "- item\n";
+        assert_eq!(
+            build_initial_message(None, String::new(), prompt.into()),
+            prompt
+        );
+    }
+
+    #[test]
     fn prompt_drops_spare_capacity_from_file_expansion() {
         let mut file_text = String::with_capacity(65_536);
         file_text.push_str("file");
