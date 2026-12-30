@@ -842,6 +842,16 @@ impl App {
         app
     }
 
+    /// Only the draft can cross the startup boundary. Recompute completions
+    /// with the actual session, skill catalog, and file index.
+    pub(super) fn adopt_draft(&mut self, mut draft: Self) -> Action {
+        self.editor = draft.editor;
+        self.pending_images = draft.pending_images;
+        self.ctrl_c_armed = draft.ctrl_c_armed;
+        self.items.append(&mut draft.items);
+        self.refresh_mention()
+    }
+
     fn push_header(&mut self, git_branch: Option<&str>) {
         let with_detail = |name: &str, detail: Option<&str>| match detail {
             Some(detail) => format!("{name} ({detail})"),

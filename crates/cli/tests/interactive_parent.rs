@@ -1,4 +1,25 @@
 //! The terminal uses a pseudo-terminal owned by the test process.
+#[cfg(unix)]
+#[test]
+fn platform_startup_draft_waits_for_session_readiness() {
+    let home = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let result = std::process::Command::new("python3")
+        .arg("-B")
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/support/startup_editor.py"
+        ))
+        .arg(env!("CARGO_BIN_EXE_sawyer"))
+        .arg(home.path().canonicalize().unwrap())
+        .output()
+        .expect("run the startup PTY fixture");
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn platform_interactive_parent_reopens_through_json() {
