@@ -397,14 +397,8 @@ pub fn draw_dock(frame: &mut Frame, app: &App, cache: &mut ViewCache) {
     let editor_h =
         (app.editor.visual_lines(width).len() as u16).clamp(1, EDITOR_ROWS.min(max_editor));
 
-    let [overlay, rule_top, editor_area, rule_bot, footer_area] = Layout::vertical([
-        Constraint::Min(0),
-        Constraint::Length(1),
-        Constraint::Length(editor_h),
-        Constraint::Length(1),
-        Constraint::Length(1 + extra),
-    ])
-    .areas(area);
+    let [overlay, rule_top, editor_area, rule_bot, footer_area] =
+        composer_areas(area, editor_h, extra);
 
     let above = Rect {
         height: area.height.saturating_sub(footer_area.height),
@@ -457,9 +451,9 @@ pub fn draw_dock(frame: &mut Frame, app: &App, cache: &mut ViewCache) {
         Mode::Normal => {}
     }
 
-    draw_composer_border(frame, app, rule_top, true);
+    draw_composer_border(frame, Some(app), rule_top, true);
     draw_editor(frame, app, editor_area);
-    draw_composer_border(frame, app, rule_bot, false);
+    draw_composer_border(frame, Some(app), rule_bot, false);
     draw_footer(frame, app, footer_area);
 
     if app.popup_open() {
@@ -495,11 +489,35 @@ pub fn composer_text_width(width: u16) -> usize {
     usize::from(if width >= 8 { width - 6 } else { width }).max(1)
 }
 
-fn draw_composer_border(frame: &mut Frame, app: &App, area: Rect, top: bool) {
+fn composer_areas(area: Rect, editor_h: u16, extra: u16) -> [Rect; 5] {
+    Layout::vertical([
+        Constraint::Min(0),
+        Constraint::Length(1),
+        Constraint::Length(editor_h),
+        Constraint::Length(1),
+        Constraint::Length(1 + extra),
+    ])
+    .areas(area)
+}
+
+pub(super) fn draw_startup(frame: &mut Frame, app: &App, hint: &str) {
+    let area = frame.area();
+    let [_, top, editor, bottom, footer] =
+        composer_areas(area, area.height.saturating_sub(3).max(1), 0);
+    draw_composer_border(frame, None, top, true);
+    draw_editor(frame, app, editor);
+    draw_composer_border(frame, None, bottom, false);
+    frame.render_widget(
+        Paragraph::new(hint).style(Style::default().fg(theme::MUTED)),
+        footer,
+    );
+}
+
+fn draw_composer_border(frame: &mut Frame, app: Option<&App>, area: Rect, top: bool) {
     if area.height == 0 || area.width < 8 {
         return;
     }
-    let border = Style::default().fg(if app.agent_mode == AgentMode::Plan {
+    let border = Style::default().fg(if app.is_some_and(|a| a.agent_mode == AgentMode::Plan) {
         theme::WARNING
     } else {
         theme::BORDER_MUTED
@@ -511,6 +529,7 @@ fn draw_composer_border(frame: &mut Frame, app: &App, area: Rect, top: bool) {
     );
     frame.render_widget(Paragraph::new(Line::styled(line, border)), area);
 
+    let Some(app) = app else { return };
     let caption_spans: Option<Vec<Span<'static>>> = if top {
         app.session_name
             .as_deref()

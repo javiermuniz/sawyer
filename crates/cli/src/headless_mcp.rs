@@ -44,6 +44,7 @@ impl Discovery {
         servers: &[McpServer],
         taken: &[String],
         surface: UnboundedSender<serde_json::Value>,
+        mut warning: impl FnMut(String),
     ) -> Result<Vec<Arc<RemoteTool>>, String> {
         let mut names: std::collections::HashSet<_> = taken.iter().cloned().collect();
         let mut added = Vec::new();
@@ -52,11 +53,10 @@ impl Discovery {
             // Optional launcher servers must not block local work. Explicit servers are required.
             if server.source.policy().is_some() {
                 match timeout(Duration::from_secs(1), list).await {
-                    Ok(Ok(tools)) => return Ok(tools),
-                    Ok(Err(_)) => eprintln!("sawyer: MCP server {}: discovery failed", server.name),
-                    Err(_) => eprintln!("sawyer: MCP server {}: discovery timed out", server.name),
+                    Ok(Ok(tools)) => Ok(tools),
+                    Ok(Err(_)) => Err(format!("MCP server {}: discovery failed", server.name)),
+                    Err(_) => Err(format!("MCP server {}: discovery timed out", server.name)),
                 }
-                Ok(Vec::new())
             } else {
                 list.await
                     .map_err(|e| format!("{}: server {}: {e}", server.source.label(), server.name))
@@ -64,7 +64,14 @@ impl Discovery {
         }))
         .await;
         for (server, catalog) in servers.iter().zip(catalogs) {
-            for tool in catalog? {
+            let catalog = match catalog {
+                Err(error) if server.source.policy().is_some() => {
+                    warning(error);
+                    continue;
+                }
+                other => other?,
+            };
+            for tool in catalog {
                 let name = tool.name();
                 if !names.insert(name.to_owned()) {
                     return Err(format!(

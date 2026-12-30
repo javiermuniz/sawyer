@@ -145,6 +145,14 @@ Use `--` before a prompt that starts with a dash. Each argument after `--` is li
 sawyer --mode json -- '- Summarize the changes'
 ```
 
+## Typing during startup
+
+In a new interactive session, you can start typing while Sawyer opens the session and discovers tools. If startup takes more than 100 ms, the editor shows a startup message. An early `Enter` keeps your draft. It does not queue a request or run a command. When the session is ready, press `Enter` again to send the draft.
+
+If startup fails, Sawyer leaves the visible draft on the terminal for copying. Sawyer does not save or send that draft.
+
+The editor waits for the model catalog and terminal checks. A startup protocol choice, an initial prompt, `--no-session`, or a session selection uses the normal startup sequence. Hosts must still wait for the `idle` state, not the first terminal frame.
+
 ## Interactive colors
 
 Set `"theme": "light"` in `~/.sawyer/settings.json` (or `$SAWYER_CONFIG_DIR/settings.json`). A project's `.sawyer/settings.json` overrides the global setting.

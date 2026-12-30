@@ -33,7 +33,21 @@ impl<W: Write> Sink<W> {
     }
 }
 
+// The draft owns the terminal until the full shell takes over. On failure,
+// the caller drops the draft before this buffer, so errors print in cooked mode.
+#[derive(Default)]
+struct StartupDiagnostics(Vec<String>);
+
+impl Drop for StartupDiagnostics {
+    fn drop(&mut self) {
+        for message in &self.0 {
+            let _ = writeln!(io::stderr(), "sawyer: {message}");
+        }
+    }
+}
+
 pub(super) struct Output<O, E> {
+    startup: Option<StartupDiagnostics>,
     json: bool,
     stdout: Sink<O>,
     stderr: Sink<E>,
@@ -47,6 +61,7 @@ pub(super) struct Output<O, E> {
 impl<O: Write, E: Write> Output<O, E> {
     pub(super) fn new(json: bool, stdout: O, stderr: E) -> Self {
         Self {
+            startup: None,
             json,
             stdout: Sink {
                 writer: stdout,
@@ -147,8 +162,23 @@ impl<O: Write, E: Write> Output<O, E> {
         }
     }
 
+    pub(super) fn defer_diagnostics(&mut self) {
+        self.startup = Some(StartupDiagnostics::default());
+    }
+
+    pub(super) fn take_diagnostics(&mut self) -> Vec<String> {
+        self.startup
+            .take()
+            .map(|mut d| std::mem::take(&mut d.0))
+            .unwrap_or_default()
+    }
+
     pub(super) fn diagnostic(&mut self, message: std::fmt::Arguments<'_>) {
-        self.stderr.emit(|w| writeln!(w, "sawyer: {message}"));
+        if let Some(diagnostics) = &mut self.startup {
+            diagnostics.0.push(message.to_string());
+        } else {
+            self.stderr.emit(|w| writeln!(w, "sawyer: {message}"));
+        }
     }
 
     pub(super) fn pending_child_results(&mut self, count: usize) {
@@ -179,7 +209,7 @@ impl<O: Write, E: Write> Output<O, E> {
         if self.json {
             self.stdout.emit(|w| held_output::write_error(w, text));
         } else {
-            self.stderr.emit(|w| writeln!(w, "sawyer: {text}"));
+            self.diagnostic(format_args!("{text}"));
         }
     }
 

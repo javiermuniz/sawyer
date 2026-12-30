@@ -84,6 +84,30 @@ fn typ(app: &mut App, s: &str) {
     }
 }
 
+#[test]
+fn startup_draft_preserves_edits_and_restarts_completion_with_the_live_index() {
+    let mut draft = app();
+    draft.items.clear();
+    draft.model = model("provisional");
+    typ(&mut draft, "文 ");
+    assert!(matches!(draft.on_paste("@src"), Action::LoadFileIndex));
+    draft.pending_images.push(ImageContent {
+        data: "fixture".into(),
+        mime_type: "image/png".into(),
+    });
+    let mut live = app();
+    let original = live.model.id.clone();
+    assert!(matches!(live.adopt_draft(draft), Action::LoadFileIndex));
+    assert_eq!(live.model.id, original);
+    assert_eq!(live.pending_images.len(), 1);
+    live.set_file_index(vec!["src/main.rs".into()]);
+    assert!(live.mention_open());
+    live.on_key(ctrl(KeyCode::Char('z')));
+    assert_eq!(live.editor.text(), "文 ");
+    live.on_key(ctrl(KeyCode::Char('r')));
+    assert_eq!(live.editor.text(), "文 @src");
+}
+
 // --- S3: skill slash commands ---
 
 fn skill(name: &str, desc: &str, disabled: bool) -> sawyer_skills::Skill {

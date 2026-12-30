@@ -32,6 +32,7 @@ mod markdown;
 pub(crate) mod protocol;
 mod sanitize;
 mod spans;
+mod startup;
 mod state_osc;
 mod tasks;
 mod terminal;
@@ -82,11 +83,14 @@ use sawyer_ai::{
 use sawyer_tools::ExecutionEnv;
 
 use app::{Action, AgentMode, App, AppInit, Item, NoticeTone};
+pub(crate) use startup::Startup;
 
 type InteractiveTerminal = InlineTerminal<CrosstermBackend<std::io::Stdout>>;
 
 /// Everything the interactive shell needs from `main`.
 pub struct InteractiveOptions {
+    pub draft: Option<Startup>,
+    pub startup_warnings: Vec<String>,
     pub jobs: sawyer_tools::jobs::Jobs,
     pub session: OpenedSession,
     pub limits: sawyer_agent::native_configuration::NativeRunSettings,
@@ -422,6 +426,8 @@ pub async fn run(opts: InteractiveOptions) -> ExitCode {
     }
 
     let InteractiveOptions {
+        draft,
+        startup_warnings,
         jobs,
         session,
         limits,
@@ -502,15 +508,19 @@ pub async fn run(opts: InteractiveOptions) -> ExitCode {
                 app
             }
             Err(error) => {
+                drop(draft);
                 eprintln!("sawyer: session: {error}");
                 return ExitCode::from(2);
             }
         },
         (Err(error), _) | (_, Err(error)) => {
+            drop(draft);
             eprintln!("sawyer: session: {error}");
             return ExitCode::from(2);
         }
     };
+    app.items
+        .extend(startup_warnings.into_iter().map(Item::Warning));
     if let Some(warning) = theme_warning {
         app.items.push(Item::Warning(warning));
     }
@@ -530,6 +540,27 @@ pub async fn run(opts: InteractiveOptions) -> ExitCode {
 
     // Let the embedder disable Ctrl-C-to-quit so users cannot exit by mistake.
     app.disable_ctrl_c_quit = std::env::var_os(ENV_NO_CTRL_C_EXIT).is_some_and(|v| !v.is_empty());
+
+    // No ingress, broker, or input reader can act on a partial session.
+    let mut draft_action = Action::None;
+    let terminal = match draft {
+        Some(draft) => match draft.finish() {
+            Ok(Some((terminal, editor))) => {
+                draft_action = app.adopt_draft(editor);
+                Ok(terminal)
+            }
+            Ok(None) => return ExitCode::SUCCESS,
+            Err(error) => Err(error),
+        },
+        None => setup_terminal(&app),
+    };
+    let (terminal, _terminal_guard) = match terminal {
+        Ok(terminal) => terminal,
+        Err(error) => {
+            eprintln!("sawyer: could not initialize terminal: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
 
     // A live user is present: `ask_user` blocks for a real answer and resolves
     // through this broker.
@@ -620,28 +651,6 @@ pub async fn run(opts: InteractiveOptions) -> ExitCode {
         }
     });
 
-    // Arm restoration before enabling raw mode or issuing terminal queries.
-    install_panic_hook();
-    let _terminal_guard = TerminalGuard;
-    let terminal = match init_inline(&app) {
-        Ok(terminal) => terminal,
-        Err(error) => {
-            input_gate.shutdown();
-            let _ = input_thread.join();
-            restore_terminal();
-            eprintln!("sawyer: could not initialize terminal: {error}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let _ = execute!(std::io::stdout(), EnableBracketedPaste);
-    let keyboard_enhanced = supports_keyboard_enhancement().unwrap_or(false);
-    if keyboard_enhanced {
-        let _ = execute!(
-            std::io::stdout(),
-            PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
-        );
-        KEYBOARD_ENHANCED.store(true, Ordering::Release);
-    }
     parent.refresh_held(&mut app);
     let initial_prompt = if app.mode.is_held() {
         if let Some(prompt) = initial_prompt {
@@ -677,6 +686,9 @@ pub async fn run(opts: InteractiveOptions) -> ExitCode {
         seen_subagents: HashSet::new(),
         terminal_error: None,
     };
+    if matches!(draft_action, Action::LoadFileIndex) {
+        shell.load_file_index();
+    }
     shell.redraw();
 
     if let Some(prompt) = initial_prompt {
@@ -849,8 +861,26 @@ struct InteractiveShell {
     terminal_error: Option<String>,
 }
 
-/// Initialize once while the input reader is parked: cursor queries must never
-/// compete with the event reader. Later viewport changes use cached positions.
+type GuardedTerminal = (InteractiveTerminal, TerminalGuard);
+
+fn setup_terminal(app: &App) -> std::io::Result<GuardedTerminal> {
+    // Arm restoration before enabling raw mode or issuing terminal queries.
+    install_panic_hook();
+    let guard = TerminalGuard;
+    let terminal = init_inline(app)?;
+    let _ = execute!(std::io::stdout(), EnableBracketedPaste);
+    if supports_keyboard_enhancement().unwrap_or(false) {
+        let _ = execute!(
+            std::io::stdout(),
+            PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
+        );
+        KEYBOARD_ENHANCED.store(true, Ordering::Release);
+    }
+    Ok((terminal, guard))
+}
+
+/// Cursor queries must never compete with the event reader.
+/// Later viewport changes use cached positions.
 fn init_inline(app: &App) -> std::io::Result<InteractiveTerminal> {
     ratatui::crossterm::terminal::enable_raw_mode()?;
     let (width, rows) = ratatui::crossterm::terminal::size()?;
@@ -1172,20 +1202,8 @@ impl InteractiveShell {
                     self.model_catalog.key_env().map(str::to_owned),
                 )
                 .await;
-                match images {
-                    Some(images) if !images.is_empty() => {
-                        let n = images.len();
-                        self.app.pending_images.extend(images);
-                        self.app.items.push(Item::System(format!(
-                            "attached {n} image{} (sent with your next message)",
-                            if n == 1 { "" } else { "s" }
-                        )));
-                    }
-                    _ => {
-                        let action = self.app.on_paste(&text);
-                        self.apply_action(action).await;
-                    }
-                }
+                let action = apply_paste(&mut self.app, &text, images);
+                self.apply_action(action).await;
                 true
             }
             UiEvent::Agent(event) => {
@@ -1427,14 +1445,7 @@ impl InteractiveShell {
                     self.app.should_quit = true;
                 }
             }
-            Action::LoadFileIndex => {
-                let root = self.cwd.clone();
-                let tx = self.tx.clone();
-                tokio::task::spawn_blocking(move || {
-                    let paths = file_complete::collect_paths(&root);
-                    let _ = tx.send(UiEvent::FileIndexLoaded(paths));
-                });
-            }
+            Action::LoadFileIndex => self.load_file_index(),
             Action::RefreshModels => {
                 let catalog = Arc::clone(&self.model_catalog);
                 let tx = self.tx.clone();
@@ -1966,40 +1977,62 @@ impl InteractiveShell {
                     Ok(None) => grab_clipboard_text(key_env).await,
                     _ => Ok(None),
                 };
-                match (image_result, text_result) {
-                    (Err(e), _) => self
-                        .app
-                        .items
-                        .push(Item::Error(format!("paste image: {e}"))),
-                    (Ok(_), Err(e)) => self.app.items.push(Item::Error(format!("paste text: {e}"))),
-                    (Ok(image), Ok(text)) => match resolve_clipboard_paste(image, text) {
-                        ClipboardPaste::Image(image) => {
-                            self.app.pending_images.push(image);
-                            self.app.items.push(Item::System(
-                                "attached clipboard image (sent with your next message)"
-                                    .to_string(),
-                            ));
-                        }
-                        ClipboardPaste::Text(text) => {
-                            let next = self.app.on_paste(&text);
-                            if matches!(next, Action::LoadFileIndex) {
-                                let root = self.cwd.clone();
-                                let tx = self.tx.clone();
-                                tokio::task::spawn_blocking(move || {
-                                    let paths = file_complete::collect_paths(&root);
-                                    let _ = tx.send(UiEvent::FileIndexLoaded(paths));
-                                });
-                            }
-                        }
-                        ClipboardPaste::Empty => self
-                            .app
-                            .items
-                            .push(Item::System("clipboard is empty".to_string())),
-                    },
+                if matches!(
+                    apply_clipboard(&mut self.app, image_result, text_result),
+                    Action::LoadFileIndex
+                ) {
+                    self.load_file_index();
                 }
             }
         }
     }
+
+    fn load_file_index(&self) {
+        let root = self.cwd.clone();
+        let tx = self.tx.clone();
+        tokio::task::spawn_blocking(move || {
+            let paths = file_complete::collect_paths(&root);
+            let _ = tx.send(UiEvent::FileIndexLoaded(paths));
+        });
+    }
+}
+
+fn apply_paste(app: &mut App, text: &str, images: Option<Vec<ImageContent>>) -> Action {
+    if let Some(images) = images.filter(|images| !images.is_empty()) {
+        let n = images.len();
+        app.pending_images.extend(images);
+        app.items.push(Item::System(format!(
+            "attached {n} image{} (sent with your next message)",
+            if n == 1 { "" } else { "s" }
+        )));
+        Action::None
+    } else {
+        app.on_paste(text)
+    }
+}
+
+fn apply_clipboard(
+    app: &mut App,
+    image: Result<Option<ImageContent>, String>,
+    text: Result<Option<String>, String>,
+) -> Action {
+    match (image, text) {
+        (Err(e), _) => app.items.push(Item::Error(format!("paste image: {e}"))),
+        (Ok(_), Err(e)) => app.items.push(Item::Error(format!("paste text: {e}"))),
+        (Ok(image), Ok(text)) => match resolve_clipboard_paste(image, text) {
+            ClipboardPaste::Image(image) => {
+                app.pending_images.push(image);
+                app.items.push(Item::System(
+                    "attached clipboard image (sent with your next message)".to_string(),
+                ));
+            }
+            ClipboardPaste::Text(text) => return app.on_paste(&text),
+            ClipboardPaste::Empty => app
+                .items
+                .push(Item::System("clipboard is empty".to_string())),
+        },
+    }
+    Action::None
 }
 
 /// Build the `$EDITOR` command for `path` without interpolating `path` into a

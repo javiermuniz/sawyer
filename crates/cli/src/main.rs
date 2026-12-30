@@ -362,6 +362,16 @@ async fn open_session(
         .map_err(|e| headless_setup::open_error(e, output))
 }
 
+// A picker, a held input, or a protocol choice can own stdin at startup.
+// Never let a draft compete with those flows or an initial prompt.
+fn can_start_draft(opts: &Opts, models: &[Model]) -> bool {
+    opts.prompt.trim().is_empty()
+        && opts.file_args.is_empty()
+        && matches!(SessionMode::from(opts), SessionMode::New)
+        && !models.is_empty()
+        && models.iter().all(|model| !model.api.is_empty())
+}
+
 async fn run(mut opts: Opts, setup: Option<modes::acp::server::Setup>) -> ExitCode {
     sawyer_tools::native_env::enable_tool_env_filter();
     let cwd = opts
@@ -646,6 +656,25 @@ async fn run(mut opts: Opts, setup: Option<modes::acp::server::Setup>) -> ExitCo
             return ExitCode::from(2);
         }
     };
+    let mut draft = if want_interactive
+        && can_start_draft(&opts, &models)
+        && std::io::stdin().is_terminal()
+        && std::io::stdout().is_terminal()
+    {
+        models.first().and_then(|model| {
+            modes::interactive::Startup::start(
+                model.clone(),
+                cwd.clone(),
+                catalog.key_env().map(str::to_owned),
+                settings.theme.as_deref(),
+            )
+        })
+    } else {
+        None
+    };
+    if draft.is_some() && std::io::stderr().is_terminal() {
+        output.defer_diagnostics();
+    }
     let mut opened = match open_session(
         &opts,
         &sessions_root,
@@ -681,10 +710,15 @@ async fn run(mut opts: Opts, setup: Option<modes::acp::server::Setup>) -> ExitCo
     let mut remote = None;
     if !mcp_servers.is_empty() && !tool_selection.no_tools {
         let discovery = remote.get_or_insert_with(headless_mcp::Discovery::empty);
-        match discovery
-            .add_servers(&mcp_servers, &taken, output.surface_sender())
-            .await
-        {
+        let servers =
+            discovery.add_servers(&mcp_servers, &taken, output.surface_sender(), |warning| {
+                output.diagnostic(format_args!("{warning}"));
+            });
+        let found = tokio::select! {
+            result = servers => result,
+            _ = modes::interactive::Startup::quit(&mut draft) => return ExitCode::SUCCESS,
+        };
+        match found {
             Ok(added) => tools.extend(
                 added
                     .into_iter()
@@ -692,7 +726,7 @@ async fn run(mut opts: Opts, setup: Option<modes::acp::server::Setup>) -> ExitCo
                     .map(sawyer_tools::native_tool::SelectedTool::Bound),
             ),
             Err(error) => {
-                let _ = writeln!(std::io::stderr(), "sawyer: {error}");
+                output.diagnostic(format_args!("{error}"));
                 return ExitCode::from(2);
             }
         }
@@ -1017,6 +1051,8 @@ async fn run(mut opts: Opts, setup: Option<modes::acp::server::Setup>) -> ExitCo
         };
     }
     modes::interactive::run(modes::interactive::InteractiveOptions {
+        draft,
+        startup_warnings: output.take_diagnostics(),
         jobs,
         session: opened,
         limits,
@@ -1099,6 +1135,34 @@ mod tests {
             headers: None,
             compat: None,
         }
+    }
+
+    #[test]
+    fn only_unseeded_new_sessions_with_known_protocols_can_start_a_draft() {
+        let mut models = [model_with_id("configured"), model_with_id("other")];
+        for (args, allowed) in [
+            (vec![], true),
+            (vec!["-i"], true),
+            (vec!["-i", "prompt"], false),
+            (vec!["-i", "@file"], false),
+            (vec!["--no-session"], false),
+            (vec!["--session", "path"], false),
+            (vec!["--continue"], false),
+            (vec!["--resume"], false),
+            (vec!["--resume", "exact"], false),
+        ] {
+            let words = args.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+            let Parsed::Run(opts) = parse_args(&words) else {
+                panic!("{args:?}")
+            };
+            assert_eq!(can_start_draft(&opts, &models), allowed, "{args:?}");
+        }
+        let Parsed::Run(opts) = parse_args(&[]) else {
+            panic!("expected defaults")
+        };
+        models[1].api.clear();
+        assert!(!can_start_draft(&opts, &models));
+        assert!(!can_start_draft(&opts, &[]));
     }
 
     #[test]
