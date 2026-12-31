@@ -1,7 +1,9 @@
 //! Platform signature checks and staged executable smoke checks.
 
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
+
+use sawyer_tools::native_env::subprocess_command;
 
 use super::detect::{TARGET_MACOS_ARM64, TARGET_MACOS_X64, TARGET_WINDOWS_X64};
 
@@ -51,7 +53,7 @@ fn verify_macos_codesign(staged: &Path) -> Result<(), String> {
          and certificate leaf[field.1.2.840.113635.100.6.1.13] exists \
          and certificate leaf[subject.OU] = \"{APPLE_TEAM_ID}\" and notarized"
     );
-    let output = Command::new("/usr/bin/codesign")
+    let output = subprocess_command("/usr/bin/codesign", None)
         .args([
             "--verify",
             "--strict",
@@ -81,7 +83,7 @@ fn verify_windows_authenticode(staged: &Path, expected_sha256: &str) -> Result<(
         "$hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($s.SignerCertificate.RawData))\n",
         "if ($hash -ine $env:SAWYER_PIN) { throw 'Wrong publisher certificate' }\n",
     );
-    let shell = if Command::new("pwsh")
+    let shell = if subprocess_command("pwsh", None)
         .arg("--version")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -93,7 +95,7 @@ fn verify_windows_authenticode(staged: &Path, expected_sha256: &str) -> Result<(
     } else {
         "powershell.exe"
     };
-    let output = Command::new(shell)
+    let output = subprocess_command(shell, None)
         .args(["-NoProfile", "-NonInteractive", "-Command", script])
         .env("SAWYER_FILE", staged)
         .env("SAWYER_SUBJECT", WINDOWS_PUBLISHER_SUBJECT)
@@ -114,7 +116,7 @@ fn verify_windows_authenticode(staged: &Path, expected_sha256: &str) -> Result<(
 /// On Linux, if `gh` is installed and logged in to github.com, run GitHub's asset
 /// attestation check in addition to the dual-source SHA-256 check.
 fn verify_linux_optional_gh_attestation(archive: &Path, tag: &str) -> Result<(), String> {
-    let auth = Command::new("gh")
+    let auth = subprocess_command("gh", None)
         .args(["auth", "status", "--hostname", "github.com"])
         .env("GH_HOST", "github.com")
         .env("GH_PROMPT_DISABLED", "1")
@@ -128,7 +130,7 @@ fn verify_linux_optional_gh_attestation(archive: &Path, tag: &str) -> Result<(),
     if !status.success() {
         return Ok(());
     }
-    let verify = Command::new("gh")
+    let verify = subprocess_command("gh", None)
         .args(["release", "verify-asset", tag])
         .arg(archive)
         .args(["-R", "github.com/javiermuniz/sawyer"])
@@ -149,7 +151,7 @@ fn verify_linux_optional_gh_attestation(archive: &Path, tag: &str) -> Result<(),
 
 pub(crate) fn verify_version_output(staged: &Path, tag: &str) -> Result<(), String> {
     let expected = format!("sawyer {}", &tag[1..]);
-    let output = Command::new(staged)
+    let output = subprocess_command(staged, None)
         .arg("--version")
         .stdin(Stdio::null())
         .output()

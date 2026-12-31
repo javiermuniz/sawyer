@@ -339,7 +339,7 @@ pub(crate) fn current_target() -> Result<&'static str, String> {
 
 #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
 fn macos_has_arm64() -> bool {
-    std::process::Command::new("/usr/sbin/sysctl")
+    sawyer_tools::native_env::subprocess_command("/usr/sbin/sysctl", None)
         .args(["-n", "hw.optional.arm64"])
         .output()
         .ok()
@@ -349,7 +349,7 @@ fn macos_has_arm64() -> bool {
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn linux_glibc_at_least(min_major: u64, min_minor: u64) -> bool {
-    let Ok(output) = std::process::Command::new("getconf")
+    let Ok(output) = sawyer_tools::native_env::subprocess_command("getconf", None)
         .arg("GNU_LIBC_VERSION")
         .output()
     else {
