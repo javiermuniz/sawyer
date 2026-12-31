@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { checkReleaseTarget, platforms, repository, source, stable, stableFromMetadata } from './release.mjs'
+import { checkReleaseTarget, platforms, releaseMetadata, repository, source, stable, stableFromMetadata } from './release.mjs'
 
 function fixture(change = () => {}) {
   const tag = 'v1.2.3'
@@ -81,9 +81,18 @@ test('stable public release has six checked downloads', async () => {
   const result = await stable(fixture())
   assert.equal(result.files.length, 6)
   assert.equal(result.tag, 'v1.2.3')
+  assert.equal(result.runtimeCommit, 'b'.repeat(40))
   assert(result.code.endsWith('/source.tar.gz'))
   assert(result.sbom.endsWith('/sawyer.cdx.json'))
   assert(result.notices.endsWith('/NOTICES.txt'))
+  const metadata = releaseMetadata({ ...result, publisher: '1'.repeat(64) })
+  assert.equal(metadata.schema, 1)
+  assert.equal(metadata.tag, 'v1.2.3')
+  assert.equal(metadata.version, '1.2.3')
+  assert.equal(metadata.windowsPublisherSha256, '1'.repeat(64))
+  assert.deepEqual(Object.keys(metadata.assets).sort(), Object.keys(platforms).sort())
+  assert.throws(() => releaseMetadata(result))
+  assert.throws(() => releaseMetadata({ ...result, tag: 'v0.2.0-beta.1', publisher: '1'.repeat(64) }))
 })
 for (const [name, change] of Object.entries({
   mutable: (r) => (r.immutable = false),

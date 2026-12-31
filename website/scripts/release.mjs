@@ -106,5 +106,33 @@ export async function stableFromMetadata(release, load = get) {
     check(name, digest)
   }
   return { tag, notes, files, publisher: windowsPublishers.get(tag), manifest: url(manifest), sums: url(sums),
-    code: url('source.tar.gz'), notices: url('NOTICES.txt'), sbom: url('sawyer.cdx.json'), commit: data.commit }
+    code: url('source.tar.gz'), notices: url('NOTICES.txt'), sbom: url('sawyer.cdx.json'),
+    commit: data.commit, runtimeCommit: data.runtime_commit }
+}
+
+export function releaseMetadata(release) {
+  assert.match(release.tag, /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/)
+  assert.match(release.commit, /^[a-f0-9]{40}$/)
+  assert.match(release.runtimeCommit, /^[a-f0-9]{40}$/)
+  assert.match(release.publisher, /^[a-f0-9]{64}$/, 'Review the Windows signing certificate for this release')
+  assert.equal(release.files.length, Object.keys(platforms).length)
+  const assets = {}
+  for (const target of Object.keys(platforms)) {
+    const name = `sawyer-${target}.${target.includes('windows') ? 'zip' : 'tar.gz'}`
+    const matches = release.files.filter((file) => file.name === name)
+    assert.equal(matches.length, 1, `Missing or duplicate ${target}`)
+    assert.match(matches[0].sha, /^[a-f0-9]{64}$/)
+    assets[target] = { name, sha256: matches[0].sha }
+  }
+  return {
+    schema: 1,
+    repository,
+    tag: release.tag,
+    version: release.tag.slice(1),
+    commit: release.commit,
+    runtimeCommit: release.runtimeCommit,
+    notesUrl: release.notes,
+    windowsPublisherSha256: release.publisher,
+    assets,
+  }
 }

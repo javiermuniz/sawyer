@@ -37,6 +37,7 @@ mod provider_profile;
 mod session;
 mod system_prompt;
 mod tools;
+mod update;
 
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
@@ -230,10 +231,23 @@ async fn async_main() -> ExitCode {
     if worker {
         args.remove(0);
     }
+    if !worker {
+        update::cleanup_stale_binaries();
+    }
+    if !worker && args.first().map(String::as_str) == Some("update") {
+        let words = args.iter().map(String::as_str).collect::<Vec<_>>();
+        return match update::command(&words).await {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("sawyer: {error}");
+                ExitCode::from(2)
+            }
+        };
+    }
     if !worker
         && matches!(
             args.first().map(String::as_str),
-            Some("login" | "logout" | "auth" | "doctor" | "update" | "uninstall")
+            Some("login" | "logout" | "auth" | "doctor" | "uninstall")
         )
     {
         let words = args.iter().map(String::as_str).collect::<Vec<_>>();
@@ -1195,6 +1209,7 @@ async fn run(mut opts: Opts, setup: Option<modes::acp::server::Setup>) -> ExitCo
         subagent_manager,
         skills,
         enable_skill_commands: settings.enable_skill_commands.unwrap_or(true),
+        check_for_updates: settings.check_for_updates,
         theme: settings.theme.clone(),
         join_mode,
         group_timeout,

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beta, checkBeta } from './beta.mjs'
 import { bootstrap, windowsSetup } from './installers.mjs'
-import { checkReleaseTarget, repository, stableFromMetadata } from './release.mjs'
+import { checkReleaseTarget, releaseMetadata, repository, stableFromMetadata } from './release.mjs'
 
 // Run on a trusted publishing machine, never inside the downloaded script.
 const gh = (...args) => execFileSync('gh', args, {
@@ -34,6 +34,9 @@ assert.equal(metadata.assets.length, files.length + evidence.length)
 assert.equal(api(`commits/${tag}`).sha, commit)
 assert.equal(readFileSync('dist/install.sh', 'utf8'), bootstrap(release))
 assert.equal(readFileSync('dist/setup.ps1', 'utf8'), windowsSetup(release))
+if (process.env.SITE_MODE === 'stable') {
+  assert.equal(readFileSync('dist/release.json', 'utf8'), JSON.stringify(releaseMetadata(release), null, 2) + '\n')
+}
 const folder = mkdtempSync(join(tmpdir(), 'sawyer-downloads-'))
 try {
   for (const { name, sha } of [...files, ...evidence]) {

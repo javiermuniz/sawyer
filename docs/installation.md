@@ -16,7 +16,7 @@ curl -fsSL https://sawyer.build/install.sh | bash
 This executes code from `sawyer.build`. To inspect it first, save the script and read it before running `bash install.sh`.
 The website pins one release and its checked archive hashes. This can be a labeled beta. The script checks the archive before extraction. On macOS, it also checks the Developer ID signature and notarization.
 
-This installs a manual copy at `~/.local/bin/sawyer` without a receipt. It does not edit PATH or replace regular files. If necessary, run `export PATH="$HOME/.local/bin:$PATH"`. Check `sawyer --version` before you run `sawyer login`.
+This installs a standalone copy at `~/.local/bin/sawyer`. Stable installs also write an adjacent `.sawyer-install.json` receipt so `sawyer update` can update the binary in place. It does not edit PATH or replace regular files. If necessary, run `export PATH="$HOME/.local/bin:$PATH"`. Check `sawyer --version` before you run `sawyer login`.
 
 If a user-owned macOS link points to an app's `Contents/MacOS/sawyer`, the installer displays the target. Check that the app does not need this link. Type `y` or `yes` in the terminal to replace only the link. The app executable stays in place. Press Enter to cancel. Without a terminal, the installer refuses to replace the link. It also refuses unrelated links and managed installations.
 
@@ -74,7 +74,27 @@ If Windows blocks execution, stop. Do not disable SmartScreen or change policy.
 
 ## Updates, rollback, and removal
 
-There is no automatic update. A pin selects one version until the next explicit change.
+Standalone installations support in-place updates directly from the CLI:
+
+```sh
+sawyer update --check
+sawyer update
+```
+
+`sawyer update` reads `https://sawyer.build/release.json` for the latest reviewed stable release.
+It downloads the archive from GitHub Releases and checks its SHA-256 hash.
+Before replacement, it checks the platform signature and runs `--version` on the staged executable.
+macOS checks the Apple Developer ID signature and notarization.
+Windows checks the Authenticode publisher, timestamp, and certificate fingerprint.
+Linux uses the dual-source SHA-256 check and runs `gh release verify-asset` when `gh` is logged in.
+`sawyer update` adopts existing receiptless quick installs at `~/.local/bin/sawyer` or `%LOCALAPPDATA%\Sawyer\bin\sawyer.exe`.
+It refuses Homebrew, WinGet, Cargo, bundled apps, managed host sessions, and source checkouts without changing files.
+
+In interactive mode, standalone installs check `https://sawyer.build/release.json` once every 24 hours.
+If a newer release exists, Sawyer shows a muted notice at startup.
+To disable this check, set `SAWYER_NO_UPDATE_CHECK=1` or `"checkForUpdates": false` in settings.
+
+There is no automatic background binary replacement. A version stays active until you run `sawyer update` or an explicit installer command.
 `update` selects the latest stable version. It does not downgrade without a tag.
 `rollback` downloads and checks the previous version again. It needs network access and the previous release.
 On Windows, use the pin for the destination version. Close running copies before replacement.

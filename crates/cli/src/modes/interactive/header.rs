@@ -70,6 +70,7 @@ pub struct Header {
     pub source: String,
     pub model: String,
     pub directory: String,
+    pub update_notice: Option<String>,
 }
 
 impl Header {
@@ -83,12 +84,15 @@ impl Header {
         let muted = Style::default()
             .fg(theme::MUTED)
             .add_modifier(Modifier::DIM);
-        let metadata = [
+        let mut metadata: Vec<(&str, Style)> = vec![
             (concat!("Sawyer ", env!("CARGO_PKG_VERSION")), title),
             (self.source.as_str(), muted),
             (self.model.as_str(), muted),
             (self.directory.as_str(), muted),
         ];
+        if let Some(notice) = self.update_notice.as_deref() {
+            metadata.push((notice, muted));
+        }
         let wide = width >= WIDE_WIDTH;
         let mut rows = if wide {
             icon(palette)
@@ -144,5 +148,29 @@ fn warning(width: usize, out: &mut Vec<Line<'static>>) {
     for (i, row) in rows.into_iter().enumerate() {
         let prefix = if i == 0 { first } else { rest };
         out.push(Line::styled(format!("{pad}{prefix}{row}"), style));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn renders_optional_update_notice_in_header() {
+        let palette = &theme::palette().header;
+        let header = Header {
+            source: "local".into(),
+            model: "fixture".into(),
+            directory: "/tmp/work".into(),
+            update_notice: Some("Update available: v0.3.0 -> v0.3.1 (run sawyer update)".into()),
+        };
+        let mut lines = Vec::new();
+        header.render(100, palette, &mut lines);
+        let rendered: String = lines
+            .iter()
+            .map(|line| line.to_string())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(rendered.contains("Update available: v0.3.0 -> v0.3.1 (run sawyer update)"));
     }
 }
