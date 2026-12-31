@@ -92,6 +92,7 @@ pub(crate) fn reconcile(
             .flatten()?;
         let path = location::image_path(&root.join(&folder), &job.id.0);
         let body = report(&view.checkpoint, None, &path)?;
+        let notification = child_report::group(1, |_, out| out.push_str(&body));
         let state = match terminal_of(&view.checkpoint) {
             Some(Terminal::Cancelled) => sawyer_runtime::protocol::JobState::Cancelled,
             Some(Terminal::Failed(_)) => {
@@ -99,7 +100,7 @@ pub(crate) fn reconcile(
             }
             _ => sawyer_runtime::protocol::JobState::Completed { error: false },
         };
-        Some((state, body))
+        Some((state, notification))
     })?;
     Ok(recovered)
 }

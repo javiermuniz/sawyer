@@ -56,7 +56,7 @@ impl HeldListing {
     /// Unapplied reports are already authorized. They are separate from the
     /// controls for which the person must choose send or drop.
     pub fn pending_child_result_count(&self) -> usize {
-        sawyer_runtime_session::child_record::pending_reports(&self.0.checkpoint).len()
+        history::pending_child_result_count(&self.0.checkpoint)
     }
 
     pub fn count(&self) -> usize {

@@ -7,6 +7,54 @@ use sawyer_runtime::records::Record;
 #[derive(Clone)]
 pub struct SessionHistory(pub(crate) Arc<Checkpoint>);
 
+/// Return whether a pending job observation belongs to a completed or cancelled
+/// `agent` job (or a grouped `agent` batch). Interrupted recovery notices and
+/// non-agent background jobs stay in `cp.controls` for the model, but are not
+/// counted as pending subagent results.
+pub(super) fn is_pending_agent_job_observation(
+    cp: &Checkpoint,
+    control: &sawyer_runtime::protocol::ControlRecord,
+) -> bool {
+    if control.closed || control.applied || !sawyer_runtime::protocol::is_job_observation(control) {
+        return false;
+    }
+    let Some(suffix) = control
+        .id
+        .0
+        .strip_prefix(sawyer_runtime::protocol::JOB_RECEIPT_PREFIX)
+    else {
+        return false;
+    };
+    if let Some(job) = cp.jobs.iter().find(|job| job.id.0 == suffix) {
+        return job.tool_name == "agent" && !matches!(job.state, JobState::Interrupted);
+    }
+    suffix.starts_with("batch_")
+}
+
+/// Pending child report bodies in admission order.
+pub(super) fn pending_child_report_bodies(cp: &Checkpoint) -> impl Iterator<Item = &str> {
+    let reports = sawyer_runtime_session::child_record::pending_reports(cp);
+    cp.controls.iter().filter_map(move |control| {
+        let is_legacy_child = reports.contains(&control.id);
+        let is_agent_job = is_pending_agent_job_observation(cp, control);
+        if !is_legacy_child && !is_agent_job {
+            return None;
+        }
+        let ControlKind::Observation(message) = &control.kind else {
+            return None;
+        };
+        match message.content.as_slice() {
+            [Content::Text(text)] => Some(text.as_str()),
+            _ => None,
+        }
+    })
+}
+
+/// Count of pending child reports in `cp`.
+pub(super) fn pending_child_result_count(cp: &Checkpoint) -> usize {
+    pending_child_report_bodies(cp).count()
+}
+
 impl SessionHistory {
     fn parts(&self) -> [&[Record<Message>]; 3] {
         let context = self.0.context.as_ref();
@@ -18,23 +66,7 @@ impl SessionHistory {
 
     /// Full report bodies in admission order, borrowed from this image.
     pub fn pending_child_reports(&self) -> impl Iterator<Item = &str> {
-        let reports = sawyer_runtime_session::child_record::pending_reports(&self.0);
-        self.0.controls.iter().filter_map(move |control| {
-            let is_legacy_child = reports.contains(&control.id);
-            let is_pending_job = !control.closed
-                && !control.applied
-                && sawyer_runtime::protocol::is_job_observation(control);
-            if !is_legacy_child && !is_pending_job {
-                return None;
-            }
-            let ControlKind::Observation(message) = &control.kind else {
-                return None;
-            };
-            match message.content.as_slice() {
-                [Content::Text(text)] => Some(text.as_str()),
-                _ => None,
-            }
-        })
+        pending_child_report_bodies(&self.0)
     }
 
     /// Number of visible messages, without decoding their bodies.
@@ -243,5 +275,63 @@ mod tests {
                 .collect::<Vec<_>>();
             assert_eq!(messages, expected);
         }
+    }
+
+    #[test]
+    fn pending_child_reports_counts_completed_agent_jobs_only() {
+        let mut cp = Checkpoint::new(
+            Id("history".into()),
+            "scope".into(),
+            vec![],
+            Limits::default(),
+        );
+        for (id, short_id, call_id, tool_name, label) in [
+            ("agent-done", "j1", "call-1", "agent", "done"),
+            ("agent-interrupted", "j2", "call-2", "agent", "interrupted"),
+            ("bash-done", "j3", "call-3", "bash", "echo hi"),
+        ] {
+            cp.jobs.push(JobRecord {
+                id: Id(id.into()),
+                short_id: short_id.into(),
+                call_id: Id(call_id.into()),
+                tool_name: tool_name.into(),
+                label: label.into(),
+                branch: 0,
+                round: 1,
+                state: JobState::Running,
+                metadata: serde_json::Value::Null,
+            });
+        }
+        for (id, state, text) in [
+            (
+                "agent-done",
+                JobState::Completed { error: false },
+                "<task-notification>child answer</task-notification>",
+            ),
+            (
+                "agent-interrupted",
+                JobState::Interrupted,
+                "Background job agent-interrupted (agent) was interrupted.",
+            ),
+            (
+                "bash-done",
+                JobState::Completed { error: false },
+                "Background job bash-done (bash) succeeded.",
+            ),
+        ] {
+            let control = cp
+                .prepare_job_completion(&Id(id.into()), state, Some(text.into()))
+                .unwrap()
+                .unwrap();
+            cp.admit(control, Durability::Volatile).unwrap();
+        }
+
+        let history = SessionHistory(Arc::new(cp.clone()));
+        let reports: Vec<_> = history.pending_child_reports().collect();
+        assert_eq!(
+            reports,
+            vec!["<task-notification>child answer</task-notification>"]
+        );
+        assert_eq!(pending_child_result_count(&cp), 1);
     }
 }

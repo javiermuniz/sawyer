@@ -391,8 +391,7 @@ impl Composition {
             return Err(Error::Input("settlement changed held inputs"));
         }
         let report = OpenReport {
-            pending_child_result_count: sawyer_runtime_session::child_record::pending_reports(&cp)
-                .len(),
+            pending_child_result_count: history::pending_child_result_count(&cp),
             unknown: unknown_tools(&cp),
         };
         if cp.owner_active || !matches!(cp.phase, Phase::Terminal(_)) {

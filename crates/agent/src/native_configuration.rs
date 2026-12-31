@@ -516,7 +516,7 @@ pub mod fixtures {
                 system: Arc::from("you are sawyer"),
                 tools,
                 tool_mode: ToolExecutionMode::Parallel,
-                job_timeout: Some(sawyer_runtime_host::controller::DEFAULT_JOB_TIMEOUT),
+                job_timeout: None,
                 jobs: None,
                 compaction: None,
                 skills: None,
