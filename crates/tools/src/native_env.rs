@@ -78,7 +78,12 @@ fn filter_tool_env(command: &mut std::process::Command, active: Option<&str>, sh
     if !shell && active.is_none() && names.is_none() {
         return;
     }
-    for name in ["OPENAI_API_KEY", "OPENROUTER_API_KEY", "ANTHROPIC_API_KEY"] {
+    for name in [
+        "OPENAI_API_KEY",
+        "OPENROUTER_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "XAI_API_KEY",
+    ] {
         command.env_remove(name);
     }
     if let Ok(name) = std::env::var("SAWYER_MCP_TOKEN_ENV") {

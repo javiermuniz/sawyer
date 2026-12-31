@@ -551,6 +551,13 @@ fn draw_composer_border(frame: &mut Frame, app: Option<&App>, area: Rect, top: b
                 if app.model.provider == "chatgpt" && app.model.base_url == "https://api.openai.com"
                 {
                     format!("Using ChatGPT plan · {} · Manage usage: https://chatgpt.com/settings/usage",app.model.id)
+                } else if app.model.provider == "grok"
+                    && app.model.base_url == "https://cli-chat-proxy.grok.com"
+                {
+                    format!(
+                        "Using Grok subscription · {} · Manage usage: https://grok.com/?_s=usage",
+                        app.model.id
+                    )
                 } else {
                     app.model.id.clone()
                 },
@@ -3244,6 +3251,13 @@ fn draw_model_preview(frame: &mut Frame, area: Rect, model: &Model, is_active: b
         lines.push(preview_line(
             Some("Manage usage"),
             "https://chatgpt.com/settings/usage",
+        ));
+    }
+    if model.provider == "grok" && model.base_url == "https://cli-chat-proxy.grok.com" {
+        lines.push(preview_line(None, "Using Grok subscription"));
+        lines.push(preview_line(
+            Some("Manage usage"),
+            "https://grok.com/?_s=usage",
         ));
     }
     lines.push(preview_line(

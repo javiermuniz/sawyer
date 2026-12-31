@@ -48,6 +48,7 @@ fn platform_shell_does_not_inherit_mcp_or_provider_credentials() {
         .env("OPENAI_API_KEY", "private-openai")
         .env("OPENROUTER_API_KEY", "private-openrouter")
         .env("ANTHROPIC_API_KEY", "private-anthropic")
+        .env("XAI_API_KEY", "private-xai")
         .env("KEEP_ME", "visible-marker")
         .arg("--mcp-config")
         .arg(extra)
