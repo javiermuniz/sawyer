@@ -16,7 +16,7 @@ sawyer/
     gitdir/             # git directory helpers
     membench/           # session memory benchmarks
     skills/             # Agent Skills discovery and prompt loading
-    subagents/          # foreground, background, and worktree subagents
+    subagents/          # background and worktree subagents
     tools/              # built-in shell, file, search, and user tools
   docs/
     ACP.md              # Editor setup and host API
@@ -183,27 +183,33 @@ Sawyer discovers Agent Skills (`SKILL.md` directories) from `~/.sawyer/skills`, 
 
 If a project ancestor and the global settings specify the same skill directory with the same rules, Sawyer scans it once. The project entry keeps its priority. This does not change explicit `--skill` arguments.
 
-Sawyer supports built-in subagents and custom Markdown subagent definitions in `.sawyer/agents/*.md`. Subagents can run in the foreground or background with persisted child sessions. A subagent can also use `isolation: "worktree"` to work in an isolated git worktree.
+Sawyer supports built-in subagents and custom Markdown subagent definitions in `.sawyer/agents/*.md`. The `agent` tool always runs asynchronously with persisted child sessions. Parallel `agent` calls from one turn batch their completions into one notification. A subagent can also use `isolation: "worktree"` to work in an isolated git worktree.
 
-## Background commands
+## Background jobs
 
-In the terminal, ask Sawyer to run a build in the background. During a foreground command, press `Ctrl+B` to release the wait. The same process continues. If several commands run, the shortcut selects the most recent eligible command.
+Sawyer tools run with one of three lifecycle behaviors:
 
-- `/tasks` lists commands and subagents. The footer shows the number of running commands.
+- **Async (default):** `bash`, `read_only_bash`, `ask_user`, and MCP tools. When called synchronously, the tool blocks until `--job-timeout` (default 30 seconds). If it is still running at that limit, the runtime moves it to the background and returns a job ID. With `run_in_background: true`, it starts in the background immediately.
+- **AlwaysAsync:** `agent`. It always starts in the background immediately without `run_in_background`.
+- **Sync:** `read`, `write`, `edit`, `ls`, `find`, `grep`, `exec`, `present_plan`, and `steer_subagent`. Sync tools block until they finish or hit their timeout. `exec` keeps its own script timeout.
+
+Pass `--job-timeout <SECS>` or set `"jobTimeoutSeconds"` in settings to change the foreground time limit. During a foreground async call in the terminal, press `Ctrl+B` to move it to the background manually. If several commands run, the shortcut selects the most recent eligible command.
+
+When `ask_user` moves to the background or starts with `run_in_background: true`, the question stays visible in the UI. The agent can continue independent work until you answer.
+
+- `/tasks` lists running jobs and subagents. The footer shows the number of running jobs.
 - `/tasks <id>` shows the output tail or subagent result.
-- `/tasks stop <id>` requests cancellation. Stop on the foreground turn does not cancel commands already in the background.
-
-In terminal and ACP sessions, `bash` accepts either `run_in_background: true` or `yield_time_ms`. The first returns a job ID after launch. The second waits up to the specified number of milliseconds before returning an ID. Without either option, the call waits for completion. The `timeout` in seconds stops the command, including after handoff. A job ID does not indicate success.
+- `/tasks stop <id>` requests cancellation. Stopping the foreground turn does not cancel jobs already in the background.
 
 `manage_job` accepts `list`, `status`, `output`, and `cancel`. Supply `job_id` except for `list`. Use `tail_lines` for output. Cancellation waits at most five seconds for an exit. The output tail and automatic completion notice use the Bash limits of 2,000 lines and 50 KB. There is no full log file.
 
-When a command finishes, Sawyer delivers its output automatically and the terminal can resume an idle agent. A terminal result from `output` or `cancel` consumes a pending notice. A status check does not. Stop suppresses automatic restart for current jobs. [ACP](ACP.md#background-commands) waits for a new prompt when idle.
+When a job finishes, Sawyer delivers its output automatically. In the terminal, a completed job can resume an idle agent. A terminal result from `output` or `cancel` consumes a pending notice. A status check does not. Stop suppresses automatic restart for current jobs. [ACP](ACP.md#background-jobs) delivers grouped `agent` completions inside `session/prompt` and holds other idle job results for the next prompt.
 
-A session has four background slots. A timed foreground wait reserves a slot. Sawyer retains up to 32 reported commands in memory. Commands share the working directory. Avoid concurrent changes to the same files. Use a command that stays in the foreground of its shell, without `&`.
+A session has four background slots. Excess jobs queue until a slot opens. Sawyer retains up to 32 reported jobs in memory. Commands share the working directory. Avoid concurrent changes to the same files. Use a command that stays in the foreground of its shell, without `&`.
 
-On exit or session reset, Sawyer requests cancellation and waits for its background commands. A crash can leave processes running. On reopen, Sawyer reports an interrupted job with an unknown outcome. It does not restart the command or the agent. Check the workspace before retrying.
+In print and JSON modes, Sawyer drains active background jobs before exiting. On exit or session reset, Sawyer requests cancellation and waits briefly for active jobs. A crash can leave processes running. On reopen, Sawyer recovers finished `agent` children and reports unfinished jobs as interrupted with an unknown outcome. Check the workspace before retrying.
 
-If you select tools explicitly, include both `bash` and `manage_job`. Print and JSON runs, plan mode, read-only Bash, child agents, and scripts do not support background commands.
+If you select tools explicitly, include `manage_job` alongside async tools such as `bash` or `agent`. Plan mode, child agents, and `exec` scripts do not start background shell jobs.
 
 ## Code mode (experimental)
 

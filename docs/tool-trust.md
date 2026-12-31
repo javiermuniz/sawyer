@@ -45,8 +45,8 @@ JavaScript has no direct environment access. Nested tool calls still use the ava
 
 - **Configured MCP tools:** Only the launcher can permit remote tools in Plan mode. It must list them under the server's `planTools` in `SAWYER_MCP_CONFIG`.
   A tool name or server annotation cannot grant this permission. Check the implementation before granting access.
-- **Subagents:** Exclude `Agent` for reviews that must not change files. A child can have write tools in plan mode.
-  `--tools Agent` alone does not limit the child to research. A Git worktree separates changes, not permissions.
+- **Subagents:** Exclude `agent` for reviews that must not change files. A child can have write tools in plan mode.
+  `--tools agent` alone does not limit the child to research. A Git worktree separates changes, not permissions.
   A mode change does not stop existing work. Stop children and background jobs before review. Check their effects.
 
 ## Benchmarks

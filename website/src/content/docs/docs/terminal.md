@@ -35,9 +35,11 @@ Review each branch before you integrate its changes. Worktrees separate files, n
 
 ## Background work
 
-With `bash` and `manage_job` enabled, press `Ctrl+B` during a foreground command to continue without waiting.
-Use `/tasks` for status, `/tasks ID` for output and `/tasks stop ID` to request cancellation.
-Check results before you start dependent work. Print and JSON modes do not support background commands.
+Async tools such as `bash`, `ask_user`, and MCP tools move to the background automatically after `--job-timeout` (default 30 seconds).
+The `agent` tool always starts in the background.
+In the terminal, press `Ctrl+B` during a foreground command to move it to the background early.
+Use `/tasks` for status, `/tasks ID` for output, and `/tasks stop ID` to request cancellation.
+Check results before you start dependent work. Print and JSON modes drain active background jobs before exiting.
 
 ## Experimental code mode
 

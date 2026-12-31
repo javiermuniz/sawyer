@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0
+
+- Updated Sawyer Runtime to [0.7.0](https://github.com/javiermuniz/sawyer-runtime/tree/v0.7.0). The runtime adds native async tool dispatch, durable background jobs, and deferred completion delivery.
+- Added `--job-timeout <SECS>` and `jobTimeoutSeconds` (default 30 seconds). Synchronous `Async` tools (`bash`, `read_only_bash`, `ask_user`, and MCP tools) move to the background automatically at the limit. `Sync` tools (`read`, `write`, `edit`, `ls`, `find`, `grep`, `exec`, `present_plan`, and `steer_subagent`) block until completion or timeout.
+- Renamed the `Agent` tool to `agent` and made it `AlwaysAsync`. Parallel `agent` calls from one turn batch their completions into one notification.
+- Removed `get_subagent_result`. Use `manage_job` (`list`, `status`, `output`, `cancel`) for all background jobs and subagents.
+- Allowed `ask_user` to run asynchronously so the agent can continue independent work while the question stays visible in the UI.
+- Drained active background jobs before exit in print and JSON modes. ACP delivers grouped `agent` completions inside `session/prompt`.
+- Recovered finished `agent` children and reported unfinished jobs as interrupted when reopening a crashed session.
+
 ## 0.2.5
 
 - Start typing in a new interactive session while Sawyer opens the session and discovers tools. If you press `Enter` early, Sawyer keeps your draft. Press `Enter` again after startup to send it.
