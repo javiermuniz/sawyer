@@ -30,13 +30,13 @@ For review, combine a narrow tool list with `--read-only-bash`. Approval does no
 
 On Linux, `--sandbox` requires functional `bwrap` and user namespaces. It starts the worker in a separate PID namespace with read-only host mounts. The workspace roots and session store remain writable. `/tmp` is private. Network access remains available for providers. This is write isolation, not a secret-reading barrier. Choose narrow writable roots. It does not sandbox a remote HTTP MCP server. If setup fails, Sawyer does not retry without restrictions.
 
-## Background commands
+## Background jobs
 
-A session in agent mode can use `bash` and `manage_job` for [background commands](reference.md#background-commands). Each call follows the usual permission rules. A successful launch closes the Bash call. The process belongs to the session, not to the prompt. `session/cancel` cancels the active run, not a command already in the background. Closing the session stops its commands. If a background command is pending, `regenerate` refuses the retry. Wait for the command or stop it before retrying.
+A session in agent mode runs async tools (`bash`, `ask_user`, MCP tools) and always-async `agent` calls as [background jobs](reference.md#background-jobs) with `manage_job`. Each call follows the usual permission rules. When a tool hands off to the background, its tool call closes with a job ID. The job belongs to the session, not to the prompt. `session/cancel` cancels the active run, not a job already in the background. Closing the session stops its jobs. If a background job is pending, `regenerate` refuses the retry. Wait for the job or stop it before retrying.
 
 A negotiated host receives `background_job` events through `_dev.sawyer/event`. The event has `jobId`, `status`, and `summary`. Status starts at `running` and ends at `succeeded`, `failed`, `cancelled`, `timed_out`, or `interrupted`. Treat the summary as untrusted tool data. Use `jobId` for correlation. An idle event has no active run or request ID.
 
-A completion does not reopen a tool call or start a prompt. The next model request can receive the result unless a tool already collected it. Standard editors can use the same tools without host events.
+Grouped `agent` completions deliver within the active `session/prompt`. Other idle job completions do not reopen a tool call or start a prompt. The next model request receives the result unless `manage_job` already collected it. Standard editors can use the same tools without host events.
 
 ## MCP servers
 
