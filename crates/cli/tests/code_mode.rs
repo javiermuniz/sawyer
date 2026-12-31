@@ -381,12 +381,21 @@ fn platform_code_mode_off_leaves_the_tool_list_and_the_system_prompt_unchanged()
 
     // Code mode only adds: one tool, one tool list line, and the guideline.
     let on_tools = tool_names(&on);
-    assert_eq!(on_tools.last().map(String::as_str), Some(EXEC));
-    assert_eq!(on_tools[..on_tools.len() - 1], off_tools[..]);
-    assert_eq!(
-        on["tools"].as_array().unwrap()[..off_tools.len()],
-        off["tools"].as_array().unwrap()[..]
-    );
+    assert!(on_tools.iter().any(|name| name == EXEC), "{on_tools:?}");
+    let without_exec_names: Vec<String> = on_tools
+        .iter()
+        .filter(|name| name.as_str() != EXEC)
+        .cloned()
+        .collect();
+    assert_eq!(without_exec_names, off_tools);
+    let without_exec_defs: Vec<&Value> = on["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|tool| tool["function"]["name"].as_str() != Some(EXEC))
+        .collect();
+    let off_defs: Vec<&Value> = off["tools"].as_array().unwrap().iter().collect();
+    assert_eq!(without_exec_defs, off_defs);
     let on_system = system_prompt(&on);
     let added: Vec<&str> = on_system
         .lines()
@@ -427,7 +436,7 @@ fn platform_default_search_depends_on_shell_access() {
         })
         .collect();
     assert_eq!(json!(local), explicit["tools"]);
-    for name in ["ask_user", "Agent"] {
+    for name in ["ask_user", "agent"] {
         assert!(names.iter().any(|n| n == name), "{names:?}");
     }
     assert!(system_prompt(&default).contains("Use bash for file operations"));

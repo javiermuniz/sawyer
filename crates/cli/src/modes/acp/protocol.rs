@@ -235,8 +235,10 @@ impl<W: tokio::io::AsyncWrite + Unpin> Session<W> {
             };
             self.update(closed(&id, why)).await;
         }
-        self.callbacks.clear();
-        self.questions.clear();
+        self.callbacks
+            .retain(|_, cb| matches!(cb, Callback::Question(_)));
+        self.questions
+            .retain(|ticket, _| self.ask_broker.has_pending(ticket));
         let mut ids = std::mem::take(&mut self.steering_ids);
         self.run_id = None;
         ids.extend(self.request_id.take());
@@ -473,11 +475,11 @@ impl<W: tokio::io::AsyncWrite + Unpin> Session<W> {
         self.send(json!({"jsonrpc":"2.0","id":id,"method":"session/request_permission","params":{"sessionId":self.setup.session,"toolCall":call,"options":[{"optionId":"allow","name":"Allow once","kind":"allow_once"},{"optionId":"deny","name":"Deny","kind":"reject_once"}]}})).await;
     }
     pub(super) async fn question(&mut self, call: &str, key: &str, batch: &Value) {
-        if self.stop == "cancelled" || !self.streaming {
+        if self.stop == "cancelled" || self.stdin_closed {
             self.ask_broker.resolve(key, AskOutcome::Dismissed);
             return;
         }
-        if !self.ask_broker.has_pending(key) {
+        if !self.ask_broker.has_pending(key) || self.questions.contains_key(key) {
             return;
         }
         let qs = batch["questions"].as_array().cloned().unwrap_or_default();
@@ -697,8 +699,7 @@ impl<W: tokio::io::AsyncWrite + Unpin> Session<W> {
             }) => {
                 self.questions
                     .retain(|ticket, _| self.ask_broker.has_pending(ticket));
-                if self.streaming
-                    && !self.questions.is_empty()
+                if !self.questions.is_empty()
                     && images.is_none()
                     && !self
                         .setup
@@ -730,7 +731,12 @@ impl<W: tokio::io::AsyncWrite + Unpin> Session<W> {
                         }
                     };
                     self.answer(&key, &answer);
-                    self.steering_ids.extend(id);
+                    if self.streaming {
+                        self.steering_ids.extend(id);
+                    } else if let Some(id) = id {
+                        self.send(server::result(&id, json!({"stopReason":"end_turn"})))
+                            .await;
+                    }
                     return None;
                 }
                 if !self.streaming && images.is_none() {

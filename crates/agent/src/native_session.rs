@@ -303,8 +303,9 @@ impl SelectedPlan {
             folder,
         });
         if let Some(location) = &location {
-            recovery.pending_child_result_count +=
-                child_recovery::reconcile(root, location, &composition, run)?;
+            let _ = child_recovery::reconcile(root, location, &composition, run)?;
+            recovery.pending_child_result_count =
+                composition.idle_history()?.pending_child_reports().count();
         }
         Ok(OpenedSession {
             id: header.id,

@@ -294,7 +294,7 @@ impl Run {
         // read-only view.
         let names = [false, true].map(|plan| -> BTreeSet<String> {
             let list = process.list(plan, env.clone());
-            let names = list.tools.iter().map(|(tool, _)| tool.definition().name);
+            let names = list.tools.iter().map(|reg| reg.tool.definition().name);
             names.collect()
         });
         let session = open_session(directory.path()).await;

@@ -250,13 +250,16 @@ impl RecordSink for ForegroundRecordSink<'_> {
             match state.records.get_mut(&self.id) {
                 Some(rec) => {
                     f(rec);
-                    (notify && self.on_update.is_some()).then(|| rec.clone())
+                    notify.then(|| rec.clone())
                 }
                 None => None,
             }
         };
-        if let (Some(tx), Some(snap)) = (&self.on_update, snapshot) {
-            let _ = tx.unbounded_send(progress_result(&snap));
+        if let Some(snap) = snapshot {
+            if let Some(tx) = &self.on_update {
+                let _ = tx.unbounded_send(progress_result(&snap));
+            }
+            self.manager.fire_on_progress(snap);
         }
     }
 }
@@ -539,6 +542,31 @@ impl SubagentManager {
         .await
     }
 
+    /// Spawn a sub-agent under a runtime-allocated job ID and run to completion,
+    /// streaming progress updates to both `on_update` and `on_progress`.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn spawn_for_job(
+        &self,
+        job_id: Option<&str>,
+        agent_type: &str,
+        description: &str,
+        prompt: &str,
+        params: SpawnParams,
+        signal: Option<AbortSignal>,
+        on_update: Option<ToolProgressSender>,
+    ) -> Result<SubagentRecord, SubagentError> {
+        self.run_spawn_with_id(
+            job_id,
+            agent_type,
+            description,
+            prompt,
+            params,
+            signal,
+            on_update,
+        )
+        .await
+    }
+
     /// Return `(name, description)` pairs for all available agent types.
     pub fn type_listing(&self) -> Vec<(String, String)> {
         self.registry
@@ -561,15 +589,49 @@ impl SubagentManager {
         signal: Option<AbortSignal>,
         on_update: Option<ToolProgressSender>,
     ) -> Result<SubagentRecord, SubagentError> {
+        self.run_spawn_with_id(
+            None,
+            agent_type,
+            description,
+            prompt,
+            params,
+            signal,
+            on_update,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn run_spawn_with_id(
+        &self,
+        preferred_id: Option<&str>,
+        agent_type: &str,
+        description: &str,
+        prompt: &str,
+        params: SpawnParams,
+        signal: Option<AbortSignal>,
+        on_update: Option<ToolProgressSender>,
+    ) -> Result<SubagentRecord, SubagentError> {
         let Prepared {
             id,
             session,
             spec,
             worktree,
         } = self
-            .prepare(agent_type, description, prompt, params, signal, false)
+            .prepare_with_id(
+                preferred_id,
+                agent_type,
+                description,
+                prompt,
+                params,
+                signal,
+                false,
+            )
             .await?;
 
+        if let Some(snap) = self.get_record_snapshot(&id) {
+            self.fire_on_progress(snap);
+        }
         let mut sink = ForegroundRecordSink {
             manager: self,
             id: id.clone(),
@@ -579,8 +641,11 @@ impl SubagentManager {
         self.finalize_isolation(&id, &worktree, None).await;
         self.close_child(&id, session, 0);
 
-        self.get_record_snapshot(&id)
-            .ok_or(SubagentError::NotFound(id))
+        let final_rec = self
+            .get_record_snapshot(&id)
+            .ok_or_else(|| SubagentError::NotFound(id.clone()))?;
+        self.fire_on_progress(final_rec.clone());
+        Ok(final_rec)
     }
 
     /// Spawn a sub-agent in the background and return its id immediately.
@@ -821,6 +886,29 @@ impl SubagentManager {
         signal: Option<AbortSignal>,
         background: bool,
     ) -> Result<Prepared, SubagentError> {
+        self.prepare_with_id(
+            None,
+            agent_type,
+            description,
+            prompt,
+            params,
+            signal,
+            background,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn prepare_with_id(
+        &self,
+        preferred_id: Option<&str>,
+        agent_type: &str,
+        description: &str,
+        prompt: &str,
+        params: SpawnParams,
+        signal: Option<AbortSignal>,
+        background: bool,
+    ) -> Result<Prepared, SubagentError> {
         let resolved = self.resolve_spawn(agent_type, &params)?;
 
         // Fail before creating a worktree, child session, or manager record if
@@ -830,7 +918,7 @@ impl SubagentManager {
             .task_prompt(resolved.invocation_snapshot.inherit_context, prompt)?;
 
         let limits = child_limits(resolved.soft_max_turns, self.grace_turns)?;
-        let id = new_id();
+        let id = preferred_id.map(str::to_owned).unwrap_or_else(new_id);
 
         // Create any isolation worktree before computing tools and prompt so
         // everything builds once against the final run directory.

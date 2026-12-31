@@ -80,7 +80,7 @@ fn prepare_report(
 }
 
 impl Composition {
-    fn child_operations(&self) -> &ChildContinuations {
+    pub(super) fn child_operations(&self) -> &ChildContinuations {
         self.0
             .children
             .get_or_init(|| self.0.runtime.child_continuations())

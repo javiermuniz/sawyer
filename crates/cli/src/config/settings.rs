@@ -42,6 +42,9 @@ pub struct Settings {
     /// waits for its remaining members after the first one finishes before
     /// delivering the finished ones and re-batching the rest. Absent ⇒ 120.
     pub subagent_group_timeout_secs: Option<u64>,
+    /// Foreground time limit in seconds for tools and background jobs
+    /// (`jobTimeoutSeconds`). Absent ⇒ 30. `--job-timeout` overrides this value.
+    pub job_timeout_seconds: Option<u64>,
     /// Allow-set for caller-supplied sub-agent models (`enabledModels`).
     ///
     /// Each entry is an exact `provider/id`, a bare `id`, or a glob (`*` or `?`,
@@ -99,6 +102,7 @@ impl Settings {
             subagent_group_timeout_secs: project
                 .subagent_group_timeout_secs
                 .or(self.subagent_group_timeout_secs),
+            job_timeout_seconds: project.job_timeout_seconds.or(self.job_timeout_seconds),
             // Array field: project replaces the global list instead of merging.
             enabled_models: project.enabled_models.or(self.enabled_models),
             theme: project.theme.or(self.theme),

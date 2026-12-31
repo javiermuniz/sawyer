@@ -42,6 +42,10 @@ impl AgentTool for LsTool {
         "ls"
     }
 
+    fn behavior(&self) -> crate::ToolBehavior {
+        crate::ToolBehavior::Sync
+    }
+
     fn abort_by_drop(&self) -> bool {
         true
     }

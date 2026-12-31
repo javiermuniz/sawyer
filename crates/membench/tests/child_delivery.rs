@@ -145,6 +145,8 @@ fn platform_recover_64_child_transcripts() {
                 system: "fixture".into(),
                 skills: None,
                 tool_mode: ToolExecutionMode::Parallel,
+                job_timeout: None,
+                jobs: None,
                 compaction: None,
             },
             clock,

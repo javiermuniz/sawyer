@@ -105,6 +105,8 @@ fn inputs(provider: Arc<Capture>) -> NativeControllerInputs {
         system: Arc::from("system"),
         tools: NativeTools::none(),
         tool_mode: ToolExecutionMode::Parallel,
+        job_timeout: None,
+        jobs: None,
         compaction: None,
         skills: None,
     }
@@ -512,7 +514,7 @@ fn selected_tool_order_modes_and_fixed_clock_reach_real_dispatch() {
                 ("a".into(), ToolExecutionMode::Sequential)
             ]
         );
-        selected.tools = NativeTools::fixed(bound).unwrap();
+        selected.tools = NativeTools::fixed(bound.into_iter().map(Into::into).collect()).unwrap();
         let config = configuration(
             selected,
             Arc::new(|| 71),

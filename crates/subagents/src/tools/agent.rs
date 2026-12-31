@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 
 use sawyer_agent::AgentToolResult;
 use sawyer_ai::{AbortSignal, ThinkingLevel};
-use sawyer_tools::{AgentTool, ToolError, ToolProgressSender};
+use sawyer_tools::{AgentTool, NestedCalls, ToolBehavior, ToolError, ToolProgressSender};
 
 use crate::config::IsolationMode;
 use crate::invocation::SpawnParams;
@@ -50,9 +50,6 @@ struct AgentArgs {
     max_turns: Option<usize>,
     #[serde(default)]
     isolated: Option<bool>,
-    /// Runs detached, returns an id immediately, and notifies on completion.
-    #[serde(default)]
-    run_in_background: Option<bool>,
     /// Resumes a prior sub-agent by id, continuing its conversation with `prompt`.
     #[serde(default)]
     resume: Option<String>,
@@ -67,11 +64,22 @@ struct AgentArgs {
 #[async_trait]
 impl AgentTool for AgentLaunchTool {
     fn name(&self) -> &str {
-        "Agent"
+        crate::tool_names::AGENT
     }
 
     fn label(&self) -> &str {
-        "Agent"
+        crate::tool_names::AGENT
+    }
+
+    fn behavior(&self) -> ToolBehavior {
+        ToolBehavior::AlwaysAsync
+    }
+
+    fn label_for(&self, args: &Value) -> Option<String> {
+        args.get("description")
+            .and_then(Value::as_str)
+            .map(|s| s.chars().filter(|c| !c.is_control()).take(120).collect())
+            .filter(|s: &String| !s.is_empty())
     }
 
     fn description(&self) -> &str {
@@ -89,7 +97,6 @@ impl AgentTool for AgentLaunchTool {
                 "thinking": { "type": "string", "description": "Thinking level: off, minimal, low, medium, high, xhigh." },
                 "max_turns": { "type": "number", "description": "Maximum agentic turns before wrapping up. Omit for the default.", "minimum": 1 },
                 "isolated": { "type": "boolean", "description": "If true, the agent gets only built-in tools (no extension tools)." },
-                "run_in_background": { "type": "boolean", "description": "If true, launch detached: returns an id immediately and notifies on completion. Poll with get_subagent_result." },
                 "resume": { "type": "string", "description": "Resume a previous sub-agent by its id, continuing from where it left off with this prompt." },
                 "inherit_context": { "type": "boolean", "description": "If true, fork the current conversation into the agent as starting context." },
                 "isolation": { "type": "string", "description": "Filesystem isolation: \"worktree\" runs the agent in a temporary git worktree." }
@@ -101,26 +108,52 @@ impl AgentTool for AgentLaunchTool {
 
     async fn execute(
         &self,
+        tool_call_id: &str,
+        args: Value,
+        signal: Option<AbortSignal>,
+        on_update: Option<ToolProgressSender>,
+    ) -> Result<AgentToolResult, ToolError> {
+        self.execute_for_job(tool_call_id, None, args, signal, on_update)
+            .await
+    }
+
+    async fn execute_with_job(
+        &self,
+        tool_call_id: &str,
+        job_id: Option<&str>,
+        args: Value,
+        signal: Option<AbortSignal>,
+        on_update: Option<ToolProgressSender>,
+        _calls: NestedCalls,
+    ) -> Result<AgentToolResult, ToolError> {
+        self.execute_for_job(tool_call_id, job_id, args, signal, on_update)
+            .await
+    }
+}
+
+impl AgentLaunchTool {
+    async fn execute_for_job(
+        &self,
         _tool_call_id: &str,
+        job_id: Option<&str>,
         args: Value,
         signal: Option<AbortSignal>,
         on_update: Option<ToolProgressSender>,
     ) -> Result<AgentToolResult, ToolError> {
         let args: AgentArgs = serde_json::from_value(args)
-            .map_err(|e| ToolError::new(format!("invalid Agent arguments: {e}")))?;
+            .map_err(|e| ToolError::new(format!("invalid agent arguments: {e}")))?;
 
         let params = SpawnParams {
             model: present(args.model.as_deref()).map(str::to_string),
             thinking: parse_thinking(args.thinking.as_deref()),
             max_turns: args.max_turns,
-            run_in_background: args.run_in_background,
+            run_in_background: None,
             inherit_context: args.inherit_context,
             isolated: args.isolated,
             isolation: parse_isolation(args.isolation.as_deref()),
         };
 
-        // Resume takes precedence: continue a prior child from its stored
-        // conversation plus this prompt (foreground; honors max_turns).
+        // Resume continues a prior child from its stored conversation.
         if let Some(resume_id) = present(args.resume.as_deref()) {
             let record = self
                 .manager
@@ -130,72 +163,27 @@ impl AgentTool for AgentLaunchTool {
             return Ok(final_result(&record));
         }
 
-        // Background: launch detached, return an id immediately.
-        let run_in_background = params.run_in_background.unwrap_or(false);
-        if run_in_background {
-            let id = self
-                .manager
-                .spawn_background(
-                    &args.subagent_type,
-                    &args.description,
-                    &args.prompt,
-                    params,
-                    signal,
-                )
-                .await
-                .map_err(|e| ToolError::new(e.to_string()))?;
-            return Ok(background_started(&id));
-        }
-
-        // Foreground: block this tool call until the child finishes.
-        let outcome = match on_update {
-            Some(tx) => {
-                self.manager
-                    .spawn_and_wait_streaming(
-                        &args.subagent_type,
-                        &args.description,
-                        &args.prompt,
-                        params,
-                        signal,
-                        tx,
-                    )
-                    .await
-            }
-            None => {
-                self.manager
-                    .spawn_and_wait(
-                        &args.subagent_type,
-                        &args.description,
-                        &args.prompt,
-                        params,
-                        signal,
-                    )
-                    .await
-            }
-        };
+        // Execute the child under the runtime job ID. Because `agent` is
+        // `AlwaysAsync`, the runtime backgrounds this call immediately, queues
+        // excess concurrency, and delivers completions automatically.
+        let outcome = self
+            .manager
+            .spawn_for_job(
+                job_id,
+                &args.subagent_type,
+                &args.description,
+                &args.prompt,
+                params,
+                signal,
+                on_update,
+            )
+            .await;
 
         match outcome {
             Ok(record) => Ok(final_result(&record)),
-            // No child launched (unknown agent type, invalid or disallowed
-            // caller model, or worktree creation error). Return a tool error so
-            // the parent sees the failure and can adjust instead of mistaking
-            // the message for a child answer.
             Err(error) => Err(ToolError::new(error.to_string())),
         }
     }
-}
-
-/// The result returned when a background spawn launches: a human-readable
-/// confirmation in `content` (what the parent model reads) plus a structured
-/// `details` marker the TUI uses to render the started-in-background state.
-fn background_started(id: &str) -> AgentToolResult {
-    let mut res = AgentToolResult::text(format!(
-        "Started agent {id} in the background. It will run to completion and you will be \
-         notified; call get_subagent_result with agent_id \"{id}\" to fetch the result (pass \
-         wait=true to block until it finishes), or steer_subagent to nudge it."
-    ));
-    res.details = json!({ "kind": "subagent", "status": "background", "id": id });
-    res
 }
 
 /// Delegation policy text shared between the `Agent` tool and system prompt.

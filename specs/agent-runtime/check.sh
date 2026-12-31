@@ -30,7 +30,7 @@ if [[ -n ${SAWYER_RUNTIME_DIR:-} ]]; then
   export SAWYER_SPECS_DIR="$scratch/sawyer/specs"
 fi
 source "../shared/agent-runtime/specs/check-lib.sh"
-case "$selected" in all|lane|branch_binding|store|composition|acp_controls|interactive_queue|child_delivery|manual_compaction|code_mode_calls|code_mode_display|plan_mode_api|standalone) ;; *) echo "unknown Sawyer model: $selected" >&2; exit 2;; esac
+case "$selected" in all|lane|branch_binding|store|composition|acp_controls|interactive_queue|child_delivery|manual_compaction|code_mode_calls|code_mode_display|plan_mode_api|async_ask|standalone) ;; *) echo "unknown Sawyer model: $selected" >&2; exit 2;; esac
 if [[ "$selected" == all || "$selected" == composition || "$selected" == acp_controls ]]; then
   bash specs/agent-runtime/check-acp-boundaries.sh
 fi
@@ -358,6 +358,28 @@ create_over_image initImageLaterSource NoCreateOverExistingImage
 SAWYER_STORE_CASES
 fi
 
+if [[ "$selected" == all || "$selected" == async_ask || "$selected" == standalone ]]; then
+  ask=specs/agent-runtime/async_ask.qnt
+  quint typecheck "$ask"
+  quint test "$ask" --main=async_ask_fixed --max-samples=1 | require_quint_tests
+  quint run "$ask" --main=async_ask_fixed --max-samples=20000 --max-steps=40 --seed=0x51a7 --invariant=Safe
+  while read -r variant invariant; do
+    quint test "$ask" --main="async_ask_$variant" --match=counterexampleTest --max-samples=1 | require_quint_tests
+    if output=$(quint run "$ask" --main="async_ask_$variant" --invariant="$invariant" --max-samples=20000 --max-steps=40 --seed=0x51a7 2>&1); then
+      echo "expected async_ask counterexample: $variant" >&2
+      exit 1
+    fi
+    if ! grep -q '^\[violation\]' <<< "$output"; then echo "$output" >&2; exit 1; fi
+  done <<'ASYNC_ASK_CASES'
+close_on_turn_end PendingAsksVisibleOrQueued
+overwrite_active PendingAsksVisibleOrQueued
+drop_on_modal PendingAsksVisibleOrQueued
+no_promote_on_close NormalModeHasNoQueuedAsks
+ASYNC_ASK_CASES
+  python3 ../shared/agent-runtime/specs/host/tlc_verify.py positive "$ask" \
+    --main=async_ask_fixed --backend=tlc --apalache-version=0.62.4 \
+    --tlc-config=../shared/agent-runtime/specs/host/tlc.json --init=init --invariant=Safe --verbosity=3
+fi
 if [[ "$selected" == all || "$selected" == standalone ]]; then
   for spec in specs/agent-runtime/*.qnt; do quint typecheck "$spec"; done
   jobs=specs/agent-runtime/background_jobs.qnt

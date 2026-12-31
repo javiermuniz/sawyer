@@ -68,7 +68,7 @@ pub(crate) fn tool_phase_verb(name: &str, args: &serde_json::Value) -> String {
             Some(skill) => format!("opening skill {skill}"),
             None => "opening skill".to_string(),
         },
-        ("Agent", _) => match str_arg("subagent_type") {
+        ("agent" | "Agent", _) => match str_arg("subagent_type") {
             Some(kind) => format!("running {kind} agent"),
             None => "running sub-agent".to_string(),
         },
@@ -173,7 +173,7 @@ pub(crate) fn format_tool_call(name: &str, args: &serde_json::Value, base: &Path
             }
         }),
         "open_skill" => sc("name").or_else(|| sc("skill")),
-        "Agent" => {
+        "agent" | "Agent" => {
             if let Some(resume) = sc("resume") {
                 match sc("description") {
                     Some(desc) => Some(format!("resume {resume}: {desc}")),

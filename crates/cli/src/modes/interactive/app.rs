@@ -693,6 +693,8 @@ pub struct App {
     pub staged_plan: Option<PendingPlan>,
     /// Shared `ask_user` rendezvous, attached by the shell after construction.
     pub ask_broker: Option<std::sync::Arc<AskBroker>>,
+    /// Queued `ask_user` batches waiting behind an active modal or open question.
+    pub pending_asks: std::collections::VecDeque<AskState>,
     pub editor: Editor,
     /// Current composer width, refreshed by the terminal shell after resize.
     pub composer_width: usize,
@@ -799,6 +801,7 @@ impl App {
             focused_subagent: None,
             staged_plan: None,
             ask_broker: None,
+            pending_asks: std::collections::VecDeque::new(),
             editor: Editor::default(),
             composer_width: 80,
             mode: Mode::Normal,
@@ -913,10 +916,19 @@ impl App {
     }
 
     /// Open the held-inputs modal for `list`.
+    /// Park any active ask at the front of the queue so it returns when the modal closes.
     pub(super) fn open_held(&mut self, list: &sawyer_agent::composition::HeldListing) {
         self.held_generation = self.held_generation.wrapping_add(1);
+        let dialog = super::held::HeldDialog::new(list, self.held_generation);
+        self.open_held_dialog(dialog);
+    }
+
+    pub(super) fn open_held_dialog(&mut self, dialog: super::held::HeldDialog) {
         self.has_held_inputs = true;
-        self.mode = Mode::Held(super::held::HeldDialog::new(list, self.held_generation));
+        let next = Mode::Held(dialog);
+        if let Mode::Ask(active) = std::mem::replace(&mut self.mode, next) {
+            self.pending_asks.push_front(*active);
+        }
     }
 
     /// Clear held-inputs state and leave [`Mode::Held`] if it is open.
@@ -924,6 +936,7 @@ impl App {
         self.has_held_inputs = false;
         if self.mode.is_held() {
             self.mode = Mode::Normal;
+            self.promote_pending_ask();
         }
     }
 
@@ -1152,6 +1165,7 @@ impl App {
             self.ctrl_c_armed = false;
         } else if self.is_compacting() {
             self.mode = Mode::Normal;
+            self.promote_pending_ask();
             return Action::CancelCompaction;
         }
         // Read-only overlays must never hide the active turn's interrupt.
@@ -1166,6 +1180,7 @@ impl App {
         {
             self.turn_aborted = true;
             self.mode = Mode::Normal;
+            self.promote_pending_ask();
             return Action::Abort;
         }
         match self.mode {
@@ -1459,6 +1474,7 @@ impl App {
         match key.code {
             KeyCode::Esc => {
                 self.mode = Mode::Normal;
+                self.promote_pending_ask();
                 Action::None
             }
             KeyCode::Up => {
@@ -1476,10 +1492,12 @@ impl App {
                     .get(self.model_pick.selected_index(matches.len()))
                     .map(|m| (*m).clone());
                 self.mode = Mode::Normal;
-                match chosen {
+                let action = match chosen {
                     Some(model) => self.apply_model(model),
                     None => Action::None,
-                }
+                };
+                self.promote_pending_ask();
+                action
             }
             KeyCode::Backspace => {
                 self.model_pick.backspace();
@@ -1689,6 +1707,7 @@ impl App {
         match key.code {
             KeyCode::Esc => {
                 self.mode = Mode::Normal;
+                self.promote_pending_ask();
                 Action::None
             }
             KeyCode::Up => {
@@ -1712,6 +1731,7 @@ impl App {
                         .map(|x| x.label.clone())
                 };
                 self.mode = Mode::Normal;
+                self.promote_pending_ask();
                 if let Some(l) = label {
                     self.editor.set_text(&l);
                 }
@@ -1778,10 +1798,12 @@ impl App {
         match key.code {
             KeyCode::Esc | KeyCode::Char('q') => {
                 self.mode = Mode::Normal;
+                self.promote_pending_ask();
                 Action::None
             }
             KeyCode::Char('c') if ctrl => {
                 self.mode = Mode::Normal;
+                self.promote_pending_ask();
                 Action::None
             }
             KeyCode::Up | KeyCode::Char('k') => {
@@ -1829,6 +1851,7 @@ impl App {
                         ActiveTask::Subagent(agent) => (agent.id.clone(), true),
                     });
                 self.mode = Mode::Normal;
+                self.promote_pending_ask();
                 match selected {
                     Some((id, is_subagent)) => Action::InspectTask { id, is_subagent },
                     None => Action::None,
@@ -1942,12 +1965,89 @@ impl App {
         Some(Action::None)
     }
 
-    /// Deliver an outcome to the blocked `ask_user` tool and tear down the panel.
+    /// Deliver an outcome to the blocked `ask_user` tool and advance to the next
+    /// queued question, if any.
     fn resolve_ask(&mut self, tool_call_id: &str, outcome: sawyer_tools::ask_user::AskOutcome) {
         if let Some(broker) = &self.ask_broker {
             broker.resolve(tool_call_id, outcome);
         }
         self.mode = Mode::Normal;
+        self.promote_pending_ask();
+    }
+
+    /// Open `state` in [`Mode::Ask`] if idle, or queue it in [`App::pending_asks`].
+    /// If an ask with the same `tool_call_id` is already tracked, update it in place.
+    fn open_or_queue_ask(&mut self, state: AskState) {
+        if let Mode::Ask(active) = &mut self.mode {
+            if active.tool_call_id == state.tool_call_id {
+                let capture = active.capture.take();
+                let mut next = state;
+                next.capture = capture;
+                **active = next;
+                return;
+            }
+        }
+        if let Some(existing) = self
+            .pending_asks
+            .iter_mut()
+            .find(|queued| queued.tool_call_id == state.tool_call_id)
+        {
+            let capture = existing.capture.take();
+            let mut next = state;
+            next.capture = capture;
+            *existing = next;
+            return;
+        }
+        if self.mode.is_normal() {
+            self.mode = Mode::Ask(Box::new(state));
+        } else {
+            self.pending_asks.push_back(state);
+        }
+    }
+
+    /// Handle a foreground or background `ask_user` opening through [`AskBroker`].
+    pub fn on_ask_opened(
+        &mut self,
+        id: String,
+        resolved: sawyer_tools::ask_user::ResolvedAskArgs,
+        raw_args: serde_json::Value,
+    ) {
+        let state = AskState::from_resolved(id, resolved, raw_args);
+        self.open_or_queue_ask(state);
+    }
+
+    /// Remove a cancelled `ask_user` batch from the open panel or pending queue.
+    pub fn on_ask_cancelled(&mut self, id: &str) {
+        if self
+            .mode
+            .ask()
+            .is_some_and(|state| state.tool_call_id == id)
+        {
+            self.mode = Mode::Normal;
+            self.promote_pending_ask();
+            return;
+        }
+        self.pending_asks.retain(|state| state.tool_call_id != id);
+    }
+
+    /// Show the next queued `ask_user` panel if the UI is back in [`Mode::Normal`].
+    pub fn promote_pending_ask(&mut self) {
+        if self.mode.is_normal() {
+            if let Some(next) = self.pending_asks.pop_front() {
+                self.mode = Mode::Ask(Box::new(next));
+            }
+        }
+    }
+
+    /// Dismiss all open and queued `ask_user` panels (called on session reset).
+    pub fn clear_asks(&mut self) {
+        if let Some(broker) = &self.ask_broker {
+            broker.dismiss_all();
+        }
+        self.pending_asks.clear();
+        if self.mode.is_ask() {
+            self.mode = Mode::Normal;
+        }
     }
 
     /// Resolve the open ask from an external answer paste.
@@ -1978,6 +2078,7 @@ impl App {
         let Mode::PlanGate(plan) = std::mem::replace(&mut self.mode, Mode::Normal) else {
             return Action::None;
         };
+        self.promote_pending_ask();
         self.agent_mode = AgentMode::Normal;
         self.queued_held = false;
         self.items.push(Item::Notice {
@@ -1990,6 +2091,7 @@ impl App {
     /// `[3] keep planning` / Esc / Ctrl-C: close the chooser and stay in plan mode.
     fn dismiss_plan_gate(&mut self) -> Action {
         self.mode = Mode::Normal;
+        self.promote_pending_ask();
         self.items.push(Item::Notice {
             text: "◇ keep planning — type feedback, or shift+tab to build".to_string(),
             tone: NoticeTone::Calm,
@@ -2511,6 +2613,7 @@ impl App {
             KeyCode::Char(c @ '1'..='3') if key.modifiers.is_empty() => c as usize - '1' as usize,
             KeyCode::Esc => {
                 self.mode = Mode::Normal;
+                self.promote_pending_ask();
                 return Action::None;
             }
             _ => return Action::None,
@@ -2520,7 +2623,9 @@ impl App {
             return Action::None;
         };
         model.api = super::protocol::OPTIONS[index].into();
-        self.apply_model(*model)
+        let action = self.apply_model(*model);
+        self.promote_pending_ask();
+        action
     }
 
     pub fn apply_model(&mut self, model: Model) -> Action {
@@ -2809,12 +2914,15 @@ impl App {
                 if tool_name == "ask_user" && self.ask_broker.is_some() {
                     let mut payload = args.clone();
                     sawyer_ai::call_description::strip_call_description(&mut payload);
+                    if let Some(obj) = payload.as_object_mut() {
+                        obj.remove(sawyer_agent::RUN_IN_BACKGROUND_PARAM);
+                    }
                     if let Ok(parsed) = sawyer_tools::ask_user::parse_questions(&payload) {
-                        self.mode = Mode::Ask(Box::new(AskState::from_args(
+                        self.open_or_queue_ask(AskState::from_args(
                             tool_call_id.clone(),
                             parsed,
                             payload,
-                        )));
+                        ));
                         return;
                     }
                 }
@@ -3372,6 +3480,7 @@ fn is_collapsible_tool(tool_name: &str) -> bool {
             | "bash"
             | "manage_job"
             | "open_skill"
+            | "agent"
             | "Agent"
             | "get_subagent_result"
             | "steer_subagent"
@@ -3444,7 +3553,7 @@ fn tool_result_item(
             description: None,
             rendered: Vec::new(),
         },
-        "Agent" | "get_subagent_result" | "steer_subagent" => ToolDetail::Subagent {
+        "agent" | "Agent" | "get_subagent_result" | "steer_subagent" => ToolDetail::Subagent {
             rendered: OnceLock::new(),
         },
         "canvas_show" | "fetch_url" | "research" | "brief_update" | "messages_send"
@@ -3653,7 +3762,13 @@ fn result_summary_with_details(
         "read" => Some(read_summary(output, content)),
         "ls" => Some(ls_summary(output)),
         "open_skill" => Some(open_skill_summary(output)),
-        "Agent" => Some(agent_summary(output, details)),
+        "agent" | "Agent" => {
+            if let Some(handle) = shell_job_handle(details) {
+                Some(format!("running in background ({handle})"))
+            } else {
+                Some(agent_summary(output, details))
+            }
+        }
         "get_subagent_result"
         | "code_map"
         | "fetch_url"
@@ -3668,10 +3783,13 @@ fn result_summary_with_details(
     }
 }
 
-/// Return the short handle (or ID) when a `bash` result handed off to a background job.
+/// Return the short handle (or ID) when a tool result handed off to a background job.
 fn shell_job_handle(details: Option<&serde_json::Value>) -> Option<String> {
     let d = details?;
-    if d.get("kind").and_then(|v| v.as_str()) != Some("shell_job") {
+    if !matches!(
+        d.get("kind").and_then(|v| v.as_str()),
+        Some("background_job" | "shell_job")
+    ) {
         return None;
     }
     d.get("short_id")

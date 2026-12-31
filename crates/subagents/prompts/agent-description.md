@@ -1,4 +1,4 @@
-Delegate an isolated or explicitly requested task to a child, or resume a previous child.
+Delegate an isolated or explicitly requested task to a child, or resume a previous child. `agent` always runs in the background and returns a job ID immediately. Output arrives automatically when done. Use `manage_job` to inspect or cancel, and `steer_subagent` to redirect a running child.
 
 Available agent types:
 {types}

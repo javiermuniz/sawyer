@@ -108,6 +108,7 @@ fn adapter_allocation_text_and_image_add_only_fixed_overhead_against_native_call
                     let mut stream = adapter.execute(
                         ToolInvocation {
                             call_id: "payload".into(),
+                            job_id: None,
                             arguments: json!({}),
                         },
                         AbortSignal::new(),

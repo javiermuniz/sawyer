@@ -59,5 +59,10 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 #[cfg(test)]
 mod test_support;
 
+pub use sawyer_runtime_host::controller::{
+    DeliveryReport, JobBatchMember, JobDelivery, JobEvent, JobLimits, JobOutput, JobSnapshot,
+    JobSupervisor, ToolRegistration, DEFAULT_GROUP_JOIN_TIMEOUT, DEFAULT_JOB_TIMEOUT,
+    DEFAULT_SYNC_GRACE, MANAGE_JOB_NAME, RUN_IN_BACKGROUND_PARAM,
+};
 pub use sawyer_runtime_session::child_record;
 pub use sawyer_runtime_session::location as session_location;

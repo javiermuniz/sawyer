@@ -457,7 +457,7 @@ def check_background_delivery(binary, cwd, env, server):
         server.release_stream = threading.Event()
         session = f"background-{case}"
         argv = [binary, "--resume", session, "--no-context-files", "--no-skills",
-                "--tools", "Agent,read,write", "-i", "begin-background-check"]
+                "--tools", "agent,read,write", "-i", "begin-background-check"]
         try:
             with Terminal(argv, cwd, env) as term:
                 term.until(b"background-parent-ready")
@@ -512,30 +512,49 @@ def check_foreground_stop(binary, cwd, env, server):
         server.foreground_stream = threading.Event()
         first = len(server.requests)
         args = [binary, "--resume", f"foreground-{phase}", "--no-context-files", "--no-skills",
-                "--tools", "Agent,ask_user", "-i", f"stop-foreground-{phase}"]
+                "--tools", "agent,ask_user", "-i", f"stop-foreground-{phase}"]
         try:
             with Terminal(args, cwd, env) as term:
                 deadline = time.monotonic() + 15
-                while not (server.foreground_stream.is_set() if phase == "request"
-                           else marker.exists() and marker.read_text().strip()):
+                while not (
+                    len(server.requests) >= first + 3
+                    and b"parent-answer-" in term.screen
+                    and (server.foreground_stream.is_set() if phase == "request"
+                         else marker.exists() and marker.read_text().strip())
+                ):
                     assert time.monotonic() < deadline, (phase, term.screen[-1800:])
                     term.read_output()
-                child = server.requests[first + 1]
+                term.until(b"parent-answer-")
+                term.until(b":exit")
+                child = next(
+                    r for r in server.requests[first + 1:]
+                    if "agent" not in {t["function"]["name"] for t in r["tools"]}
+                )
                 assert "ask_user" not in {t["function"]["name"] for t in child["tools"]}
                 term.cursor = len(term.screen)
+                term.command("/tasks", b"Esc close")
+                term.send(b"x")
                 term.send(b"\x1b")
+                term.until(b"Requested cancellation of")
                 term.until(b":exit")
-                assert len(server.requests) == first + 2
+                if phase == "tool":
+                    assert_processes_stopped(map(int, marker.read_text().split()))
+                assert len(server.requests) == first + 3
                 # Only this explicit input starts the successor. It must be able
                 # to open and complete its own interactive question.
                 term.command("ask-after-child", b"Selected")
                 term.send(b"\r")
-                term.until(f"parent-answer-{first + 4}".encode())
-                last = server.requests[-1]["messages"][-1]
-                assert last["tool_call_id"] == "fresh-ask" and "selected" in str(last).lower(), last
+                term.until(f"parent-answer-{first + 5}".encode())
+                tool_results = [
+                    m for m in server.requests[-1]["messages"]
+                    if m.get("tool_call_id") == "fresh-ask"
+                ]
+                assert len(tool_results) == 1 and "selected" in str(tool_results[0]).lower(), (
+                    server.requests[-1]["messages"][-3:]
+                )
                 term.send(b"\x04")
                 term.wait_success()
-            assert len(server.requests) == first + 4
+            assert len(server.requests) == first + 5
             assert server.ask_reports == [], "a provider profile must keep questions local"
             if phase == "tool":
                 assert_processes_stopped(map(int, marker.read_text().split()))

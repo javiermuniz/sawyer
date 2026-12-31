@@ -434,6 +434,18 @@ where
         self.tool.execution_mode()
     }
 
+    fn behavior(&self) -> sawyer_tools::ToolBehavior {
+        self.tool.behavior()
+    }
+
+    fn timeout_policy(&self) -> sawyer_tools::TimeoutPolicy {
+        self.tool.timeout_policy()
+    }
+
+    fn label_for(&self, args: &Value) -> Option<String> {
+        self.tool.label_for(args)
+    }
+
     fn abort_by_drop(&self) -> bool {
         self.tool.abort_by_drop()
     }

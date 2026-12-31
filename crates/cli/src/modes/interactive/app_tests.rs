@@ -1858,17 +1858,17 @@ fn resume_pairs_a_bash_tool_call_with_its_command_and_result() {
 #[test]
 fn resume_replays_a_generic_tool_call_with_no_prose_and_its_result() {
     // Same "pure tool call, no text" gap as the thinking/diff test above,
-    // but for a plain (non-collapsible, non-diff) tool — e.g. a sub-agent
-    // invocation — which used to vanish along with its result.
+    // but for a plain (non-collapsible, non-diff) tool — which used to vanish
+    // along with its result.
     let messages = vec![
         assistant_tool_call(
             "call-4",
-            "agent",
+            "custom_tool",
             serde_json::json!({ "prompt": "investigate the crash" }),
         ),
         tool_result(
             "call-4",
-            "agent",
+            "custom_tool",
             "investigation complete: root cause found",
             false,
         ),
@@ -1877,7 +1877,7 @@ fn resume_replays_a_generic_tool_call_with_no_prose_and_its_result() {
 
     assert!(matches!(
         app.items.iter().find(|i| matches!(i, Item::Tool { .. })),
-        Some(Item::Tool { label }) if label.starts_with("agent")
+        Some(Item::Tool { label }) if label.starts_with("custom_tool")
     ));
     assert!(matches!(
         app.items.last(),
@@ -4250,5 +4250,69 @@ fn tasks_workbench_keys_navigate_cancel_inspect_and_close() {
 
     app.mode = Mode::Tasks;
     let _ = app.on_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    assert!(app.mode.is_normal());
+}
+
+#[test]
+fn async_ask_stays_open_across_turn_end_and_queues_second_question() {
+    let mut app = app_with_messages(&[]);
+    let broker = std::sync::Arc::new(sawyer_tools::AskBroker::new());
+    broker.attach();
+    app.ask_broker = Some(broker);
+
+    let make = |id: &str, prompt: &str| {
+        let raw = serde_json::json!({
+            "questions": [{
+                "id": id,
+                "kind": "single",
+                "prompt": prompt,
+                "options": [
+                    { "value": "a", "label": "A", "recommended": true },
+                    { "value": "b", "label": "B" }
+                ]
+            }]
+        });
+        let resolved = sawyer_tools::ask_user::parse_questions(&raw)
+            .unwrap()
+            .into_resolved();
+        (resolved, raw)
+    };
+
+    let (r1, raw1) = make("q1", "First question?");
+    let (r2, raw2) = make("q2", "Second question?");
+
+    app.start_turn();
+    app.on_ask_opened("ask-1".into(), r1, raw1);
+    assert_eq!(
+        app.mode.ask().map(|s| s.tool_call_id.as_str()),
+        Some("ask-1")
+    );
+
+    // A second async question queues behind the open card instead of replacing it.
+    app.on_ask_opened("ask-2".into(), r2, raw2);
+    assert_eq!(
+        app.mode.ask().map(|s| s.tool_call_id.as_str()),
+        Some("ask-1")
+    );
+    assert_eq!(app.pending_asks.len(), 1);
+
+    // Ending the turn must keep both the active question and queued question visible.
+    app.end_turn();
+    assert_eq!(
+        app.mode.ask().map(|s| s.tool_call_id.as_str()),
+        Some("ask-1")
+    );
+    assert_eq!(app.pending_asks.len(), 1);
+
+    // Answering the first promotes the second into Mode::Ask automatically.
+    let _ = app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    assert_eq!(
+        app.mode.ask().map(|s| s.tool_call_id.as_str()),
+        Some("ask-2")
+    );
+    assert!(app.pending_asks.is_empty());
+
+    // Cancelling the active question clears Mode::Ask back to Normal.
+    app.on_ask_cancelled("ask-2");
     assert!(app.mode.is_normal());
 }

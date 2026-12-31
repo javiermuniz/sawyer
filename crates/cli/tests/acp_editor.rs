@@ -208,22 +208,31 @@ async fn platform_late_permission_cannot_cross_workers_or_reopen() {
 
 #[tokio::test]
 async fn platform_delegation_allows_configured_reads_but_not_unapproved_writes() {
-    let model = provider::Server::with_sse("openai-completions", "fixture", |round| {
-        Some(match round {
-            1 => tool_call(
-                "Agent",
-                "delegate",
-                json!({"description":"Review","subagent_type":"review","prompt":"read the fixture","run_in_background":false}),
-            ),
-            2 => tool_call(
-                "write",
-                "blocked-write",
-                json!({"path":"forbidden","content":"bad"}),
-            ),
-            3 => tool_call("read", "read-fixture", json!({"path":"sample"})),
-            _ => provider::response("openai-completions", true),
-        })
-    });
+    let model = provider::Server::with_request_sse(
+        "openai-completions",
+        "fixture",
+        |round, body| {
+            let messages = body["messages"].to_string();
+            let is_child = !body["tools"].to_string().contains("\"name\":\"agent\"");
+            Some(if round == 1 {
+                tool_call(
+                    "agent",
+                    "delegate",
+                    json!({"description":"Review","subagent_type":"review","prompt":"read the fixture"}),
+                )
+            } else if is_child && !messages.contains("\"tool_call_id\":\"blocked-write\"") {
+                tool_call(
+                    "write",
+                    "blocked-write",
+                    json!({"path":"forbidden","content":"bad"}),
+                )
+            } else if is_child && !messages.contains("\"tool_call_id\":\"read-fixture\"") {
+                tool_call("read", "read-fixture", json!({"path":"sample"}))
+            } else {
+                provider::response("openai-completions", true)
+            })
+        },
+    );
     let home = tempfile::tempdir().unwrap();
     let cwd = home.path();
     std::fs::create_dir(cwd.join("agents")).unwrap();
@@ -238,9 +247,9 @@ async fn platform_delegation_allows_configured_reads_but_not_unapproved_writes()
         &model,
         &[
             "--tools",
-            "Agent,read,write",
+            "agent,read,write",
             "--allow-tools",
-            "Agent,read",
+            "agent,read",
             "--read-only-bash",
         ],
     );
@@ -251,9 +260,27 @@ async fn platform_delegation_allows_configured_reads_but_not_unapproved_writes()
         completed(&mut c, json!(1), &sid).await.1["stopReason"],
         "end_turn"
     );
+    // `agent` is AlwaysAsync; wait briefly for the background child to finish its read.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while std::time::Instant::now() < deadline {
+        if model
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|r| r.body["messages"].to_string().contains("permitted read"))
+        {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
     let requests = model.requests.lock().unwrap();
+    let child_req = requests
+        .iter()
+        .find(|r| !r.body["tools"].to_string().contains("\"name\":\"agent\""))
+        .expect("child request");
     assert_eq!(
-        requests[1].body["tools"]
+        child_req.body["tools"]
             .as_array()
             .unwrap()
             .iter()

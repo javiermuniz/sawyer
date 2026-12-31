@@ -362,6 +362,10 @@ impl AgentTool for ReadOnlyBashTool {
         self.inner.parameters()
     }
 
+    fn label_for(&self, args: &Value) -> Option<String> {
+        self.inner.label_for(args)
+    }
+
     async fn execute(
         &self,
         tool_call_id: &str,

@@ -36,6 +36,8 @@ pub(super) struct Parent {
     pub limits: NativeRunSettings,
     pub model: NativeModelSettings,
     pub system: Arc<str>,
+    pub job_timeout: Duration,
+    pub jobs: sawyer_agent::JobSupervisor,
     pub compaction: sawyer_agent::CompactionSettings,
     pub skills: Option<sawyer_runtime_host::controller::SkillConfiguration>,
     pub remote: Option<crate::headless_mcp::Discovery>,
@@ -110,6 +112,8 @@ impl Parent {
             },
             self.system.clone(),
             tools,
+            self.job_timeout,
+            Some(self.jobs.clone()),
             Some(self.compaction),
             self.skills.as_ref(),
         )

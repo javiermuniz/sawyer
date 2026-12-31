@@ -289,11 +289,17 @@ fn measured_run(
             tools: sawyer_agent::native_configuration::NativeTools::fixed(
                 tools
                     .into_iter()
-                    .map(|tool| SelectedTool::Native(tool).bind(ToolExecutionMode::Parallel))
+                    .map(|tool| {
+                        SelectedTool::Native(tool)
+                            .bind(ToolExecutionMode::Parallel)
+                            .into()
+                    })
                     .collect(),
             )
             .expect("a valid tool list"),
             tool_mode: ToolExecutionMode::Parallel,
+            job_timeout: None,
+            jobs: None,
             compaction: None,
             skills: None,
         },

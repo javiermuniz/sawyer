@@ -33,7 +33,7 @@ use sawyer_agent::{
 use sawyer_ai::{
     ImageContent, InputContent, Model, TextContent, ThinkingLevel, UserContent, UserMessage,
 };
-use sawyer_tools::ask_user::{AskAnswer, AskBroker, AskOutcome};
+use sawyer_tools::ask_user::{AskAnswer, AskBroker, AskEvent, AskOutcome};
 use sawyer_tools::native_tool::SelectedTool;
 
 use crate::{
@@ -45,7 +45,8 @@ use std::collections::HashMap;
 
 /// Session dependencies from the CLI.
 pub struct SessionOptions {
-    pub jobs: sawyer_tools::jobs::Jobs,
+    pub jobs: sawyer_agent::JobSupervisor,
+    pub job_timeout: std::time::Duration,
     pub cwd: PathBuf,
     pub setup: server::Setup,
     pub tools: Vec<SelectedTool>,
@@ -151,8 +152,10 @@ pub async fn run(opts: SessionOptions) -> ExitCode {
     let subagent_manager = opts.subagent_manager;
 
     let (approvals, approval_events) = approval::Approvals::new(opts.approve_tools);
+    let ask_events = opts.ask_broker.subscribe();
     let mut session = Session {
         jobs: opts.jobs,
+        job_timeout: opts.job_timeout,
         cwd: opts.cwd,
         setup: opts.setup,
         run_id: None,
@@ -186,7 +189,9 @@ pub async fn run(opts: SessionOptions) -> ExitCode {
         out_buf: Vec::new(),
         streaming: false,
         stdin_closed: false,
+        woke_group: false,
         ask_broker: opts.ask_broker,
+        ask_events,
         approvals,
         approval_events,
     };
@@ -201,14 +206,16 @@ pub async fn run(opts: SessionOptions) -> ExitCode {
         while !session.stdin_closed {
             let line = tokio::select! {
                 line = rx.recv() => match line { Some(line) => line, None => break },
-                _ = session.jobs.changed() => { session.report_jobs().await; continue; }
+                _ = session.jobs.changed() => { let _ = session.report_jobs(false).await; continue; }
+                Some(ask) = session.ask_events.recv() => { session.handle_ask_event(ask).await; continue; }
             };
             if let Some(envelope) = session.decode(&line).await {
                 session.handle_idle(envelope, &mut rx).await;
             }
         }
     }
-    crate::jobs::shutdown(&session.jobs, &session.session.composition).await;
+    session.ask_broker.dismiss_all();
+    crate::jobs::shutdown(&session.jobs).await;
     subagent_manager.abort_all();
     subagent_manager.dispose().await;
     if let Some(discovery) = session.remote {
@@ -219,7 +226,8 @@ pub async fn run(opts: SessionOptions) -> ExitCode {
 }
 
 struct Session<W = tokio::io::Stdout> {
-    jobs: sawyer_tools::jobs::Jobs,
+    jobs: sawyer_agent::JobSupervisor,
+    job_timeout: std::time::Duration,
     cwd: PathBuf,
     setup: server::Setup,
     run_id: Option<Value>,
@@ -260,8 +268,11 @@ struct Session<W = tokio::io::Stdout> {
     out_buf: Vec<u8>,
     streaming: bool,
     stdin_closed: bool,
+    woke_group: bool,
     /// Forms and chat replies resolve pending questions here.
     ask_broker: Arc<AskBroker>,
+    /// Lifecycle events for foreground and background `ask_user` calls.
+    ask_events: mpsc::UnboundedReceiver<AskEvent>,
     /// Tool calls that need a permission reply.
     approvals: approval::Approvals,
     /// Pending approval requests emitted by the host authorization policy.
@@ -269,14 +280,131 @@ struct Session<W = tokio::io::Stdout> {
 }
 
 impl<W: tokio::io::AsyncWrite + Unpin> Session<W> {
-    async fn report_jobs(&mut self) {
-        for event in self.jobs.events() {
-            if let Err(error) = crate::jobs::deliver(&self.session.composition, &event, false) {
-                self.jobs.delivery_failed(&event.id);
-                self.warn(format!("job {}: {error}", event.id)).await;
-                continue;
+    async fn report_jobs(&mut self, allow_wake: bool) -> bool {
+        match crate::jobs::deliver(&self.jobs, allow_wake) {
+            Ok(report) => {
+                for event in report.events {
+                    self.host_event(json!({
+                        "type": "background_job",
+                        "jobId": event.id,
+                        "toolName": event.tool_name,
+                        "status": event.status,
+                        "summary": event.summary,
+                    }))
+                    .await;
+                }
+                report.woke
             }
-            self.host_event(json!({"type":"background_job", "jobId":event.id, "status":event.status, "summary":event.summary})).await;
+            Err(error) => {
+                self.warn(format!("job delivery: {error}")).await;
+                false
+            }
+        }
+    }
+
+    /// Wait for pending `GroupJoin` jobs (such as `agent` sub-agents) and wake
+    /// successor turns within the active ACP prompt before returning `end_turn`.
+    async fn drain_group_jobs(
+        &mut self,
+        rx: &mut mpsc::UnboundedReceiver<String>,
+        reported: &mut Reported,
+        completion: &mut sawyer_agent::composition::CompletionHandle,
+    ) {
+        while self.stop == "end_turn" && !self.stdin_closed {
+            let allow_wake = self.jobs.has_pending_group();
+            let woke = self.report_jobs(allow_wake).await || std::mem::take(&mut self.woke_group);
+            if woke {
+                let configuration = match self.configuration() {
+                    Ok(config) => config,
+                    Err(error) => {
+                        self.warn(format!("session: {error}")).await;
+                        break;
+                    }
+                };
+                let session = self
+                    .session
+                    .composition
+                    .clone()
+                    .with_follow_up_pacing(self.follow_up.clone());
+                match session.start_after_child(configuration) {
+                    Ok(Some(sawyer_agent::composition::PendingStart::Started(mut next_stream))) => {
+                        let next_completion = next_stream.completion();
+                        let next_reported = self.drive(&mut next_stream, rx).await;
+                        *reported = next_reported;
+                        *completion = next_completion;
+                        continue;
+                    }
+                    Ok(Some(sawyer_agent::composition::PendingStart::NotStarted(reason))) => {
+                        self.warn(format!("could not resume after background job: {reason:?}"))
+                            .await;
+                        break;
+                    }
+                    Ok(None) => break,
+                    Err(error) => {
+                        self.warn(format!("session: {error}")).await;
+                        break;
+                    }
+                }
+            }
+            if !self.jobs.has_pending_group() {
+                break;
+            }
+            tokio::select! {
+                _ = self.jobs.changed() => {}
+                Some(ask) = self.ask_events.recv() => self.handle_ask_event(ask).await,
+                Some(request) = self.approval_events.recv() => self.permission(request).await,
+                line = rx.recv() => match line {
+                    Some(line) => {
+                        if let Some(Envelope { id, body }) = self.decode(&line).await {
+                            match body {
+                                Control::Abort => {
+                                    self.cancel_callbacks();
+                                    self.jobs.suppress_wakes();
+                                    self.respond_ok(id.as_ref(), "abort", None).await;
+                                    break;
+                                }
+                                other => {
+                                    self.respond_err(
+                                        id.as_ref(),
+                                        command_name(&other),
+                                        "busy: a prompt is streaming",
+                                    )
+                                    .await;
+                                }
+                            }
+                        }
+                    }
+                    None => {
+                        self.stdin_closed = true;
+                        self.cancel_callbacks();
+                        self.jobs.suppress_wakes();
+                        break;
+                    }
+                },
+            }
+        }
+    }
+
+    async fn handle_ask_event(&mut self, event: AskEvent) {
+        match event {
+            AskEvent::Opened {
+                id,
+                tool_call_id,
+                resolved,
+                ..
+            } => {
+                if self.questions.contains_key(&id) {
+                    return;
+                }
+                if let Ok(batch) = serde_json::to_value(&resolved) {
+                    self.question(&tool_call_id, &id, &batch).await;
+                }
+            }
+            AskEvent::Cancelled { id } => {
+                self.questions.remove(&id);
+                self.callbacks
+                    .retain(|_, cb| !matches!(cb, protocol::Callback::Question(k) if k == &id));
+            }
         }
     }
 
@@ -360,18 +488,26 @@ impl<W: tokio::io::AsyncWrite + Unpin> Session<W> {
             }
             StartOutcome::Started {
                 mut stream,
-                completion,
+                mut completion,
                 ..
             } => {
                 self.request_id = id;
                 self.run_id = Some(json!(uuid::Uuid::new_v4().to_string()));
-                let reported = self.drive(&mut stream, rx).await;
+                let mut reported = self.drive(&mut stream, rx).await;
                 if let Some(title) = title.filter(|s| !s.is_empty()) {
                     if self.session.apply_name(Some(&title)).is_ok() {
                         self.title_set = true;
                         self.update(json!({"sessionUpdate":"session_info_update","title":title}))
                             .await;
                     }
+                }
+                if matches!(
+                    completion.read(),
+                    sawyer_agent::composition::Completion::CompletedStored
+                        | sawyer_agent::composition::Completion::CompletedVolatile
+                ) {
+                    self.drain_group_jobs(rx, &mut reported, &mut completion)
+                        .await;
                 }
                 self.finish_turn(reported.finish(completion.read().into(), true))
                     .await;
@@ -412,6 +548,8 @@ impl<W: tokio::io::AsyncWrite + Unpin> Session<W> {
             },
             Arc::from(self.system_prompt.as_str()),
             tools,
+            self.job_timeout,
+            (self.mode != "chat").then(|| self.jobs.clone()),
             self.auto_compaction.then_some(self.compaction_settings),
             self.skills.as_ref().filter(|_| self.mode != "chat"),
         )
@@ -443,7 +581,7 @@ impl<W: tokio::io::AsyncWrite + Unpin> Session<W> {
             .with_follow_up_pacing(self.follow_up.clone());
         // Do not cancel work as a side effect of a refused retry. Never admit
         // its completion into a replacement run on another branch.
-        self.report_jobs().await;
+        let _ = self.report_jobs(false).await;
         if self.jobs.has_pending() {
             self.respond_err(
                 id.as_ref(),
@@ -454,10 +592,7 @@ impl<W: tokio::io::AsyncWrite + Unpin> Session<W> {
             return;
         }
         let mut stream = match session.regenerate(settings, configuration) {
-            Ok(sawyer_agent::composition::PendingStart::Started(stream)) => {
-                self.jobs.forget_reported();
-                stream
-            }
+            Ok(sawyer_agent::composition::PendingStart::Started(stream)) => stream,
             Ok(sawyer_agent::composition::PendingStart::NotStarted(_)) => {
                 self.respond_err(
                     id.as_ref(),
@@ -475,8 +610,16 @@ impl<W: tokio::io::AsyncWrite + Unpin> Session<W> {
         };
         self.request_id = id;
         self.run_id = Some(json!(uuid::Uuid::new_v4().to_string()));
-        let completion = stream.completion();
-        let reported = self.drive(&mut stream, rx).await;
+        let mut completion = stream.completion();
+        let mut reported = self.drive(&mut stream, rx).await;
+        if matches!(
+            completion.read(),
+            sawyer_agent::composition::Completion::CompletedStored
+                | sawyer_agent::composition::Completion::CompletedVolatile
+        ) {
+            self.drain_group_jobs(rx, &mut reported, &mut completion)
+                .await;
+        }
         self.finish_turn(reported.finish(completion.read().into(), true))
             .await;
     }
@@ -488,10 +631,15 @@ impl<W: tokio::io::AsyncWrite + Unpin> Session<W> {
     ) -> Reported {
         self.streaming = true;
         self.stop = "end_turn";
+        self.woke_group = false;
         let mut reported = Reported::default();
         loop {
             tokio::select! {
-                _ = self.jobs.changed() => self.report_jobs().await,
+                _ = self.jobs.changed() => {
+                    let allow_wake = self.jobs.has_pending_group();
+                    self.woke_group |= self.report_jobs(allow_wake).await;
+                },
+                Some(ask) = self.ask_events.recv() => self.handle_ask_event(ask).await,
                 event = prompt.events().next_display() => match event {
                     Some(RunEvent::Agent(event)) => {
                         // A reader can submit its next command as soon as it sees
@@ -703,7 +851,10 @@ impl<W: tokio::io::AsyncWrite + Unpin> Session<W> {
                 .await;
             return;
         }
-        crate::jobs::shutdown(&self.jobs, &self.session.composition).await;
+        self.ask_broker.dismiss_all();
+        self.questions.clear();
+        self.callbacks.clear();
+        crate::jobs::shutdown(&self.jobs).await;
         let count = match self.session.composition.idle_history() {
             Ok(history) => history.message_count(),
             Err(error) => {

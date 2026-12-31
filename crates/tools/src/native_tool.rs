@@ -10,8 +10,8 @@ use futures::{
     FutureExt, StreamExt,
 };
 use sawyer_runtime_interfaces::{
-    AbortSignal, NestedCalls, Tool, ToolCompletion, ToolDefinition, ToolEvent, ToolEventStream,
-    ToolInvocation,
+    AbortSignal, NestedCalls, TimeoutPolicy, Tool, ToolBehavior, ToolCompletion, ToolDefinition,
+    ToolEvent, ToolEventStream, ToolInvocation,
 };
 
 use crate::{AgentTool, AgentToolResult, ToolError, ToolExecutionMode};
@@ -62,6 +62,22 @@ impl Tool for NativeTool {
         }
     }
 
+    fn behavior(&self) -> ToolBehavior {
+        self.0.behavior()
+    }
+
+    fn timeout_policy(&self) -> TimeoutPolicy {
+        self.0.timeout_policy()
+    }
+
+    fn abort_by_drop(&self) -> bool {
+        self.0.abort_by_drop()
+    }
+
+    fn label_for(&self, arguments: &serde_json::Value) -> Option<String> {
+        self.0.label_for(arguments)
+    }
+
     fn execute(&self, invocation: ToolInvocation, signal: AbortSignal) -> ToolEventStream<'_> {
         // A host with no nested calls. Each call on the handle is skipped.
         self.execute_nested(invocation, signal, NestedCalls::unavailable())
@@ -92,8 +108,13 @@ impl Tool for NativeTool {
             // and `edit` do not permit it, so the adapter waits for their
             // end, also after the abort signal.
             let stop = self.0.abort_by_drop().then(|| signal.wait());
-            let call = self.0.execute_nested(
-                &invocation.call_id, invocation.arguments, Some(signal), Some(sender), calls,
+            let call = self.0.execute_with_job(
+                &invocation.call_id,
+                invocation.job_id.as_deref(),
+                invocation.arguments,
+                Some(signal),
+                Some(sender),
+                calls,
             );
             let mut execution: BoxFuture<'_, Result<AgentToolResult, ToolError>> = match stop {
                 Some(stop) => Box::pin(async move {
@@ -242,6 +263,18 @@ impl Tool for RemoteTool {
         args: &serde_json::Value,
     ) -> Result<sawyer_runtime_interfaces::ToolCheck, sawyer_runtime_interfaces::ToolError> {
         self.inner.check(args)
+    }
+    fn behavior(&self) -> ToolBehavior {
+        self.inner.behavior()
+    }
+    fn timeout_policy(&self) -> TimeoutPolicy {
+        self.inner.timeout_policy()
+    }
+    fn abort_by_drop(&self) -> bool {
+        self.inner.abort_by_drop()
+    }
+    fn label_for(&self, arguments: &serde_json::Value) -> Option<String> {
+        self.inner.label_for(arguments)
     }
     fn execute(&self, invocation: ToolInvocation, signal: AbortSignal) -> ToolEventStream<'_> {
         Box::pin(

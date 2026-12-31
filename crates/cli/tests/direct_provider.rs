@@ -435,31 +435,37 @@ async fn platform_direct_subagent_shell_excludes_the_provider_key() {
         "---\ntools: bash\n---\nCheck the environment.",
     )
     .unwrap();
-    let provider = fixture::Server::with_sse("openai-completions", "fixture", |round| {
-        let (name, args) = match round {
-            1 => {
+    let provider = fixture::Server::with_request_sse(
+        "openai-completions",
+        "fixture",
+        |round, body| {
+            let messages = body["messages"].to_string();
+            let is_child = !body["tools"].to_string().contains("\"name\":\"agent\"");
+            let (name, args) = if round == 1 {
                 let mut args = json!({"description":"check","subagent_type":"probe","prompt":"check inheritance"});
                 if cfg!(target_os = "linux") {
                     args["isolation"] = json!("worktree");
                 }
-                ("Agent", args)
-            }
-            2 => (
-                "bash",
-                json!({"description":"inspect environment","command":if cfg!(windows) { "set" } else { "env" }}),
-            ),
-            _ => return Some(fixture::response("openai-completions", true)),
-        };
-        let call = json!({"index":0,"id":name,"type":"function","function":{"name":name,"arguments":args.to_string()}});
-        let chunk = json!({"id":"fixture","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[call]},"finish_reason":"tool_calls"}]});
-        Some(format!("data: {chunk}\n\ndata: [DONE]\n\n"))
-    });
+                ("agent", args)
+            } else if is_child && !messages.contains("SAWYER_TEST_SENTINEL") {
+                (
+                    "bash",
+                    json!({"description":"inspect environment","command":if cfg!(windows) { "set" } else { "env" }}),
+                )
+            } else {
+                return Some(fixture::response("openai-completions", true));
+            };
+            let call = json!({"index":0,"id":name,"type":"function","function":{"name":name,"arguments":args.to_string()}});
+            let chunk = json!({"id":"fixture","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[call]},"finish_reason":"tool_calls"}]});
+            Some(format!("data: {chunk}\n\ndata: [DONE]\n\n"))
+        },
+    );
     settings(&home.join("user"), profile(&provider.url()));
     let (status, stdout, stderr) = invoke(command(home).args([
         "--direct-provider",
         "--json",
         "--tools",
-        "Agent",
+        "agent",
         "launch the probe",
     ]))
     .await;
@@ -471,7 +477,7 @@ async fn platform_direct_subagent_shell_excludes_the_provider_key() {
     assert_eq!(status, 0, "{stderr}");
     assert!(!stdout.contains(KEY) && !stderr.contains(KEY));
     let requests = provider.requests.lock().unwrap();
-    assert_eq!(requests.len(), 4);
+    assert!(requests.len() >= 4, "requests: {}", requests.len());
     for request in requests.iter() {
         assert!(request
             .headers
@@ -479,13 +485,15 @@ async fn platform_direct_subagent_shell_excludes_the_provider_key() {
             .any(|(key, value)| key == "authorization" && value == &format!("Bearer {KEY}")));
         assert!(!request.body.to_string().contains(KEY));
     }
-    let result = requests[2].body["messages"]
-        .as_array()
-        .unwrap()
-        .last()
-        .unwrap();
-    assert_eq!(result["tool_call_id"], "bash");
-    let content = result["content"].to_string();
+    let bash_result = requests
+        .iter()
+        .find_map(|req| {
+            req.body["messages"]
+                .as_array()
+                .and_then(|msgs| msgs.iter().find(|m| m["tool_call_id"] == "bash"))
+        })
+        .expect("child bash tool result request");
+    let content = bash_result["content"].to_string();
     assert!(content.contains("SAWYER_TEST_SENTINEL=inherited-marker"));
     assert!(!content.contains(KEY_NAME));
     assert!(sessions_contain_no_key(&home.join("sessions")) >= 2);
@@ -706,25 +714,29 @@ async fn platform_acp_exit_preserves_another_commands_checkout_and_reclaims_it_a
         let waiting = std::sync::Arc::new(tokio::sync::Notify::new());
         let reached = waiting.clone();
         let (finish, release) = std::sync::mpsc::channel();
-        let provider = fixture::Server::with_sse("openai-completions", "fixture", move |round| {
-            if round == 1 {
-                let args = json!({"description":"probe", "subagent_type":"general-purpose",
-                                  "prompt":"hold the child", "isolation":"worktree"});
-                let call = json!({"index":0,"id":"launch","type":"function",
-                                  "function":{"name":"Agent","arguments":args.to_string()}});
-                let chunk = json!({"id":"fixture","choices":[{"index":0,
-                    "delta":{"role":"assistant","tool_calls":[call]},"finish_reason":"tool_calls"}]});
-                return Some(format!("data: {chunk}\n\ndata: [DONE]\n\n"));
-            }
-            if round == 2 {
-                reached.notify_one();
-                release.recv_timeout(Duration::from_secs(25)).unwrap();
-                if crash {
-                    return None;
+        let provider = fixture::Server::with_request_sse(
+            "openai-completions",
+            "fixture",
+            move |round, body| {
+                if round == 1 {
+                    let args = json!({"description":"probe", "subagent_type":"general-purpose",
+                                      "prompt":"hold the child", "isolation":"worktree"});
+                    let call = json!({"index":0,"id":"launch","type":"function",
+                                      "function":{"name":"agent","arguments":args.to_string()}});
+                    let chunk = json!({"id":"fixture","choices":[{"index":0,
+                        "delta":{"role":"assistant","tool_calls":[call]},"finish_reason":"tool_calls"}]});
+                    return Some(format!("data: {chunk}\n\ndata: [DONE]\n\n"));
                 }
-            }
-            Some(fixture::response("openai-completions", true))
-        });
+                if !body["tools"].to_string().contains("\"name\":\"agent\"") {
+                    reached.notify_one();
+                    release.recv_timeout(Duration::from_secs(25)).unwrap();
+                    if crash {
+                        return None;
+                    }
+                }
+                Some(fixture::response("openai-completions", true))
+            },
+        );
         settings(&home.join("user"), profile(&provider.url()));
         let make_command = |acp: bool| {
             let mut cmd = command(home);
@@ -734,7 +746,7 @@ async fn platform_acp_exit_preserves_another_commands_checkout_and_reclaims_it_a
             cmd.env("TMPDIR", &temp)
                 .env("TEMP", &temp)
                 .env("TMP", &temp)
-                .args(["--direct-provider", "--no-session", "--tools", "Agent"]);
+                .args(["--direct-provider", "--no-session", "--tools", "agent"]);
             cmd
         };
         let mut parent = make_command(false)

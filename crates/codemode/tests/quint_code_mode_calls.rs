@@ -573,7 +573,7 @@ impl Run {
         self.stream = Some(start_run(
             &self.session,
             self.provider.get_model(),
-            self.tools.clone(),
+            self.tools.iter().cloned().map(Into::into).collect(),
             authorization(self.host_policy, &self.facts),
             prompt,
         ));

@@ -2,8 +2,8 @@
 use crate::config::paths;
 use sawyer_ai::Model;
 use sawyer_subagents::{
-    load_custom_agents, AgentLaunchTool, AgentRegistry, GetSubagentResultTool, ModelScope,
-    SteerSubagentTool, SubagentManager, SubagentManagerConfig,
+    load_custom_agents, AgentLaunchTool, AgentRegistry, ModelScope, SteerSubagentTool,
+    SubagentManager, SubagentManagerConfig,
 };
 use sawyer_tools::native_tool::SelectedTool;
 use sawyer_tools::ExecutionEnv;
@@ -90,9 +90,6 @@ pub(super) fn build(inputs: LaunchInputs<'_>) -> Arc<SubagentManager> {
 
 pub(super) fn attach(tools: &mut Vec<SelectedTool>, manager: &Arc<SubagentManager>) {
     tools.push(SelectedTool::Native(Arc::new(AgentLaunchTool::new(
-        manager.clone(),
-    ))));
-    tools.push(SelectedTool::Native(Arc::new(GetSubagentResultTool::new(
         manager.clone(),
     ))));
     tools.push(SelectedTool::Native(Arc::new(SteerSubagentTool::new(

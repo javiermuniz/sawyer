@@ -430,6 +430,10 @@ impl AgentTool for EditTool {
         Some(ToolExecutionMode::Sequential)
     }
 
+    fn behavior(&self) -> crate::ToolBehavior {
+        crate::ToolBehavior::Sync
+    }
+
     async fn execute(
         &self,
         _tool_call_id: &str,
