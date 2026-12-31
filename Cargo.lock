@@ -2395,7 +2395,7 @@ dependencies = [
 
 [[package]]
 name = "sawyer-agent"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -2420,7 +2420,7 @@ dependencies = [
 
 [[package]]
 name = "sawyer-ai"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "async-stream",
  "futures",
@@ -2437,7 +2437,7 @@ dependencies = [
 
 [[package]]
 name = "sawyer-cli"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2483,7 +2483,7 @@ dependencies = [
 
 [[package]]
 name = "sawyer-codebench"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "sawyer-tools",
  "serde",
@@ -2493,7 +2493,7 @@ dependencies = [
 
 [[package]]
 name = "sawyer-codemode"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2516,7 +2516,7 @@ dependencies = [
 
 [[package]]
 name = "sawyer-gitdir"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "proptest",
  "tempfile",
@@ -2524,7 +2524,7 @@ dependencies = [
 
 [[package]]
 name = "sawyer-membench"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "async-trait",
  "futures",
@@ -2545,7 +2545,7 @@ dependencies = [
 [[package]]
 name = "sawyer-runtime"
 version = "0.6.0"
-source = "git+https://github.com/javiermuniz/sawyer-runtime.git?rev=562ff8c97d0a53afd3b830a504cf7487211b69dc#562ff8c97d0a53afd3b830a504cf7487211b69dc"
+source = "git+https://github.com/javiermuniz/sawyer-runtime.git?rev=194d2b83abb96480119db982812e1b1d168f50c6#194d2b83abb96480119db982812e1b1d168f50c6"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -2563,7 +2563,7 @@ dependencies = [
 [[package]]
 name = "sawyer-runtime-host"
 version = "0.6.0"
-source = "git+https://github.com/javiermuniz/sawyer-runtime.git?rev=562ff8c97d0a53afd3b830a504cf7487211b69dc#562ff8c97d0a53afd3b830a504cf7487211b69dc"
+source = "git+https://github.com/javiermuniz/sawyer-runtime.git?rev=194d2b83abb96480119db982812e1b1d168f50c6#194d2b83abb96480119db982812e1b1d168f50c6"
 dependencies = [
  "async-stream",
  "futures",
@@ -2579,7 +2579,7 @@ dependencies = [
 [[package]]
 name = "sawyer-runtime-interfaces"
 version = "0.6.0"
-source = "git+https://github.com/javiermuniz/sawyer-runtime.git?rev=562ff8c97d0a53afd3b830a504cf7487211b69dc#562ff8c97d0a53afd3b830a504cf7487211b69dc"
+source = "git+https://github.com/javiermuniz/sawyer-runtime.git?rev=194d2b83abb96480119db982812e1b1d168f50c6#194d2b83abb96480119db982812e1b1d168f50c6"
 dependencies = [
  "futures",
  "sawyer-runtime-messages",
@@ -2591,7 +2591,7 @@ dependencies = [
 [[package]]
 name = "sawyer-runtime-mcp"
 version = "0.6.0"
-source = "git+https://github.com/javiermuniz/sawyer-runtime.git?rev=562ff8c97d0a53afd3b830a504cf7487211b69dc#562ff8c97d0a53afd3b830a504cf7487211b69dc"
+source = "git+https://github.com/javiermuniz/sawyer-runtime.git?rev=194d2b83abb96480119db982812e1b1d168f50c6#194d2b83abb96480119db982812e1b1d168f50c6"
 dependencies = [
  "futures",
  "reqwest",
@@ -2608,7 +2608,7 @@ dependencies = [
 [[package]]
 name = "sawyer-runtime-messages"
 version = "0.6.0"
-source = "git+https://github.com/javiermuniz/sawyer-runtime.git?rev=562ff8c97d0a53afd3b830a504cf7487211b69dc#562ff8c97d0a53afd3b830a504cf7487211b69dc"
+source = "git+https://github.com/javiermuniz/sawyer-runtime.git?rev=194d2b83abb96480119db982812e1b1d168f50c6#194d2b83abb96480119db982812e1b1d168f50c6"
 dependencies = [
  "futures",
  "serde",
@@ -2618,7 +2618,7 @@ dependencies = [
 [[package]]
 name = "sawyer-runtime-providers"
 version = "0.6.0"
-source = "git+https://github.com/javiermuniz/sawyer-runtime.git?rev=562ff8c97d0a53afd3b830a504cf7487211b69dc#562ff8c97d0a53afd3b830a504cf7487211b69dc"
+source = "git+https://github.com/javiermuniz/sawyer-runtime.git?rev=194d2b83abb96480119db982812e1b1d168f50c6#194d2b83abb96480119db982812e1b1d168f50c6"
 dependencies = [
  "async-stream",
  "futures",
@@ -2635,7 +2635,7 @@ dependencies = [
 [[package]]
 name = "sawyer-runtime-session"
 version = "0.6.0"
-source = "git+https://github.com/javiermuniz/sawyer-runtime.git?rev=562ff8c97d0a53afd3b830a504cf7487211b69dc#562ff8c97d0a53afd3b830a504cf7487211b69dc"
+source = "git+https://github.com/javiermuniz/sawyer-runtime.git?rev=194d2b83abb96480119db982812e1b1d168f50c6#194d2b83abb96480119db982812e1b1d168f50c6"
 dependencies = [
  "sawyer-runtime",
  "sawyer-runtime-host",
@@ -2649,7 +2649,7 @@ dependencies = [
 [[package]]
 name = "sawyer-runtime-session-traces"
 version = "0.6.0"
-source = "git+https://github.com/javiermuniz/sawyer-runtime.git?rev=562ff8c97d0a53afd3b830a504cf7487211b69dc#562ff8c97d0a53afd3b830a504cf7487211b69dc"
+source = "git+https://github.com/javiermuniz/sawyer-runtime.git?rev=194d2b83abb96480119db982812e1b1d168f50c6#194d2b83abb96480119db982812e1b1d168f50c6"
 dependencies = [
  "sawyer-runtime",
  "sawyer-runtime-session",
@@ -2659,7 +2659,7 @@ dependencies = [
 [[package]]
 name = "sawyer-runtime-skills"
 version = "0.6.0"
-source = "git+https://github.com/javiermuniz/sawyer-runtime.git?rev=562ff8c97d0a53afd3b830a504cf7487211b69dc#562ff8c97d0a53afd3b830a504cf7487211b69dc"
+source = "git+https://github.com/javiermuniz/sawyer-runtime.git?rev=194d2b83abb96480119db982812e1b1d168f50c6#194d2b83abb96480119db982812e1b1d168f50c6"
 dependencies = [
  "sawyer-runtime-interfaces",
  "serde_yaml_ng",
@@ -2668,7 +2668,7 @@ dependencies = [
 [[package]]
 name = "sawyer-runtime-skills-fs"
 version = "0.6.0"
-source = "git+https://github.com/javiermuniz/sawyer-runtime.git?rev=562ff8c97d0a53afd3b830a504cf7487211b69dc#562ff8c97d0a53afd3b830a504cf7487211b69dc"
+source = "git+https://github.com/javiermuniz/sawyer-runtime.git?rev=194d2b83abb96480119db982812e1b1d168f50c6#194d2b83abb96480119db982812e1b1d168f50c6"
 dependencies = [
  "futures",
  "sawyer-runtime-interfaces",
@@ -2676,7 +2676,7 @@ dependencies = [
 
 [[package]]
 name = "sawyer-skills"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "futures",
  "sawyer-runtime-interfaces",
@@ -2688,7 +2688,7 @@ dependencies = [
 
 [[package]]
 name = "sawyer-subagents"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "async-trait",
  "futures",
@@ -2711,7 +2711,7 @@ dependencies = [
 
 [[package]]
 name = "sawyer-tools"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "async-stream",
  "async-trait",
@@ -2783,7 +2783,7 @@ dependencies = [
  "serde",
  "sha2 0.11.3",
  "zbus",
- "zruntime",
+ "zruntime 0.2.5",
 ]
 
 [[package]]
@@ -4042,9 +4042,9 @@ dependencies = [
 
 [[package]]
 name = "zbus"
-version = "6.9.0"
+version = "6.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e4adc72f1c326825fe21d3f56b348c70f0c300910f33154204b9b661f0803142"
+checksum = "7f5d46d7b6e3404f3c333cd18f628991141ba5eb5af92f66fd4f358f2135ffca"
 dependencies = [
  "async-trait",
  "bitflags",
@@ -4063,7 +4063,7 @@ dependencies = [
  "zbus_utils",
  "zcheapstr",
  "zocket",
- "zruntime",
+ "zruntime 0.3.1",
 ]
 
 [[package]]
@@ -4079,9 +4079,9 @@ dependencies = [
 
 [[package]]
 name = "zbus_macros"
-version = "6.9.0"
+version = "6.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "20a1d9475002d1c9c4384c132dc115c530a26780472885d271202e1c7366e375"
+checksum = "681247bdd0bae41f81cf1de7e53b4560b9d561fc9e40864ddab890b4f2cf1ba4"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4091,9 +4091,9 @@ dependencies = [
 
 [[package]]
 name = "zbus_utils"
-version = "6.2.0"
+version = "6.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7b180774785a9d3ae6695dbf0d0baac91eb4facef62f7be0007d3e3965d86fc6"
+checksum = "c5b2310dfa134c532b09cb7449ff9ffa9eae99b4bbfb405dc65d8a9e1dce0e9b"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4199,12 +4199,12 @@ checksum = "b8848ee67ecc8aedbaf3e4122217aff892639231befc6a1b58d29fff4c2cabaa"
 
 [[package]]
 name = "zocket"
-version = "0.2.2"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "17f93525a9098423fbb5e6106aec63a65c00ef72ead7e25b8c494b68ba6ce66c"
+checksum = "be8eafa6d56f6eb4297814ce6df32f8a08a4f48a045e6afcc64704ef7c5cb291"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -4218,5 +4218,17 @@ dependencies = [
  "libc",
  "tracing",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "zruntime"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e2cd8a3fd6e3ebdf7f59450972a15f22d86fb97c6e6b07b574f9c7391ec20e4f"
+dependencies = [
+ "futures-core",
+ "futures-io",
+ "libc",
+ "windows-sys 0.101.0",
  "zocket",
 ]
