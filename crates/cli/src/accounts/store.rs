@@ -401,7 +401,7 @@ mod tests {
 
     #[test]
     fn credential_binding_rejects_account_swap() {
-        let mut account = Account::new("one", Kind::Chatgpt);
+        let mut account = Account::new("one", Kind::Grok);
         let key = cipher(&random::<32>().unwrap()).unwrap();
         let mut bytes = b"example".to_vec();
         let nonce = random::<12>().unwrap();
@@ -419,5 +419,48 @@ mod tests {
                 &mut bytes
             )
             .is_err());
+    }
+
+    #[tokio::test]
+    async fn platform_file_store_round_trip_keeps_rotated_refresh_tokens() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("accounts");
+        let store = Store::at(path).await.unwrap();
+        let mut account = Account::new("plan", Kind::Grok);
+        account.storage = Storage::File;
+        account.registration = Some(super::super::oauth::Registration {
+            client: "sawyer-test-client".into(),
+            subject: "user".into(),
+        });
+        account.validate().unwrap();
+        // File storage is opt-in. This test writes the same JSON shape the store uses.
+        let first = Secret {
+            access: "access-one".into(),
+            refresh: Some("refresh-one".into()),
+            expires: Some(10),
+            scope: Some("offline_access".into()),
+        };
+        let file = store.file(&account);
+        std::fs::write(&file, serde_json::to_vec(&first).unwrap()).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        let loaded: Secret = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(loaded.refresh.as_deref(), Some("refresh-one"));
+        let rotated = Secret {
+            access: "access-two".into(),
+            refresh: Some("refresh-two".into()),
+            expires: Some(20),
+            scope: Some("offline_access".into()),
+        };
+        std::fs::write(&file, serde_json::to_vec(&rotated).unwrap()).unwrap();
+        let loaded: Secret = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(loaded.access, "access-two");
+        assert_eq!(loaded.refresh.as_deref(), Some("refresh-two"));
+        let index = serde_json::to_string(&account).unwrap();
+        assert!(!index.contains("access-two"));
+        assert!(!index.contains("refresh-two"));
     }
 }

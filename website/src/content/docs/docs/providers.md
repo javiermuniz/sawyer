@@ -8,8 +8,9 @@ description: Configure local inference, OpenRouter or a compatible API.
 Start `sawyer login` in a terminal. Select a provider. Do not paste secrets into prompts or command arguments.
 
 - `sawyer login chatgpt personal` starts **Continue with ChatGPT** in your browser. Use this preview only in eligible local open-source installations.
+- `sawyer login grok personal` starts Grok device-code sign-in. Use an eligible SuperGrok, X Premium, or X subscription plan. xAI must first issue a Sawyer OAuth client ID.
 - `sawyer login openrouter work` reads a hidden key. Add `--env` to use `OPENROUTER_API_KEY` without saving its value. Add `--browser` instead for PKCE.
-- `sawyer login openai` and `sawyer login anthropic` use separate API billing.
+- `sawyer login openai`, `sawyer login xai` and `sawyer login anthropic` use separate API billing.
 - `sawyer login local` collects a model ID, protocol, endpoint and limits. No JSON is necessary.
 
 Check `sawyer auth status` and `sawyer auth doctor`. List models with `sawyer --list-models`. Select an exact ID with `sawyer auth model ID`.
@@ -26,6 +27,7 @@ In a private SSH or relay terminal on a trusted machine, choose one command:
 
 ```sh
 sawyer login chatgpt personal --remote
+sawyer login grok personal --remote
 sawyer login openrouter work --remote
 ```
 
@@ -33,6 +35,7 @@ Open the displayed link on your own device. Approve only a login that you starte
 
 - **ChatGPT:** Copy the full `127.0.0.1` callback URL from the address bar, even if the page does not load.
 - **OpenRouter:** Set a spending limit and expiry. Copy the one-time code from the browser, not an API key.
+- **Grok:** Open the printed link. Enter the printed code. Do not paste tokens.
 
 Press Enter to cancel. Keep links and responses out of chat, shell commands and recordings. Sawyer stores the credentials on the remote machine. This option does not enable hosted ChatGPT access.
 
@@ -71,10 +74,11 @@ Other supported protocols are `openai-responses` and `anthropic-messages`.
 `--api` overrides the protocol for the run.
 Plain HTTP exposes bearer tokens to intermediaries. Sawyer uses system proxy settings.
 
-## ChatGPT and costs
+## ChatGPT, Grok and costs
 
 A ChatGPT subscription is not an API key. The preview requires consent and plan permission. Browser login uses a loopback listener. [Remote login](#remote-login) does not start a listener. Check your plan limits in ChatGPT.
-For the OpenAI API, use your API account, a compatible model and a separate key.
+A Grok subscription is not an xAI API key. Device-code login needs a Sawyer client ID from xAI. Set `SAWYER_XAI_OAUTH_CLIENT_ID` or user `xaiOauthClientId` after registration. Do not copy another product's client ID. If the plan is not eligible, Sawyer reports that error. Check usage at [grok.com](https://grok.com/?_s=usage).
+For the OpenAI API or xAI API, use your API account, a compatible model and a separate key.
 Check API prices, usage limits and data retention with the provider before you send code.
 Retries, tool results and subagents can increase costs. Local inference uses your own compute resources.
 
