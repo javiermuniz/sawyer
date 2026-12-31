@@ -23,19 +23,11 @@ use crate::truncate::{format_size, truncate_tail, DEFAULT_MAX_BYTES, DEFAULT_MAX
 
 pub struct BashTool {
     env: Arc<dyn ExecutionEnv>,
-    jobs: Option<crate::jobs::Jobs>,
 }
 
 impl BashTool {
     pub fn new(env: Arc<dyn ExecutionEnv>) -> Self {
-        Self { env, jobs: None }
-    }
-
-    pub fn supervised(env: Arc<dyn ExecutionEnv>, jobs: crate::jobs::Jobs) -> Self {
-        Self {
-            env,
-            jobs: Some(jobs),
-        }
+        Self { env }
     }
 }
 
@@ -43,9 +35,6 @@ impl BashTool {
 pub(crate) struct BashArgs {
     pub command: String,
     pub timeout: Option<u64>,
-    #[serde(default)]
-    pub run_in_background: bool,
-    pub yield_time_ms: Option<u64>,
 }
 
 /// Append `status` after `text`, separated by a blank line when `text` is non-empty.
@@ -83,7 +72,7 @@ impl AgentTool for BashTool {
         } else {
             "Bash command"
         };
-        let mut schema = json!({
+        json!({
             "type": "object",
             "properties": {
                 "command": { "type": "string", "description": command_desc },
@@ -91,34 +80,25 @@ impl AgentTool for BashTool {
             },
             "required": ["command"],
             "additionalProperties": false
-        });
-        if self.jobs.is_some() {
-            schema["properties"]["run_in_background"] = json!({"type":"boolean", "description":"Return a job ID immediately. Use for independent work, without shell '&'. Output arrives automatically when done. Use manage_job to inspect or cancel."});
-            schema["properties"]["yield_time_ms"] = json!({"type":"integer", "minimum":0, "description":"Return a job ID if still running after this many milliseconds. The timeout in seconds still stops the command. Omit for a normal foreground wait."});
-        }
-        schema
+        })
+    }
+
+    fn label_for(&self, args: &Value) -> Option<String> {
+        args.get("command")
+            .and_then(Value::as_str)
+            .map(|cmd| cmd.chars().filter(|c| !c.is_control()).take(160).collect())
+            .filter(|s: &String| !s.is_empty())
     }
 
     async fn execute(
         &self,
-        tool_call_id: &str,
+        _tool_call_id: &str,
         args: Value,
         signal: Option<AbortSignal>,
         on_update: Option<ToolProgressSender>,
     ) -> Result<AgentToolResult, ToolError> {
         let args: BashArgs = serde_json::from_value(args)
             .map_err(|e| ToolError::new(format!("invalid bash arguments: {e}")))?;
-
-        if let Some(jobs) = &self.jobs {
-            return jobs
-                .execute_shell(self.env.clone(), tool_call_id, args, signal, on_update)
-                .await;
-        }
-        if args.run_in_background || args.yield_time_ms.is_some() {
-            return Err(ToolError::new(
-                "Background commands are not available in this mode",
-            ));
-        }
 
         // Bridge the env's `on_data` snapshots to the agent loop's progress sink.
         let on_data: Option<OnData> = on_update.map(|tx| {

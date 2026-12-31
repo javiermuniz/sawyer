@@ -170,8 +170,11 @@ pub async fn run_scripts_in(
                 subagent_tag: None,
             },
             system: Arc::from("you are sawyer"),
-            tools: NativeTools::fixed_with(policy, tools).expect("a valid tool list"),
+            tools: NativeTools::fixed_with(policy, tools.into_iter().map(Into::into).collect())
+                .expect("a valid tool list"),
             tool_mode: ToolExecutionMode::Parallel,
+            job_timeout: None,
+            jobs: None,
             compaction: None,
             skills: None,
         },

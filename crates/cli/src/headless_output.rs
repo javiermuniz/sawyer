@@ -115,6 +115,14 @@ impl<O: Write, E: Write> Output<O, E> {
         }
     }
 
+    /// Finish a successor run started for delivered background job results.
+    pub(super) async fn finish_stream(&mut self, stream: &mut RunStream) -> End {
+        self.reported = Reported::default();
+        let completion = stream.completion();
+        self.finish_started(stream, &completion, std::future::ready(()))
+            .await
+    }
+
     async fn finish_started(
         &mut self,
         stream: &mut RunStream,

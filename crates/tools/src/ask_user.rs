@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::ExecutionEnv;
-use crate::{AgentTool, AgentToolResult, ToolError, ToolExecutionMode, ToolProgressSender};
+use crate::{AgentTool, AgentToolResult, ToolError, ToolProgressSender};
 use sawyer_runtime_interfaces::AbortSignal;
 
 // ---------------------------------------------------------------------------
@@ -589,6 +589,23 @@ impl AskAnswer {
 // Broker — bridges the blocked tool (background task) and the frontend (UI)
 // ---------------------------------------------------------------------------
 
+/// Live lifecycle events emitted by [`AskBroker`] for attached frontends.
+#[derive(Clone, Debug)]
+pub enum AskEvent {
+    /// A question batch is ready for the user, whether called synchronously or
+    /// with `run_in_background: true`.
+    Opened {
+        /// Identity passed to [`AskBroker::resolve`] (ticket in ACP, else call ID).
+        id: String,
+        tool_call_id: String,
+        resolved: ResolvedAskArgs,
+        raw_args: Value,
+    },
+    /// A pending question ended before the user answered (for example via
+    /// `manage_job` cancel or turn abort).
+    Cancelled { id: String },
+}
+
 /// Rendezvous point between an in-flight `ask_user` call and whatever frontend
 /// answers it. Shared as an `Arc`: the tool `register`s and awaits; a frontend
 /// `resolve`s (or `cancel`s). Thread-safe — the tool runs on the agent-loop
@@ -598,6 +615,7 @@ pub struct AskBroker {
     attached: AtomicBool,
     publish_questions: AtomicBool,
     pending: Mutex<HashMap<String, oneshot::Sender<AskOutcome>>>,
+    listeners: Mutex<Vec<tokio::sync::mpsc::UnboundedSender<AskEvent>>>,
 }
 
 struct RegisteredAsk<'a> {
@@ -608,12 +626,21 @@ struct RegisteredAsk<'a> {
 
 impl Drop for RegisteredAsk<'_> {
     fn drop(&mut self) {
-        let mut pending = self.broker.lock_pending();
-        if pending
-            .get(self.call_id)
-            .is_some_and(|tx| tx.is_connected_to(&self.receiver))
-        {
-            pending.remove(self.call_id);
+        let removed = {
+            let mut pending = self.broker.lock_pending();
+            if pending
+                .get(self.call_id)
+                .is_some_and(|tx| tx.is_connected_to(&self.receiver))
+            {
+                pending.remove(self.call_id).is_some()
+            } else {
+                false
+            }
+        };
+        if removed {
+            self.broker.emit(AskEvent::Cancelled {
+                id: self.call_id.to_string(),
+            });
         }
     }
 }
@@ -626,6 +653,24 @@ impl AskBroker {
         self.pending
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn emit(&self, event: AskEvent) {
+        let mut listeners = self
+            .listeners
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        listeners.retain(|tx| tx.send(event.clone()).is_ok());
+    }
+
+    /// Subscribe to question open and cancellation events for live UIs.
+    pub fn subscribe(&self) -> tokio::sync::mpsc::UnboundedReceiver<AskEvent> {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        self.listeners
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(tx);
+        rx
     }
 
     /// A fresh, detached broker.
@@ -894,21 +939,25 @@ impl AskUserTool {
     }
 }
 
-const DESCRIPTION: &str = "Pause and ask the human one or more structured questions, then wait for \
-     their answer. Use this when the task is ambiguous, a choice is irreversible or destructive, or \
-     you need information only the user has (a preference, a secret, which files to touch). Prefer \
-     asking over guessing on consequential decisions. Each question has an `id`, a `prompt`, and a \
-     `kind`: `single` (pick one option), `multi` (pick any), `text` (free response), or `confirm` \
-     (yes/no; set `danger:true` for destructive actions and `confirm_token` to require typing a word \
-     to proceed). Give `single`/`multi`/`confirm` a short list of `options`, each with a human \
-     `label` and a machine `value`; mark the safest/likely one `recommended:true`. Set \
-     `allow_freeform:true` to let the user answer outside your options, and `optional:true` if a \
-     question may be skipped. Ask up to four related questions in one call rather than stalling turn \
-     by turn. A `file` question is a native workspace file picker — the options are filled in for you \
-     from the workspace (set `root` to a subdirectory and `glob` like `**/*.rs` to filter, and \
-     `multi:true` to allow several); the answer is the selected path(s). Renders as an interactive \
-     card in a host UI or a keyboard prompt in a terminal; when no interactive user is present the \
-     recommended defaults are chosen automatically.";
+const DESCRIPTION: &str = "Ask the human one or more structured questions. Use this when the task \
+     is ambiguous, a choice is irreversible or destructive, or you need information only the user \
+     has (a preference, a secret, which files to touch). Prefer asking over guessing on \
+     consequential decisions. If you have other independent work that does not depend on the \
+     answer, pass `run_in_background: true` so you can continue that work while the question stays \
+     open for the user. If the question blocks your next step, call `ask_user` normally; if the \
+     user does not reply before the job timeout and it moves to the background, do not poll or \
+     guess — finish your turn so the user's answer wakes you automatically. Each question has an \
+     `id`, a `prompt`, and a `kind`: `single` (pick one option), `multi` (pick any), `text` (free \
+     response), or `confirm` (yes/no; set `danger:true` for destructive actions and `confirm_token` \
+     to require typing a word to proceed). Give `single`/`multi`/`confirm` a short list of \
+     `options`, each with a human `label` and a machine `value`; mark the safest/likely one \
+     `recommended:true`. Set `allow_freeform:true` to let the user answer outside your options, \
+     and `optional:true` if a question may be skipped. Ask up to four related questions in one call \
+     rather than stalling turn by turn. A `file` question is a native workspace file picker — the \
+     options are filled in for you from the workspace (set `root` to a subdirectory and `glob` like \
+     `**/*.rs` to filter, and `multi:true` to allow several); the answer is the selected path(s). \
+     Renders as an interactive card in a host UI or a keyboard prompt in a terminal; when no \
+     interactive user is present the recommended defaults are chosen automatically.";
 
 #[async_trait]
 impl AgentTool for AskUserTool {
@@ -979,9 +1028,18 @@ impl AgentTool for AskUserTool {
         })
     }
 
-    fn execution_mode(&self) -> Option<ToolExecutionMode> {
-        // An ask owns the user's attention; never race it against sibling calls.
-        Some(ToolExecutionMode::Sequential)
+    fn label_for(&self, args: &Value) -> Option<String> {
+        args.get("reason")
+            .and_then(Value::as_str)
+            .or_else(|| {
+                args.get("questions")
+                    .and_then(Value::as_array)
+                    .and_then(|arr| arr.first())
+                    .and_then(|q| q.get("header").or_else(|| q.get("prompt")))
+                    .and_then(Value::as_str)
+            })
+            .map(|s| s.chars().filter(|c| !c.is_control()).take(120).collect())
+            .filter(|s: &String| !s.is_empty())
     }
 
     async fn execute(
@@ -991,6 +1049,7 @@ impl AgentTool for AskUserTool {
         signal: Option<AbortSignal>,
         on_update: Option<ToolProgressSender>,
     ) -> Result<AgentToolResult, ToolError> {
+        let raw_args = args.clone();
         let parsed = parse_questions(&args).map_err(ToolError::new)?;
 
         // No live user: pick defaults and note the assumption instead of hanging.
@@ -1020,9 +1079,14 @@ impl AgentTool for AskUserTool {
             .publish_questions
             .load(Ordering::SeqCst)
             .then(|| uuid::Uuid::new_v4().to_string());
-        let mut registration = self
-            .broker
-            .register(ticket.as_deref().unwrap_or(tool_call_id));
+        let wait_id = ticket.as_deref().unwrap_or(tool_call_id);
+        let mut registration = self.broker.register(wait_id);
+        self.broker.emit(AskEvent::Opened {
+            id: wait_id.to_string(),
+            tool_call_id: tool_call_id.to_string(),
+            resolved: resolved.clone(),
+            raw_args,
+        });
         if let Some(id) = &ticket {
             if let Some(tx) = &on_update {
                 let mut update = AgentToolResult::text("");
@@ -1392,5 +1456,50 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn ask_broker_publishes_opened_and_cancelled_events_for_async_tool() {
+        let broker = Arc::new(AskBroker::new());
+        broker.attach();
+        let mut events = broker.subscribe();
+        let env: Arc<dyn ExecutionEnv> = Arc::new(NativeEnv::new(std::env::temp_dir()));
+        let tool = AskUserTool::local(broker.clone(), env);
+
+        assert_eq!(tool.behavior(), crate::ToolBehavior::Async);
+        assert_eq!(tool.execution_mode(), None);
+
+        let args = json!({ "questions": [{
+            "id": "color", "kind": "single", "prompt": "color?",
+            "options": [
+                { "value": "blue", "label": "Blue", "recommended": true },
+                { "value": "green", "label": "Green" }
+            ]
+        }]});
+        let signal = AbortSignal::new();
+        let cancel = signal.clone();
+        let handle =
+            tokio::spawn(async move { tool.execute("c-async", args, Some(signal), None).await });
+
+        let opened = events.recv().await.expect("Opened event");
+        match opened {
+            AskEvent::Opened {
+                id, tool_call_id, ..
+            } => {
+                assert_eq!(id, "c-async");
+                assert_eq!(tool_call_id, "c-async");
+            }
+            other => panic!("expected Opened, got {other:?}"),
+        }
+
+        cancel.abort();
+        let result = handle.await.unwrap();
+        assert!(result.is_err());
+
+        let cancelled = events.recv().await.expect("Cancelled event");
+        match cancelled {
+            AskEvent::Cancelled { id } => assert_eq!(id, "c-async"),
+            other => panic!("expected Cancelled, got {other:?}"),
+        }
     }
 }

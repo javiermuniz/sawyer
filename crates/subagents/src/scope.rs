@@ -143,7 +143,7 @@ mod tests {
 
     #[test]
     fn subagent_tools_and_unknown_names_are_excluded() {
-        let names_in: Vec<String> = ["read", "Agent", "get_subagent_result", "bogus"]
+        let names_in: Vec<String> = ["read", "agent", "Agent", "get_subagent_result", "bogus"]
             .iter()
             .map(|s| s.to_string())
             .collect();

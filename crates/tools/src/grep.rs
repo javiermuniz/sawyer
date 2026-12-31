@@ -48,6 +48,10 @@ impl AgentTool for GrepTool {
         "grep"
     }
 
+    fn behavior(&self) -> crate::ToolBehavior {
+        crate::ToolBehavior::Sync
+    }
+
     fn abort_by_drop(&self) -> bool {
         true
     }

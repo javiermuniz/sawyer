@@ -49,41 +49,66 @@ pub(crate) fn reconcile(
 ) -> Result<usize, Error> {
     let history = composition.idle_history()?;
     let candidates = Composition::recovery_candidates(&history.0)?;
-    if candidates.is_empty() {
-        return Ok(0);
-    }
-    let consumed = consumed_results(&history.0);
     let profile = SawyerProfile::new(String::new(), settings.limits());
     let folder = location::child_folder(&parent.folder);
-    let mut retired = Vec::new();
-    let mut ids = Vec::new();
-    let mut reports = Vec::new();
-    for (id, labels) in candidates {
-        if consumed.contains(id) {
-            retired.push(id);
-            continue;
+    let mut recovered = 0usize;
+    if !candidates.is_empty() {
+        let consumed = consumed_results(&history.0);
+        let mut retired = Vec::new();
+        let mut ids = Vec::new();
+        let mut reports = Vec::new();
+        for (id, labels) in candidates {
+            if consumed.contains(id) {
+                retired.push(id);
+                continue;
+            }
+            let view = child_record::inspect(root, &parent.folder, id, &parent.id, &profile)
+                .map_err(|error| {
+                    sawyer_runtime::protocol::Error::Storage(format!("child session {id}: {error}"))
+                })?;
+            let Some(view) = view else { continue };
+            let path = location::image_path(&root.join(&folder), id);
+            if let Some(body) = report(&view.checkpoint, labels.as_ref(), &path) {
+                ids.push(id);
+                reports.push(body);
+            } else {
+                retired.push(id);
+            }
         }
-        let view = child_record::inspect(root, &parent.folder, id, &parent.id, &profile).map_err(
-            |error| {
-                sawyer_runtime::protocol::Error::Storage(format!("child session {id}: {error}"))
-            },
-        )?;
-        let Some(view) = view else { continue };
-        let path = location::image_path(&root.join(&folder), id);
-        if let Some(body) = report(&view.checkpoint, labels.as_ref(), &path) {
-            ids.push(id);
-            reports.push(body);
-        } else {
-            retired.push(id);
+        if !ids.is_empty() || !retired.is_empty() {
+            let admitted = composition.recover_background_children(&ids, &retired, |selected| {
+                child_report::group(selected.len(), |i, out| out.push_str(&reports[selected[i]]))
+            })?;
+            recovered += usize::from(admitted);
         }
     }
-    if ids.is_empty() && retired.is_empty() {
-        return Ok(0);
-    }
-    let admitted = composition.recover_background_children(&ids, &retired, |selected| {
-        child_report::group(selected.len(), |i, out| out.push_str(&reports[selected[i]]))
+    drop(history);
+    recovered += composition.recover_active_jobs(|job| {
+        if job.tool_name != "agent" {
+            return None;
+        }
+        let view = child_record::inspect(root, &parent.folder, &job.id.0, &parent.id, &profile)
+            .ok()
+            .flatten()?;
+        let path = location::image_path(&root.join(&folder), &job.id.0);
+        let body = report(&view.checkpoint, None, &path)?;
+        let state = match terminal_of(&view.checkpoint) {
+            Some(Terminal::Cancelled) => sawyer_runtime::protocol::JobState::Cancelled,
+            Some(Terminal::Failed(_)) => {
+                sawyer_runtime::protocol::JobState::Completed { error: true }
+            }
+            _ => sawyer_runtime::protocol::JobState::Completed { error: false },
+        };
+        Some((state, body))
     })?;
-    Ok(usize::from(admitted))
+    Ok(recovered)
+}
+
+fn terminal_of(cp: &Checkpoint) -> Option<&Terminal> {
+    cp.events.iter().rev().find_map(|event| match &event.kind {
+        EventKind::Finished(terminal) => Some(terminal),
+        _ => None,
+    })
 }
 
 /// A terminal answer returned by `get_subagent_result` consumes its notification.

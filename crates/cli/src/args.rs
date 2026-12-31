@@ -43,6 +43,7 @@ OPTIONS:
     -i, --interactive         Interactive TUI (default when no prompt on a terminal)
     -C, --cwd <DIR>           Working directory for tools (default: current dir)
         --max-turns <N>       Cap on assistant turns (default: 100)
+        --job-timeout <SECS>  Foreground time limit for tools and jobs in seconds (default: 30)
         --tools <CSV>         Allowlist of tool names to enable
         --exclude-tools <CSV> Denylist of tool names to disable
         --read-only-bash      Use the read-only bash tool
@@ -113,6 +114,7 @@ pub(crate) struct Opts {
     pub(crate) trusted_mcp: Vec<serde_json::Value>,
     pub(crate) cwd: Option<String>,
     pub(crate) max_turns: Option<usize>,
+    pub(crate) job_timeout: Option<u64>,
     pub(crate) no_tools: bool,
     pub(crate) no_builtin_tools: bool,
     /// `--mcp-config <PATH>` files (repeatable), read in `run`.
@@ -170,6 +172,7 @@ pub(crate) fn parse_args(args: &[String]) -> Parsed {
     let mut trusted_mcp = Vec::new();
     let mut cwd = None;
     let mut max_turns = None;
+    let mut job_timeout = None;
     let mut no_tools = false;
     let mut no_builtin_tools = false;
     let mut mcp_configs = Vec::new();
@@ -395,6 +398,34 @@ pub(crate) fn parse_args(args: &[String]) -> Parsed {
                 },
                 Err(e) => return Parsed::Error(e),
             },
+            "--job-timeout" => match take_value("--job-timeout") {
+                Ok(v) => match v.parse::<u64>() {
+                    Ok(0) => {
+                        return Parsed::Error("--job-timeout must be at least 1 second".into())
+                    }
+                    Ok(secs) => job_timeout = Some(secs),
+                    Err(_) => {
+                        return Parsed::Error(format!(
+                            "--job-timeout expects a positive integer in seconds, got {v}"
+                        ))
+                    }
+                },
+                Err(e) => return Parsed::Error(e),
+            },
+            other if other.starts_with("--job-timeout=") => {
+                let v = &other["--job-timeout=".len()..];
+                match v.parse::<u64>() {
+                    Ok(0) => {
+                        return Parsed::Error("--job-timeout must be at least 1 second".into())
+                    }
+                    Ok(secs) => job_timeout = Some(secs),
+                    Err(_) => {
+                        return Parsed::Error(format!(
+                            "--job-timeout expects a positive integer in seconds, got {v}"
+                        ))
+                    }
+                }
+            }
             other if other.starts_with('@') && other.len() > 1 => {
                 file_args.push(other[1..].to_string());
             }
@@ -443,6 +474,7 @@ pub(crate) fn parse_args(args: &[String]) -> Parsed {
         trusted_mcp,
         cwd,
         max_turns,
+        job_timeout,
         no_tools,
         no_builtin_tools,
         mcp_configs,
@@ -799,5 +831,24 @@ mod tests {
         let opts = run_opts(&["--", "acp"]);
         assert!(matches!(opts.mode, Mode::Print));
         assert_eq!(opts.prompt, "acp");
+    }
+
+    #[test]
+    fn job_timeout_parses_positive_seconds_and_rejects_zero() {
+        let opts = run_opts(&["--job-timeout", "45", "hello"]);
+        assert_eq!(opts.job_timeout, Some(45));
+        assert_eq!(opts.prompt, "hello");
+
+        let opts = run_opts(&["--job-timeout=12", "hello"]);
+        assert_eq!(opts.job_timeout, Some(12));
+
+        assert!(matches!(
+            parse_args(&["--job-timeout".into(), "0".into(), "hello".into()]),
+            Parsed::Error(msg) if msg.contains("at least 1")
+        ));
+        assert!(matches!(
+            parse_args(&["--job-timeout".into(), "abc".into(), "hello".into()]),
+            Parsed::Error(msg) if msg.contains("positive integer")
+        ));
     }
 }

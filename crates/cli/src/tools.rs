@@ -75,6 +75,7 @@ impl ToolSelection {
             || self.allow.as_ref().is_some_and(|allow| {
                 allow.iter().any(|name| {
                     name != "ask_user"
+                        && name != sawyer_subagents::tool_names::STORED_AGENT
                         && !sawyer_subagents::tool_names::ALL.contains(&name.as_str())
                 })
             })
@@ -597,10 +598,15 @@ mod tests {
         assert!(bash_is_read_only(&selected));
 
         let orchestrator = ToolSelection {
-            allow: Some(vec!["Agent".into(), "ask_user".into()]),
+            allow: Some(vec!["agent".into(), "ask_user".into()]),
             ..Default::default()
         };
         assert!(!orchestrator.caps_child_tools());
+        let legacy_orchestrator = ToolSelection {
+            allow: Some(vec!["Agent".into(), "ask_user".into()]),
+            ..Default::default()
+        };
+        assert!(!legacy_orchestrator.caps_child_tools());
         assert!(review_allow.caps_child_tools());
     }
 
@@ -719,7 +725,7 @@ mod tests {
             Some(ScriptSelector::default()),
         );
         let names = |list: &ToolList| -> Vec<String> {
-            let names = list.tools.iter().map(|(tool, _)| tool.definition().name);
+            let names = list.tools.iter().map(|reg| reg.tool.definition().name);
             names.collect()
         };
         let withheld = |list: &ToolList| -> Vec<String> {

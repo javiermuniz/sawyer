@@ -264,7 +264,7 @@ mod tests {
         for name in SCRIPT_TOOL_NAMES {
             assert!(selector.native(name), "{name}");
         }
-        for name in [EXEC, "bash", "ask_user", "Agent", "mcp_call"] {
+        for name in [EXEC, "bash", "ask_user", "agent", "Agent", "mcp_call"] {
             assert!(!selector.native(name), "{name}");
         }
         assert!(selector.remote("github", "create_issue"));

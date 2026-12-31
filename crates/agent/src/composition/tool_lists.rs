@@ -110,7 +110,10 @@ mod tests {
         // The terminal in plan mode.
         let terminal = || {
             session
-                .session_tools(policy(), ToolList::labeled(PLAN_LIST, vec![]))
+                .session_tools(
+                    policy(),
+                    ToolList::labeled(PLAN_LIST, Vec::<BoundTool>::new()),
+                )
                 .unwrap()
         };
         // Print mode: the list of the full tools.
@@ -136,7 +139,7 @@ mod tests {
             let stored = session.0.runtime.snapshot_shared().unwrap();
             stored.policy_revision.clone()
         };
-        let plan = || ToolList::labeled(PLAN_LIST, vec![]);
+        let plan = || ToolList::labeled(PLAN_LIST, Vec::<BoundTool>::new());
         for phase in [GatePhase::NeedsReopen, GatePhase::Fenced] {
             session.0.gate().unwrap().phase = phase;
             let result = session.change_tool_list(&tools, plan());

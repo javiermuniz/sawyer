@@ -40,24 +40,37 @@ pub(super) struct RunModel {
     pub(super) notice: Option<String>,
 }
 
-/// The tools of a run, each one with the mode of this process for its calls.
+/// The tools of a run, each one registered with its execution mode, async
+/// behavior, timeout policy, and delivery policy.
 pub(crate) fn bind(
     tools: &[sawyer_tools::native_tool::SelectedTool],
 ) -> Vec<sawyer_agent::native_configuration::BoundTool> {
     tools
         .iter()
         .cloned()
-        .map(|tool| tool.bind(sawyer_agent::ToolExecutionMode::Parallel))
+        .map(|tool| {
+            let is_agent = tool.name() == sawyer_subagents::tool_names::AGENT;
+            let (bound, mode) = tool.bind(sawyer_agent::ToolExecutionMode::Parallel);
+            let reg = sawyer_agent::ToolRegistration::from((bound, mode));
+            if is_agent {
+                reg.with_delivery(sawyer_agent::JobDelivery::GroupJoin)
+            } else {
+                reg
+            }
+        })
         .collect()
 }
 
 /// Build a new run from the current interactive or RPC selections. Keep the
 /// discovered remote implementations bound to the tools allowed for this run.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn live_configuration(
     session: &OpenedSession,
     model: NativeModelSettings,
     system: Arc<str>,
     tools: sawyer_agent::native_configuration::NativeTools,
+    job_timeout: std::time::Duration,
+    jobs: Option<sawyer_agent::JobSupervisor>,
     compaction: Option<sawyer_agent::CompactionSettings>,
     skills: Option<&sawyer_runtime_host::controller::SkillConfiguration>,
 ) -> Result<sawyer_runtime_host::controller::Configuration, sawyer_ai::Error> {
@@ -72,6 +85,8 @@ pub(crate) fn live_configuration(
             system,
             tools,
             tool_mode: sawyer_agent::ToolExecutionMode::Parallel,
+            job_timeout: Some(job_timeout),
+            jobs,
             compaction,
             skills: skills.map(|s| sawyer_runtime_host::controller::SkillConfiguration {
                 catalog: s.catalog.clone(),

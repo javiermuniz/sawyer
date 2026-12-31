@@ -116,6 +116,7 @@ impl AgentTool for Script {
 fn invocation() -> ToolInvocation {
     ToolInvocation {
         call_id: "call".into(),
+        job_id: None,
         arguments: json!({"n":7}),
     }
 }

@@ -20,6 +20,8 @@
 
 mod app;
 mod ask;
+#[cfg(test)]
+mod ask_trace;
 mod commands;
 mod editor;
 mod file_complete;
@@ -91,7 +93,8 @@ type InteractiveTerminal = InlineTerminal<CrosstermBackend<std::io::Stdout>>;
 pub struct InteractiveOptions {
     pub draft: Option<Startup>,
     pub startup_warnings: Vec<String>,
-    pub jobs: sawyer_tools::jobs::Jobs,
+    pub jobs: sawyer_agent::JobSupervisor,
+    pub job_timeout: Duration,
     pub session: OpenedSession,
     pub limits: sawyer_agent::native_configuration::NativeRunSettings,
     pub request: sawyer_agent::native_configuration::NativeModelSettings,
@@ -153,6 +156,8 @@ enum UiEvent {
     PromptDone,
     CompactionDone(ManualCompactionOutcome),
     JobsChanged,
+    /// A foreground or background `ask_user` call opened or was cancelled.
+    Ask(sawyer_tools::ask_user::AskEvent),
     /// A background model-catalog refresh finished.
     ModelsRefreshed(Vec<Model>),
     /// A background `@file` workspace walk finished.
@@ -429,6 +434,7 @@ pub async fn run(opts: InteractiveOptions) -> ExitCode {
         draft,
         startup_warnings,
         jobs,
+        job_timeout,
         session,
         limits,
         request,
@@ -469,6 +475,8 @@ pub async fn run(opts: InteractiveOptions) -> ExitCode {
         limits,
         model: request,
         system,
+        job_timeout,
+        jobs: jobs.clone(),
         compaction: compaction_settings,
         skills: runtime_skills,
         remote,
@@ -577,6 +585,18 @@ pub async fn run(opts: InteractiveOptions) -> ExitCode {
     }
 
     let (tx, mut rx) = mpsc::unbounded_channel::<UiEvent>();
+
+    {
+        let mut ask_rx = ask_broker.subscribe();
+        let ui_tx = tx.clone();
+        tokio::spawn(async move {
+            while let Some(event) = ask_rx.recv().await {
+                if ui_tx.send(UiEvent::Ask(event)).is_err() {
+                    break;
+                }
+            }
+        });
+    }
 
     let ingress = ingress::IngressConfig::from_env().map(|config| {
         let (ingress_tx, mut ingress_rx) = mpsc::unbounded_channel();
@@ -813,7 +833,8 @@ pub async fn run(opts: InteractiveOptions) -> ExitCode {
     } = shell;
 
     drop(active);
-    crate::jobs::shutdown(&jobs, &parent.session.composition).await;
+    ask_broker.dismiss_all();
+    crate::jobs::shutdown(&jobs).await;
     if let Some(ingress) = ingress {
         ingress.finish(Duration::from_millis(500)).await;
     }
@@ -836,7 +857,7 @@ pub async fn run(opts: InteractiveOptions) -> ExitCode {
 /// Owns the live TUI session, terminal adapter, and IO dependencies for the
 /// interactive event loop.
 struct InteractiveShell {
-    jobs: sawyer_tools::jobs::Jobs,
+    jobs: sawyer_agent::JobSupervisor,
     app: App,
     parent: Parent,
     active: Option<RunStream>,
@@ -1285,7 +1306,34 @@ impl InteractiveShell {
                 }
                 true
             }
+            UiEvent::Ask(event) => {
+                match event {
+                    sawyer_tools::ask_user::AskEvent::Opened {
+                        id,
+                        resolved,
+                        raw_args,
+                        ..
+                    } => self.app.on_ask_opened(id, resolved, raw_args),
+                    sawyer_tools::ask_user::AskEvent::Cancelled { id } => {
+                        self.app.on_ask_cancelled(&id)
+                    }
+                }
+                true
+            }
             UiEvent::SubagentProgress(record) => {
+                let is_runtime_job = self.jobs.job_output(&record.id).is_ok();
+                if is_runtime_job {
+                    if record.status.is_terminal() {
+                        if self.app.subagents.iter().any(|v| v.id == record.id) {
+                            self.app.upsert_subagent_from_record(&record);
+                        }
+                        return false;
+                    }
+                    let first = self.seen_subagents.insert(record.id.clone());
+                    self.app.upsert_subagent_from_record(&record);
+                    self.sync_running_jobs();
+                    return first;
+                }
                 if self.parent.expects_child(&mut self.app, &record) {
                     let first = self.seen_subagents.insert(record.id.clone());
                     self.app.upsert_subagent_from_record(&record);
@@ -1336,6 +1384,7 @@ impl InteractiveShell {
         }
         if matches!(self.app.mode, app::Mode::Tasks) && self.app.active_task_count() == 0 {
             self.app.mode = app::Mode::Normal;
+            self.app.promote_pending_ask();
         }
     }
 
@@ -1598,7 +1647,8 @@ impl InteractiveShell {
             Action::ClearContext => match self.parent.session.composition.clear_history() {
                 Ok(()) => {
                     self.fail_queued_host_messages("session reset");
-                    crate::jobs::shutdown(&self.jobs, &self.parent.session.composition).await;
+                    self.app.clear_asks();
+                    crate::jobs::shutdown(&self.jobs).await;
                     self.app.running_jobs.clear();
                     if matches!(self.app.mode, app::Mode::Tasks) {
                         self.app.mode = app::Mode::Normal;
@@ -1625,14 +1675,15 @@ impl InteractiveShell {
                 {
                     Ok(new) => {
                         self.fail_queued_host_messages("session reset");
+                        self.app.clear_asks();
                         self.subagent_manager.abort_all();
                         self.seen_subagents.clear();
-                        crate::jobs::shutdown(&self.jobs, &self.parent.session.composition).await;
+                        crate::jobs::shutdown(&self.jobs).await;
                         self.app.running_jobs.clear();
                         if matches!(self.app.mode, app::Mode::Tasks) {
                             self.app.mode = app::Mode::Normal;
                         }
-                        self.jobs.bind(crate::jobs::registration(&new.composition));
+                        new.composition.bind_job_supervisor(&self.jobs);
                         self.subagent_manager.bind_parent_session(&new);
                         self.parent.session = new;
                         self.parent.lists.new_session();

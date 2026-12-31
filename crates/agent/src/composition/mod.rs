@@ -4,7 +4,6 @@ mod children;
 mod compact;
 mod held_choice;
 mod history;
-mod jobs;
 pub use history::SessionHistory;
 mod probe;
 pub use held_choice::{HeldAction, HeldEntry, HeldListing, HeldMessage, HeldRefusal};
@@ -275,7 +274,7 @@ fn held(cp: &Checkpoint) -> BTreeMap<Id, ControlClass> {
     cp.controls
         .iter()
         .filter(|c| !c.closed && !c.applied && !c.run_bound)
-        .filter(|c| !children.contains(&c.id) && !jobs::is_report(c))
+        .filter(|c| !children.contains(&c.id) && !sawyer_runtime::protocol::is_job_observation(c))
         .filter(|c| {
             matches!(
                 c.kind,
@@ -364,7 +363,29 @@ impl Composition {
         let captured = held(runtime.snapshot_shared()?.as_ref());
         trace.on_open(probe::OpenPoint::Captured, &runtime, Some(&captured));
         settle::settle(&runtime, &revision, &trace)?;
-        jobs::recover(&runtime)?;
+        let durability = runtime.durability()?;
+        runtime.transaction(|cp| {
+            // Recover non-agent orphaned jobs immediately. Agent jobs may be
+            // recovered from persisted child sessions by the host; any agent
+            // job not recovered explicitly is settled on `recover_active_jobs`.
+            let non_agent: Vec<Id> = cp
+                .active_jobs()
+                .filter(|job| job.tool_name != "agent")
+                .map(|job| job.id.clone())
+                .collect();
+            for id in non_agent {
+                let text = format!(
+                    "Background job {} was interrupted. The outcome is unknown. Check before retrying.",
+                    id.0
+                );
+                if let Some(control) =
+                    cp.prepare_job_completion(&id, JobState::Interrupted, Some(text))?
+                {
+                    cp.admit(control, durability.clone())?;
+                }
+            }
+            Ok(())
+        })?;
         let cp = runtime.snapshot_shared()?;
         if held(&cp) != captured {
             return Err(Error::Input("settlement changed held inputs"));
@@ -398,6 +419,53 @@ impl Composition {
             ),
             report,
         ))
+    }
+
+    /// Create a session-scoped [`JobSupervisor`] wired to this composition's
+    /// runtime, continuations, and Tokio task spawner.
+    pub fn create_job_supervisor(
+        &self,
+        limits: sawyer_runtime_host::controller::JobLimits,
+    ) -> sawyer_runtime_host::controller::JobSupervisor {
+        let continuations = self.child_operations().clone();
+        let (_, delay) = crate::native_configuration::production_timing();
+        let spawner: sawyer_runtime_host::controller::Spawner = std::sync::Arc::new(|fut| {
+            tokio::spawn(fut);
+        });
+        sawyer_runtime_host::controller::JobSupervisor::new(
+            self.0.runtime.clone(),
+            continuations,
+            spawner,
+            delay,
+            limits,
+        )
+    }
+
+    /// Rebind an existing [`JobSupervisor`] to this composition after a session switch.
+    pub fn bind_job_supervisor(&self, supervisor: &sawyer_runtime_host::controller::JobSupervisor) {
+        let continuations = self.child_operations().clone();
+        supervisor.bind(self.0.runtime.clone(), continuations);
+    }
+
+    /// Recover any remaining active background jobs (such as persisted `agent`
+    /// children) using `resolve`, marking unresolved jobs `Interrupted`.
+    pub fn recover_active_jobs(
+        &self,
+        resolve: impl FnMut(&JobRecord) -> Option<(JobState, String)>,
+    ) -> Result<usize, Error> {
+        let mut gate = self.0.gate()?;
+        if !matches!(gate.phase, GatePhase::Ready | GatePhase::Running(_)) {
+            return Err(Error::Reopen);
+        }
+        let durability = self.0.runtime.durability()?;
+        let result = self
+            .0
+            .runtime
+            .transaction(|cp| cp.recover_active_jobs(durability, resolve));
+        if self.0.runtime.fenced() {
+            gate.phase = GatePhase::Fenced;
+        }
+        Ok(result?)
     }
 
     /// Read the effective header and settings from one committed checkpoint.

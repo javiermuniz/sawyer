@@ -55,18 +55,21 @@ pub use registry::{AgentRegistry, BUILTIN_TOOL_NAMES};
 pub use runner::{run_subagent, RecordSink, RunSpec};
 pub use scope::is_read_only;
 pub use tools::agent::AGENT_TOOL_GUIDELINE;
-pub use tools::{AgentLaunchTool, GetSubagentResultTool, SteerSubagentTool};
+pub use tools::{AgentLaunchTool, SteerSubagentTool};
 pub use worktree::{create_worktree, finalize_worktree, prune_orphans};
 
 /// Names of the tools registered on the parent agent. Sub-agents never inherit
 /// these tools so children cannot spawn nested sub-agents recursively.
 pub mod tool_names {
-    pub const AGENT: &str = "Agent";
-    pub const GET_RESULT: &str = "get_subagent_result";
+    pub const AGENT: &str = "agent";
+    /// Legacy title-case name retained only for rendering older stored sessions.
+    pub const STORED_AGENT: &str = "Agent";
+    /// Legacy result tool name retained only for rendering older stored sessions.
+    pub const STORED_GET_RESULT: &str = "get_subagent_result";
     pub const STEER: &str = "steer_subagent";
 
-    /// All three, for membership checks when scoping a child's tools.
-    pub const ALL: [&str; 3] = [AGENT, GET_RESULT, STEER];
+    /// Active sub-agent parent tools for membership checks when scoping a child's tools.
+    pub const ALL: [&str; 2] = [AGENT, STEER];
 }
 
 /// Crate version, sourced from Cargo metadata.

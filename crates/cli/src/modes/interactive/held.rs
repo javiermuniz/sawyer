@@ -84,6 +84,18 @@ impl HeldDialog {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn empty(id: u64) -> Self {
+        Self {
+            id,
+            body: String::new(),
+            first: 0,
+            choice: 2,
+            error: None,
+            row_count: 0,
+        }
+    }
+
     /// Store the latest wrapped row count so scroll keys stay within bounds.
     pub(super) fn sync_row_count(&mut self, rows: usize) {
         self.row_count = rows;
@@ -156,6 +168,7 @@ impl App {
     pub(super) fn on_held_key(&mut self, key: KeyEvent) -> Action {
         let Mode::Held(panel) = &mut self.mode else {
             self.mode = Mode::Normal;
+            self.promote_pending_ask();
             return Action::None;
         };
         let last = panel.row_count.saturating_sub(1);
@@ -172,9 +185,11 @@ impl App {
             KeyCode::Enter if panel.choice == 1 => return Action::DropHeld,
             KeyCode::Enter | KeyCode::Esc => {
                 self.mode = Mode::Normal;
+                self.promote_pending_ask();
             }
             KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                 self.mode = Mode::Normal;
+                self.promote_pending_ask();
             }
             _ => {}
         }

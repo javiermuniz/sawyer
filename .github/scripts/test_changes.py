@@ -239,6 +239,9 @@ class ChangesTest(unittest.TestCase):
         plan_trace_plan = changes.classify(['crates/cli/src/tools_plan_trace.rs'])
         self.assertEqual(shard_names(plan_trace_plan), ['cli-plan-and-acp-bin'])
 
+        ask_trace_plan = changes.classify(['crates/cli/src/modes/interactive/ask_trace.rs'])
+        self.assertEqual(shard_names(ask_trace_plan), ['cli-plan-and-acp-bin'])
+
         acp_test_plan = changes.classify(['crates/cli/tests/quint_acp_runs.rs'])
         self.assertEqual(shard_names(acp_test_plan), ['cli-acp-tests'])
 

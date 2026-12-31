@@ -73,6 +73,14 @@ impl Server {
         model: &'static str,
         reply: impl Fn(usize) -> Option<String> + Send + 'static,
     ) -> Self {
+        Self::with_request_sse(wire, model, move |round, _| reply(round))
+    }
+
+    pub fn with_request_sse(
+        wire: &'static str,
+        model: &'static str,
+        reply: impl Fn(usize, &Value) -> Option<String> + Send + 'static,
+    ) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback provider");
         let address = listener.local_addr().expect("provider socket address");
         let stop = Arc::new(AtomicBool::new(false));
@@ -107,9 +115,13 @@ impl Server {
                         }]}).to_string())
                     }
                     "/v1/messages" | "/v1/chat/completions" | "/v1/responses" => {
-                        let mut requests = captured.lock().expect("lock captured requests");
-                        requests.push(request);
-                        let Some(body) = reply(requests.len()) else {
+                        let (ordinal, req_body) = {
+                            let mut requests = captured.lock().expect("lock captured requests");
+                            let req_body = request.body.clone();
+                            requests.push(request);
+                            (requests.len(), req_body)
+                        };
+                        let Some(body) = reply(ordinal, &req_body) else {
                             continue;
                         };
                         ("text/event-stream", body)

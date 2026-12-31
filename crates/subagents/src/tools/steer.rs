@@ -44,6 +44,14 @@ impl AgentTool for SteerSubagentTool {
         "steer_subagent"
     }
 
+    fn behavior(&self) -> sawyer_tools::ToolBehavior {
+        sawyer_tools::ToolBehavior::Sync
+    }
+
+    fn abort_by_drop(&self) -> bool {
+        true
+    }
+
     fn description(&self) -> &str {
         "Send a course-correcting message to a running sub-agent you launched. The message is \
          injected at the agent's next turn boundary."

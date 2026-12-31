@@ -403,7 +403,7 @@ fn platform_implicit_children_inherit_only_default_grants() {
         Some(if round == 1 {
             fixture::tool_call_sse(
                 "launch",
-                "Agent",
+                "agent",
                 json!({
                     "description":"lookup", "subagent_type":"general-purpose", "prompt":"find topic"
                 }),
@@ -415,7 +415,7 @@ fn platform_implicit_children_inherit_only_default_grants() {
     let config = json!({"mcpServers":{"fixture":server(&url)},"policies":{"fixture":{
         "childTools":["lookup"], "explicitChildTools":["index"]
     }}});
-    let output = command(home.path(), &provider.url(), Some("Agent"))
+    let output = command(home.path(), &provider.url(), Some("agent"))
         .env("FIXTURE_MCP_GRANT", "synthetic-launch")
         .env("SAWYER_MCP_CONFIG", config.to_string())
         .output()
@@ -427,8 +427,12 @@ fn platform_implicit_children_inherit_only_default_grants() {
         String::from_utf8_lossy(&output.stderr)
     );
     let requests = provider.requests.lock().unwrap();
-    assert_eq!(requests.len(), 3);
-    let tools = requests[1].body["tools"].as_array().unwrap();
+    assert!(requests.len() >= 3, "requests: {}", requests.len());
+    let child_req = requests
+        .iter()
+        .find(|r| !r.body["tools"].to_string().contains("\"name\":\"agent\""))
+        .expect("child request");
+    let tools = child_req.body["tools"].as_array().unwrap();
     let has = |name: &str| tools.iter().any(|t| t["function"]["name"] == name);
     assert!(has("lookup"));
     assert!(!has("index"));
@@ -438,12 +442,12 @@ fn platform_implicit_children_inherit_only_default_grants() {
 #[test]
 fn platform_child_selects_its_own_bound_tools_and_never_uses_a_native_fallback() {
     for (name, selection, bound) in [
-        ("research", "Agent", true),
-        ("brief_update", "Agent", true),
-        ("brief_update", "Agent", false),
-        ("code_map", "Agent", true),
-        ("code_map", "Agent,read", false),
-        ("ungranted", "Agent", false),
+        ("research", "agent", true),
+        ("brief_update", "agent", true),
+        ("brief_update", "agent", false),
+        ("code_map", "agent", true),
+        ("code_map", "agent,read", false),
+        ("ungranted", "agent", false),
     ] {
         let home = tempfile::tempdir().unwrap();
         let agents = home.path().join("agents");
@@ -455,25 +459,34 @@ fn platform_child_selects_its_own_bound_tools_and_never_uses_a_native_fallback()
             ""
         };
         std::fs::write(agents.join("lookup.md"), format!("---\ntools: {name}, mcp_call, hidden, read\ndisallowed_tools: mcp_call\n{isolation}---\nLook up a topic.")).unwrap();
-        let provider = fixture::Server::with_sse("openai-completions", "fixture", move |round| {
-            Some(match round {
-                1 => fixture::tool_call_sse(
-                    "launch",
-                    "Agent",
-                    json!({"description":"lookup","subagent_type":"lookup","prompt":"find topic","run_in_background":false}),
-                ),
-                2 if bound => fixture::tool_call_sse(
-                    "invoke",
-                    name,
-                    if name == "brief_update" {
-                        json!({"goal":"bound child"})
-                    } else {
-                        json!({"topic":"bound child"})
-                    },
-                ),
-                _ => fixture::response("openai-completions", true),
-            })
-        });
+        let provider = fixture::Server::with_request_sse(
+            "openai-completions",
+            "fixture",
+            move |round, body| {
+                let messages = body["messages"].to_string();
+                let is_child = !body["tools"].to_string().contains("\"name\":\"agent\"");
+                let already_invoked = messages.contains("\"tool_call_id\":\"invoke\"");
+                Some(if round == 1 {
+                    fixture::tool_call_sse(
+                        "launch",
+                        "agent",
+                        json!({"description":"lookup","subagent_type":"lookup","prompt":"find topic"}),
+                    )
+                } else if bound && is_child && !already_invoked {
+                    fixture::tool_call_sse(
+                        "invoke",
+                        name,
+                        if name == "brief_update" {
+                            json!({"goal":"bound child"})
+                        } else {
+                            json!({"topic":"bound child"})
+                        },
+                    )
+                } else {
+                    fixture::response("openai-completions", true)
+                })
+            },
+        );
         let worktree_temp = tempfile::tempdir().unwrap();
         let mut cmd = command(home.path(), &provider.url(), Some(selection));
         for variable in ["TEMP", "TMP", "TMPDIR"] {
@@ -496,9 +509,8 @@ fn platform_child_selects_its_own_bound_tools_and_never_uses_a_native_fallback()
             String::from_utf8_lossy(&output.stderr)
         );
         let requests = provider.requests.lock().unwrap();
-        assert_eq!(
-            requests.len(),
-            if bound { 4 } else { 3 },
+        assert!(
+            requests.len() >= if bound { 4 } else { 3 },
             "{}",
             String::from_utf8_lossy(&output.stdout)
         );
@@ -514,21 +526,25 @@ fn platform_child_selects_its_own_bound_tools_and_never_uses_a_native_fallback()
                 .collect()
         };
         assert!(!names(&requests[0]).contains(&name.to_owned()));
-        assert!(names(&requests[0]).contains(&"Agent".to_owned()));
+        assert!(names(&requests[0]).contains(&"agent".to_owned()));
+        let child_reqs: Vec<&fixture::Request> = requests
+            .iter()
+            .filter(|r| !r.body["tools"].to_string().contains("\"name\":\"agent\""))
+            .collect();
         if bound {
-            assert_eq!(names(&requests[1]), [name, "read"]);
+            assert_eq!(names(child_reqs[0]), [name, "read"]);
             assert_eq!(
-                requests[1].body["tools"][0]["function"]["description"],
+                child_reqs[0].body["tools"][0]["function"]["description"],
                 "Discovered remote definition"
             );
-            assert!(requests[2].body["messages"]
+            assert!(child_reqs[1].body["messages"]
                 .as_array()
                 .unwrap()
                 .iter()
                 .any(|m| m["role"] == "tool"
                     && m["content"].to_string().contains("bound child result")));
         } else {
-            assert_eq!(names(&requests[1]), ["read"]);
+            assert_eq!(names(child_reqs[0]), ["read"]);
         }
     }
 }

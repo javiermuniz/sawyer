@@ -47,6 +47,14 @@ impl AgentTool for PresentPlanTool {
         "present_plan"
     }
 
+    fn behavior(&self) -> crate::ToolBehavior {
+        crate::ToolBehavior::Sync
+    }
+
+    fn abort_by_drop(&self) -> bool {
+        true
+    }
+
     fn description(&self) -> &str {
         "Present your finished implementation plan to the user for review and \
          approval. `plan` is the full plan in markdown; `title` is a short \

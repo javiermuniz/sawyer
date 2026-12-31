@@ -43,6 +43,8 @@ async fn platform_shared_run_acknowledges_committed_controls_and_rejects_a_stale
             system: Arc::from(""),
             tools: sawyer_agent::native_configuration::NativeTools::none(),
             tool_mode: sawyer_agent::ToolExecutionMode::Parallel,
+            job_timeout: None,
+            jobs: None,
             compaction: None,
             skills: None,
         },
@@ -269,8 +271,14 @@ async fn fixture(directory: &std::path::Path, mode: SessionMode) -> Session<Vec<
         .await
         .unwrap();
     let (approvals, approval_events) = approval::Approvals::new(Default::default());
+    let ask_broker = Arc::new(AskBroker::new());
+    let ask_events = ask_broker.subscribe();
+    let jobs = session
+        .composition
+        .create_job_supervisor(sawyer_agent::JobLimits::default());
     Session {
-        jobs: sawyer_tools::jobs::Jobs::new(Arc::new(|_, _| Ok(()))),
+        jobs,
+        job_timeout: std::time::Duration::from_secs(30),
         cwd: directory.into(),
         setup: server::Setup {
             id: json!(1),
@@ -307,7 +315,9 @@ async fn fixture(directory: &std::path::Path, mode: SessionMode) -> Session<Vec<
         out_buf: Vec::new(),
         streaming: false,
         stdin_closed: false,
-        ask_broker: Arc::new(AskBroker::new()),
+        woke_group: false,
+        ask_broker,
+        ask_events,
         approvals,
         approval_events,
     }

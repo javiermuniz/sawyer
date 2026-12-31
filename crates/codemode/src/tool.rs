@@ -318,6 +318,14 @@ impl AgentTool for ExecTool {
         EXEC
     }
 
+    fn behavior(&self) -> sawyer_tools::ToolBehavior {
+        sawyer_tools::ToolBehavior::Sync
+    }
+
+    fn timeout_policy(&self) -> sawyer_tools::TimeoutPolicy {
+        sawyer_tools::TimeoutPolicy::ToolManaged
+    }
+
     fn description(&self) -> &str {
         &self.description
     }

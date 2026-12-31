@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use futures::channel::mpsc::UnboundedSender;
 use serde_json::Value;
 
-use sawyer_runtime_interfaces::{AbortSignal, NestedCalls};
+use sawyer_runtime_interfaces::{AbortSignal, NestedCalls, TimeoutPolicy, ToolBehavior};
 
 use crate::{AgentToolResult, ToolExecutionMode};
 
@@ -89,6 +89,21 @@ pub trait AgentTool: Send + Sync {
         None
     }
 
+    /// Execution lifecycle of this tool. Defaults to [`ToolBehavior::Async`].
+    fn behavior(&self) -> ToolBehavior {
+        ToolBehavior::Async
+    }
+
+    /// Timeout policy for synchronous runs of this tool.
+    fn timeout_policy(&self) -> TimeoutPolicy {
+        TimeoutPolicy::RuntimeDefault
+    }
+
+    /// Optional concise label for one invocation in job lists and UI views.
+    fn label_for(&self, _args: &Value) -> Option<String> {
+        None
+    }
+
     /// True if the run can end a call of this tool at the abort signal by a
     /// drop of the execution. The result of the call is then the aborted
     /// error.
@@ -133,5 +148,19 @@ pub trait AgentTool: Send + Sync {
     ) -> Result<AgentToolResult, ToolError> {
         drop(calls);
         self.execute(tool_call_id, args, signal, on_update).await
+    }
+
+    /// Execute with the runtime-allocated job ID when running asynchronously.
+    async fn execute_with_job(
+        &self,
+        tool_call_id: &str,
+        _job_id: Option<&str>,
+        args: Value,
+        signal: Option<AbortSignal>,
+        on_update: Option<ToolProgressSender>,
+        calls: NestedCalls,
+    ) -> Result<AgentToolResult, ToolError> {
+        self.execute_nested(tool_call_id, args, signal, on_update, calls)
+            .await
     }
 }

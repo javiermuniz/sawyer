@@ -545,7 +545,8 @@ async fn run(mut opts: Opts, setup: Option<modes::acp::server::Setup>) -> ExitCo
         )
         .chain(["open_skill", "present_plan", "manage_job"].map(str::to_owned))
         .collect();
-    let agent_allowed = tool_selection.permits("Agent");
+    let agent_allowed = tool_selection.permits(sawyer_subagents::tool_names::AGENT)
+        || tool_selection.permits(sawyer_subagents::tool_names::STORED_AGENT);
     let caps_children = tool_selection.caps_child_tools();
     let mut tools = tools::select_tools(builtins, &tool_selection, env_impl.clone());
 
@@ -870,16 +871,39 @@ async fn run(mut opts: Opts, setup: Option<modes::acp::server::Setup>) -> ExitCo
         code_mode: false,
     };
     let child_prompt = build_system_prompt(&prompt_options);
+    let job_timeout = std::time::Duration::from_secs(
+        opts.job_timeout
+            .or(settings.job_timeout_seconds)
+            .filter(|&seconds| seconds > 0)
+            .unwrap_or(sawyer_agent::DEFAULT_JOB_TIMEOUT.as_secs()),
+    );
+    let join_mode =
+        sawyer_subagents::JoinMode::from_setting(settings.subagent_join_mode.as_deref());
+    let group_timeout = settings
+        .subagent_group_timeout_secs
+        .map(std::time::Duration::from_secs)
+        .unwrap_or(sawyer_subagents::group_join::DEFAULT_GROUP_TIMEOUT);
+    let group_join_timeout = match join_mode {
+        sawyer_subagents::JoinMode::Async => std::time::Duration::ZERO,
+        sawyer_subagents::JoinMode::Smart => group_timeout,
+    };
     // Do not give child agents the main session's jobs or script API.
-    let jobs = sawyer_tools::jobs::Jobs::new(jobs::registration(&opened.composition));
-    let job_tools = !headless && jobs::attach(&mut tools, &tool_selection, env_impl.clone(), &jobs);
+    let job_tools =
+        !tool_selection.no_tools && tool_selection.permits(sawyer_agent::MANAGE_JOB_NAME);
+    let jobs = opened
+        .composition
+        .create_job_supervisor(sawyer_agent::JobLimits {
+            group_join_timeout,
+            expose_manage_job: job_tools,
+            ..Default::default()
+        });
     let main_tool_names = (exec.is_some() || job_tools).then(|| {
         let mut names = prompt_tool_names.clone();
         if let Some(tool) = &exec {
             names.push(tool.name().to_string());
         }
         if job_tools {
-            names.push("manage_job".into());
+            names.push(sawyer_agent::MANAGE_JOB_NAME.into());
         }
         names
     });
@@ -964,6 +988,7 @@ async fn run(mut opts: Opts, setup: Option<modes::acp::server::Setup>) -> ExitCo
                 .collect();
             return modes::acp::run(modes::acp::SessionOptions {
                 jobs,
+                job_timeout,
                 setup,
                 cwd,
                 tools,
@@ -983,37 +1008,57 @@ async fn run(mut opts: Opts, setup: Option<modes::acp::server::Setup>) -> ExitCo
             })
             .await;
         }
-        let (clock, delay) = native_configuration::production_timing();
-        // Print mode has one tool list, with the native policy. The list
-        // has the label of the full tools, so the serial of a stored
-        // session continues.
-        let tools = match opened.composition.fixed_tools(
-            sawyer_agent::native_authorization::configuration(),
-            native_configuration::BUILD_LIST,
-            headless_setup::bind(&tools),
-        ) {
-            Ok(tools) => tools,
-            Err(error) => {
-                if let Some(d) = &remote {
-                    d.close().await;
+        let system_prompt: Arc<str> = Arc::from(system_prompt);
+        let headless_jobs = (!tool_selection.no_tools).then(|| jobs.clone());
+        let build_configuration =
+            |opened: &native_session::OpenedSession,
+             provider: Arc<dyn sawyer_ai::ApiProvider>,
+             request: &NativeModelSettings,
+             tools_list: &[sawyer_tools::native_tool::SelectedTool],
+             skills_cfg: &Option<sawyer_runtime_host::controller::SkillConfiguration>| {
+                let (clock, delay) = native_configuration::production_timing();
+                // Print mode has one tool list, with the native policy. The list
+                // has the label of the full tools, so the serial of a stored
+                // session continues.
+                let bound = opened.composition.fixed_tools(
+                    sawyer_agent::native_authorization::configuration(),
+                    native_configuration::BUILD_LIST,
+                    headless_setup::bind(tools_list),
+                )?;
+                Ok::<_, sawyer_agent::composition::Error>(native_configuration::configuration(
+                    native_configuration::NativeControllerInputs {
+                        provider,
+                        model: opened.inference_settings(request.clone()),
+                        system: Arc::clone(&system_prompt),
+                        tools: bound,
+                        tool_mode: ToolExecutionMode::Parallel,
+                        job_timeout: Some(job_timeout),
+                        jobs: headless_jobs.clone(),
+                        compaction: Some(compaction_settings),
+                        skills: skills_cfg.as_ref().map(|s| {
+                            sawyer_runtime_host::controller::SkillConfiguration {
+                                catalog: s.catalog.clone(),
+                                max_body_bytes: s.max_body_bytes,
+                            }
+                        }),
+                    },
+                    clock,
+                    delay,
+                ))
+            };
+        let configuration =
+            match build_configuration(&opened, provider.clone(), &request, &tools, &runtime_skills)
+            {
+                Ok(configuration) => configuration,
+                Err(error) => {
+                    jobs::shutdown(&jobs).await;
+                    if let Some(d) = &remote {
+                        d.close().await;
+                    }
+                    output.diagnostic(format_args!("session: {error}"));
+                    return ExitCode::from(2);
                 }
-                output.diagnostic(format_args!("session: {error}"));
-                return ExitCode::from(2);
-            }
-        };
-        let configuration = native_configuration::configuration(
-            native_configuration::NativeControllerInputs {
-                provider,
-                model: opened.inference_settings(request),
-                system: Arc::from(system_prompt),
-                tools,
-                tool_mode: ToolExecutionMode::Parallel,
-                compaction: Some(compaction_settings),
-                skills: runtime_skills,
-            },
-            clock,
-            delay,
-        );
+            };
         let prompt = UserMessage {
             content: user_content(message_text, prompt_images),
             timestamp: now_ms(),
@@ -1026,6 +1071,7 @@ async fn run(mut opts: Opts, setup: Option<modes::acp::server::Setup>) -> ExitCo
         ) {
             Ok(started) => started,
             Err(error) => {
+                jobs::shutdown(&jobs).await;
                 if let Some(d) = &remote {
                     d.close().await;
                 }
@@ -1038,9 +1084,85 @@ async fn run(mut opts: Opts, setup: Option<modes::acp::server::Setup>) -> ExitCo
         ) {
             output.pending_child_results(pending_child_result_count);
         }
-        let end = output
-            .finish_run(&mut started, subagent_manager.wait_for_all())
+        let mut end = output
+            .finish_run(&mut started, std::future::ready(()))
             .await;
+        // Drain background jobs in headless mode and wake successor runs until
+        // all active jobs finish, the idle drain deadline expires, or the user interrupts.
+        let drain_idle_limit = std::cmp::max(
+            job_timeout.saturating_mul(10),
+            std::time::Duration::from_secs(300),
+        );
+        let mut wake_turns = 1usize;
+        let mut drain_deadline = tokio::time::Instant::now() + drain_idle_limit;
+        while matches!(end, headless_end::End::Success) && wake_turns < rounds {
+            let report = match jobs::deliver(&jobs, true) {
+                Ok(report) => report,
+                Err(error) => {
+                    output.diagnostic(format_args!("job delivery failed: {error}"));
+                    end = headless_end::End::Failure(Some(error.into()));
+                    break;
+                }
+            };
+            if !report.events.is_empty() {
+                drain_deadline = tokio::time::Instant::now() + drain_idle_limit;
+            }
+            if report.woke {
+                let next_config = match build_configuration(
+                    &opened,
+                    provider.clone(),
+                    &request,
+                    &tools,
+                    &runtime_skills,
+                ) {
+                    Ok(config) => config,
+                    Err(error) => {
+                        output.diagnostic(format_args!("session: {error}"));
+                        end = headless_end::End::Failure(Some(error.to_string().into()));
+                        break;
+                    }
+                };
+                match opened.composition.start_after_child(next_config) {
+                    Ok(Some(sawyer_agent::composition::PendingStart::Started(mut stream))) => {
+                        wake_turns += 1;
+                        end = output.finish_stream(&mut stream).await;
+                        drain_deadline = tokio::time::Instant::now() + drain_idle_limit;
+                        continue;
+                    }
+                    Ok(Some(sawyer_agent::composition::PendingStart::NotStarted(reason))) => {
+                        output.diagnostic(format_args!(
+                            "could not resume after background job: {reason:?}"
+                        ));
+                        break;
+                    }
+                    Ok(None) => {}
+                    Err(error) => {
+                        output.diagnostic(format_args!("session: {error}"));
+                        end = headless_end::End::Failure(Some(error.to_string().into()));
+                        break;
+                    }
+                }
+            }
+            if !jobs.has_pending() {
+                break;
+            }
+            tokio::select! {
+                _ = jobs.changed() => {}
+                _ = tokio::time::sleep_until(drain_deadline) => {
+                    output.diagnostic(format_args!(
+                        "background jobs did not finish within {}s; cancelling",
+                        drain_idle_limit.as_secs()
+                    ));
+                    break;
+                }
+                _ = tokio::signal::ctrl_c() => {
+                    break;
+                }
+            }
+        }
+        jobs::shutdown(&jobs).await;
+        subagent_manager.abort_all();
+        subagent_manager.dispose().await;
         if let Some(d) = &remote {
             d.close().await;
         }
@@ -1054,6 +1176,7 @@ async fn run(mut opts: Opts, setup: Option<modes::acp::server::Setup>) -> ExitCo
         draft,
         startup_warnings: output.take_diagnostics(),
         jobs,
+        job_timeout,
         session: opened,
         limits,
         models,
@@ -1073,11 +1196,8 @@ async fn run(mut opts: Opts, setup: Option<modes::acp::server::Setup>) -> ExitCo
         skills,
         enable_skill_commands: settings.enable_skill_commands.unwrap_or(true),
         theme: settings.theme.clone(),
-        join_mode: sawyer_subagents::JoinMode::from_setting(settings.subagent_join_mode.as_deref()),
-        group_timeout: settings
-            .subagent_group_timeout_secs
-            .map(std::time::Duration::from_secs)
-            .unwrap_or(sawyer_subagents::group_join::DEFAULT_GROUP_TIMEOUT),
+        join_mode,
+        group_timeout,
         ask_broker: ask_broker.clone(),
         // A prompt given alongside `-i`/`--interactive` (or `--mode interactive`)
         // seeds the first turn instead of forcing a one-shot print run. A host

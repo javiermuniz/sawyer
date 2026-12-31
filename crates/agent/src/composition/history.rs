@@ -20,7 +20,11 @@ impl SessionHistory {
     pub fn pending_child_reports(&self) -> impl Iterator<Item = &str> {
         let reports = sawyer_runtime_session::child_record::pending_reports(&self.0);
         self.0.controls.iter().filter_map(move |control| {
-            if !reports.contains(&control.id) {
+            let is_legacy_child = reports.contains(&control.id);
+            let is_pending_job = !control.closed
+                && !control.applied
+                && sawyer_runtime::protocol::is_job_observation(control);
+            if !is_legacy_child && !is_pending_job {
                 return None;
             }
             let ControlKind::Observation(message) = &control.kind else {

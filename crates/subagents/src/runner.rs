@@ -144,7 +144,10 @@ async fn drive<S: RecordSink>(
             native_configuration::BUILD_LIST,
             tools
                 .into_iter()
-                .map(|tool| tool.bind(ToolExecutionMode::Parallel))
+                .map(|tool| {
+                    let (bound, mode) = tool.bind(ToolExecutionMode::Parallel);
+                    sawyer_agent::ToolRegistration::from((bound, mode))
+                })
                 .collect(),
         )
         .map_err(|error| SubagentError::Runner(error.to_string()))?;
@@ -165,6 +168,8 @@ async fn drive<S: RecordSink>(
             system: system_prompt.into(),
             tools,
             tool_mode: ToolExecutionMode::Parallel,
+            job_timeout: None,
+            jobs: None,
             compaction: None,
             skills: None,
         },

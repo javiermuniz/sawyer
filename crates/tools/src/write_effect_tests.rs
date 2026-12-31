@@ -194,6 +194,7 @@ async fn a_call_of_write_or_edit_with_an_abort_at_its_start_changes_no_file() {
         signal.abort();
         let invocation = ToolInvocation {
             call_id: "call".into(),
+            job_id: None,
             arguments,
         };
         let events = adapter

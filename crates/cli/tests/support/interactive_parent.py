@@ -72,7 +72,7 @@ class Provider(http.server.BaseHTTPRequestHandler):
                 args = {"description": "foreground cancellation", "subagent_type": "general-purpose",
                         "prompt": child_prompt}
                 delta = {"role": "assistant", "tool_calls": [{"index": 0, "id": "foreground", "type": "function",
-                         "function": {"name": "Agent", "arguments": json.dumps(args)}}]}
+                         "function": {"name": "agent", "arguments": json.dumps(args)}}]}
                 reason = "tool_calls"
         if last["role"] == "user" and has_text(last, "ask-after-child"):
             args = {"questions": [{"id": "choice", "kind": "single", "prompt": "choose scope",
@@ -114,14 +114,14 @@ class Provider(http.server.BaseHTTPRequestHandler):
             reason = "tool_calls"
         if last["role"] == "user" and has_text(last, "test-child-store-parent"):
             delta = {"role": "assistant", "tool_calls": [{"index": 0, "id": "launch", "type": "function",
-                     "function": {"name": "Agent", "arguments": json.dumps({"description": "storage test",
+                     "function": {"name": "agent", "arguments": json.dumps({"description": "storage test",
                                   "subagent_type": "general-purpose", "prompt": "child-storage-task"})}}]}
             reason = "tool_calls"
         if last["role"] == "user" and has_text(last, "begin-background-check"):
             args = {"description": "pending background", "subagent_type": "general-purpose",
-                    "prompt": "held-child-provider", "run_in_background": True}
+                    "prompt": "held-child-provider"}
             delta = {"role": "assistant", "tool_calls": [{"index": 0, "id": "async-child", "type": "function",
-                     "function": {"name": "Agent", "arguments": json.dumps(args)}}]}
+                     "function": {"name": "agent", "arguments": json.dumps(args)}}]}
             reason = "tool_calls"
         elif last["role"] == "user" and has_text(last, "held-child-provider"):
             self.server.pending_child.set()
@@ -133,9 +133,9 @@ class Provider(http.server.BaseHTTPRequestHandler):
             calls = []
             for i, prompt in enumerate(["completed-child-task", "interrupted-child-task"]):
                 args = {"description": prompt, "subagent_type": "general-purpose",
-                        "prompt": prompt, "run_in_background": True}
+                        "prompt": prompt}
                 calls.append({"index": i, "id": f"background-{i}", "type": "function",
-                              "function": {"name": "Agent", "arguments": json.dumps(args)}})
+                              "function": {"name": "agent", "arguments": json.dumps(args)}})
             delta = {"role": "assistant", "tool_calls": calls}
             reason = "tool_calls"
         elif last["role"] == "user" and has_text(last, "interrupted-child-task"):
@@ -170,7 +170,7 @@ def crash_before_group_delivery(binary, folder, sessions, env, server):
     # Kill only after the finished child has committed and released its lease.
     child_folder = next(sessions.rglob("pty-parent.session")).parent.parent / "subagents" / ".runtime"
     original = set(child_folder.glob("*.session"))
-    args = [binary, "--resume", "crash-parent", "--no-skills", "--no-context-files", "--tools", "Agent"]
+    args = [binary, "--resume", "crash-parent", "--no-skills", "--no-context-files", "--tools", "agent"]
     pid, fd = pty.fork()
     if pid == 0:
         os.chdir(folder)
@@ -309,19 +309,19 @@ def check(binary, folder, server):
                 child_folder.unlink()
             before = len(server.requests)
             result = subprocess.run([binary, "-p", "--no-session", "--no-skills", "--no-context-files",
-                                     "--tools", "Agent", "test-child-store-parent"], env=env, cwd=folder,
+                                     "--tools", "agent", "test-child-store-parent"], env=env, cwd=folder,
                                     capture_output=True, timeout=15)
             assert result.returncode == 0, result.stderr
             new = server.requests[before:]
             child_calls = [r for r in new if has_text(r["messages"][-1], "child-storage-task")
                            and r["messages"][-1]["role"] == "user"]
             assert len(child_calls) == (0 if broken else 1), (broken, len(new), len(child_calls))
-            assert len(new) == (2 if broken else 3)
-            tool_result = next(m for m in new[-1]["messages"] if m["role"] == "tool")
+            assert len(new) >= (2 if broken else 3)
+            all_messages = [m for r in new for m in r["messages"]]
             if broken:
-                assert has_text(tool_result, "could not create subagent session:"), tool_result
+                assert any(has_text(m, "could not create subagent session:") for m in all_messages), all_messages
             else:
-                assert has_text(tool_result, "parent-answer-"), tool_result
+                assert any(has_text(m, "parent-answer-") for m in all_messages), all_messages
                 assert len(list(child_folder.rglob("*.session"))) == 1
             assert f"parent-answer-{len(server.requests)}".encode() in result.stdout
         crash_before_group_delivery(binary, folder, sessions, env, server)

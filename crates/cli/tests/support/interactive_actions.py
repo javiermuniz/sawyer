@@ -457,7 +457,7 @@ def check_background_delivery(binary, cwd, env, server):
         server.release_stream = threading.Event()
         session = f"background-{case}"
         argv = [binary, "--resume", session, "--no-context-files", "--no-skills",
-                "--tools", "Agent,read,write", "-i", "begin-background-check"]
+                "--tools", "agent,read,write", "-i", "begin-background-check"]
         try:
             with Terminal(argv, cwd, env) as term:
                 term.until(b"background-parent-ready")
@@ -512,7 +512,7 @@ def check_foreground_stop(binary, cwd, env, server):
         server.foreground_stream = threading.Event()
         first = len(server.requests)
         args = [binary, "--resume", f"foreground-{phase}", "--no-context-files", "--no-skills",
-                "--tools", "Agent,ask_user", "-i", f"stop-foreground-{phase}"]
+                "--tools", "agent,ask_user", "-i", f"stop-foreground-{phase}"]
         try:
             with Terminal(args, cwd, env) as term:
                 deadline = time.monotonic() + 15

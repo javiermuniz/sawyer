@@ -488,81 +488,38 @@ fn explicit_queue_resume_cannot_release_inputs_captured_at_open() {
 mod platform_pending_trace;
 
 #[test]
-fn shell_job_delivery_during_a_run_uses_one_safe_boundary() {
-    let session = open();
-    let provider = Arc::new(host::Provider::default());
-    session.enable_child_continuations();
-    let mut stream = start(&session, &provider, "original");
-    while provider.requests.lock().unwrap().is_empty() {
-        block_on(stream.next()).unwrap();
-    }
-    session.register_job("job_one", "shell").unwrap();
-    assert!(!session
-        .finish_job("foreign", Some("foreign"), true)
-        .unwrap());
-    assert!(session
-        .finish_job("job_one", Some("first result"), true)
-        .unwrap());
-    assert!(!session
-        .finish_job("job_one", Some("duplicate"), true)
-        .unwrap());
-    block_on(stream.collect::<Vec<_>>());
-    let requests = provider.requests.lock().unwrap();
-    assert_eq!(requests.len(), 2);
-    let body = serde_json::to_string(&requests[1].messages).unwrap();
-    assert_eq!(body.matches("first result").count(), 1);
-    assert!(!body.contains("duplicate") && !body.contains("foreign"));
-    assert!(!session.pending_run_eligible().unwrap());
-}
-
-#[test]
-fn recovered_jobs_and_stopped_jobs_wait_for_explicit_input() {
+fn recovered_runtime_jobs_wait_for_explicit_input() {
     let session = open();
     session.enable_child_continuations();
-    let provider = Arc::new(host::Provider::default());
-    let stream = start(&session, &provider, "original");
-    for id in ["stopped", "lost", "collected"] {
-        session.register_job(id, "shell").unwrap();
-    }
-    block_on(stream.collect::<Vec<_>>());
-    assert!(!session
-        .finish_job("stopped", Some("after stop"), false)
-        .unwrap());
-    assert!(!session.finish_job("collected", None, false).unwrap());
-    assert!(!session.pending_run_eligible().unwrap());
-    let mut cp = session.0.runtime.snapshot().unwrap();
-    for _ in 0..2 {
-        let limits = cp.limits.clone();
-        let (reopened, _) =
-            block_on(Composition::ephemeral(cp, limits, Arc::from("local"))).unwrap();
-        reopened.enable_child_continuations();
-        assert!(!reopened.pending_run_eligible().unwrap());
-        assert_eq!(reopened.held_listing().unwrap().count(), 0);
-        cp = reopened.0.runtime.snapshot().unwrap();
-    }
+    session
+        .0
+        .runtime
+        .transaction(|cp| {
+            cp.jobs.push(JobRecord {
+                id: Id("job_lost".into()),
+                short_id: "bg-1".into(),
+                call_id: Id("c1".into()),
+                tool_name: "bash".into(),
+                label: "sleep 60".into(),
+                round: 1,
+                branch: cp.active_branch(),
+                state: JobState::Running,
+                metadata: serde_json::Value::Null,
+            });
+            Ok(())
+        })
+        .unwrap();
+    let cp = session.0.runtime.snapshot().unwrap();
     let limits = cp.limits.clone();
     let (reopened, _) = block_on(Composition::ephemeral(cp, limits, Arc::from("local"))).unwrap();
+    reopened.enable_child_continuations();
+    assert!(!reopened.pending_run_eligible().unwrap());
+    assert_eq!(reopened.held_listing().unwrap().count(), 0);
+    let provider = Arc::new(host::Provider::default());
     block_on(start(&reopened, &provider, "resume").collect::<Vec<_>>());
     let requests = provider.requests.lock().unwrap();
     let body = serde_json::to_string(&requests.last().unwrap().messages).unwrap();
-    assert_eq!(body.matches("after stop").count(), 1);
-    assert_eq!(body.matches("lost: supervision was interrupted").count(), 1);
-    assert!(!body.contains("collected"));
-}
-
-#[test]
-fn shell_job_on_an_old_branch_cannot_wake_the_new_branch() {
-    let parent = open();
-    parent.enable_child_continuations();
-    let provider = Arc::new(host::Provider::default());
-    let run = start(&parent, &provider, "prompt");
-    parent.register_job("old", "shell").unwrap();
-    block_on(run.collect::<Vec<_>>());
-    parent.clear_history().unwrap();
-    assert!(!parent
-        .finish_job("old", Some("wrong branch"), true)
-        .unwrap());
-    assert!(!parent.pending_run_eligible().unwrap());
+    assert!(body.contains("Background job job_lost was interrupted"));
 }
 
 #[test]

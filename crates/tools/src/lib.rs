@@ -17,7 +17,6 @@ pub mod bash;
 pub mod edit;
 pub mod find;
 pub mod grep;
-pub mod jobs;
 pub mod ls;
 pub mod malloc;
 pub mod mime;
@@ -34,7 +33,9 @@ pub use env::{
 };
 pub mod native_tool;
 mod tool;
-pub use sawyer_runtime_interfaces::{ToolExecutionMode, ToolOutput as AgentToolResult};
+pub use sawyer_runtime_interfaces::{
+    NestedCalls, TimeoutPolicy, ToolBehavior, ToolExecutionMode, ToolOutput as AgentToolResult,
+};
 pub use tool::{AgentTool, ToolError, ToolProgressSender, ABORTED_MESSAGE};
 
 pub use ask_user::{AskBroker, AskUserTool};
@@ -101,7 +102,7 @@ pub fn read_only_view(tools: &[SelectedTool], env: Arc<dyn ExecutionEnv>) -> Vec
             continue;
         }
         match tool.name() {
-            "write" | "edit" | "manage_job" => continue,
+            "write" | "edit" => continue,
             "bash" => out.push(SelectedTool::Native(Arc::new(ReadOnlyBashTool::new(
                 env.clone(),
             )))),

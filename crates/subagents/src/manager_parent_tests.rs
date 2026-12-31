@@ -12,7 +12,6 @@ use sawyer_ai::{
     AssistantMessage, AssistantMessageEvent, AssistantMessageEventStream, Context,
     SimpleStreamOptions, StopReason, StreamOptions,
 };
-use sawyer_tools::AgentTool;
 use sawyer_tools::NativeEnv;
 use serde_json::json;
 use tokio::sync::{mpsc, oneshot};
@@ -287,28 +286,9 @@ async fn opaque_canonical_parent_survives_child_reopen_and_stored_resume() {
     assert_eq!(resumed.result.as_deref(), Some("resumed child answer"));
     assert_eq!(manager.records().len(), 1);
     assert_child_file(root.path(), &record, Some(&parent)).await;
-    let result = crate::GetSubagentResultTool::new(manager)
-        .execute("get", json!({"agent_id":id,"verbose":true}), None, None)
-        .await
-        .unwrap();
-    // Native AgentEnd contains new_messages only. Resume receives the earlier
-    // history above, but the manager replaces its result history with this run.
-    let expected = sawyer_agent::AgentToolResult {
-        content: sawyer_agent::AgentToolResult::text(format!(
-            "Agent {id} (Agent) completed.\n\nresumed child answer\n\n--- Conversation ---\n[User]: second task\n[Assistant]: resumed child answer"
-        ))
-        .content,
-        details: serde_json::to_value(sawyer_agent::child_record::ChildResultReceipt::new(
-            id.clone(),
-            true,
-        ))
-        .unwrap(),
-        terminate: false,
-    };
-    assert_eq!(
-        serde_json::to_value(result).unwrap(),
-        serde_json::to_value(expected).unwrap()
-    );
+    let stored = manager.get_record(&id).unwrap();
+    assert_eq!(stored.status, crate::SubagentStatus::Completed);
+    assert_eq!(stored.result.as_deref(), Some("resumed child answer"));
     assert!(!parent.exists());
 }
 
@@ -613,7 +593,7 @@ async fn child_status_poll_keeps_delivery_and_reopen_consumes_only_a_terminal_re
         let parent = open_parent().await.unwrap();
         let manager = fixture.manager(root.path(), None, None);
         manager.bind_parent_session(&parent);
-        let (tx, mut batches) = mpsc::unbounded_channel();
+        let (tx, _batches) = mpsc::unbounded_channel();
         manager.set_on_complete(
             JoinMode::Smart,
             Duration::from_millis(5),
@@ -623,6 +603,9 @@ async fn child_status_poll_keeps_delivery_and_reopen_consumes_only_a_terminal_re
         );
         let model = fixture.faux.get_model().clone();
         let mode = ToolExecutionMode::Parallel;
+        let jobs = parent
+            .composition
+            .create_job_supervisor(sawyer_agent::JobLimits::default());
         let (clock, delay) = native_configuration::production_timing();
         let config = native_configuration::configuration(
             NativeControllerInputs {
@@ -643,14 +626,13 @@ async fn child_status_poll_keeps_delivery_and_reopen_consumes_only_a_terminal_re
                     sawyer_tools::native_tool::adapt_native_tool(
                         Arc::new(crate::AgentLaunchTool::new(manager.clone())),
                         mode,
-                    ),
-                    sawyer_tools::native_tool::adapt_native_tool(
-                        Arc::new(crate::GetSubagentResultTool::new(manager.clone())),
-                        mode,
-                    ),
+                    )
+                    .into(),
                 ])
                 .expect("a valid tool list"),
                 tool_mode: mode,
+                job_timeout: Some(Duration::from_secs(30)),
+                jobs: Some(jobs.clone()),
                 compaction: None,
                 skills: None,
             },
@@ -669,18 +651,33 @@ async fn child_status_poll_keeps_delivery_and_reopen_consumes_only_a_terminal_re
         let drain = tokio::spawn(stream.collect::<Vec<_>>());
         let mut req = fixture.request().await;
         let tools = req.context.tools.as_ref().unwrap();
-        let agent = tools.iter().find(|t| t.name == "Agent").unwrap();
+        let agent = tools.iter().find(|t| t.name == "agent").unwrap();
         assert_eq!(
             agent.parameters["properties"]["description"]["type"],
             "string"
         );
+        assert!(agent.parameters["properties"]
+            .get("run_in_background")
+            .is_none());
+        assert!(tools.iter().any(|t| t.name == "manage_job"));
         assert!(tools
             .iter()
             .all(|t| t.parameters["properties"]["_call_description"]["type"] == "string"));
-        req.reply.send(faux_assistant_message(vec![faux_tool_call("Agent", json!({
-            "prompt":"child task", "description":"Task title", "subagent_type":"general-purpose",
-            "run_in_background":true, "_call_description":"Ask a child to inspect the project"
-        }), "launch")], StopReason::ToolUse)).unwrap();
+        req.reply
+            .send(faux_assistant_message(
+                vec![faux_tool_call(
+                    "agent",
+                    json!({
+                        "prompt":"child task",
+                        "description":"Task title",
+                        "subagent_type":"general-purpose",
+                        "_call_description":"Ask a child to inspect the project"
+                    }),
+                    "launch",
+                )],
+                StopReason::ToolUse,
+            ))
+            .unwrap();
         let first = fixture.request().await;
         let second = fixture.request().await;
         let child;
@@ -695,12 +692,24 @@ async fn child_status_poll_keeps_delivery_and_reopen_consumes_only_a_terminal_re
         if terminal_read {
             fixture.answer(child_request.take().unwrap(), &id, "child final");
             bounded(manager.wait_for(&id)).await.unwrap();
+            // Wait for JobSupervisor to observe task completion.
+            while jobs
+                .job_output(&id)
+                .map(|o| o.status == "running" || o.status == "queued")
+                .unwrap_or(true)
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
         }
         for n in 0..if terminal_read { 2 } else { 1 } {
             let msg = faux_assistant_message(
                 vec![faux_tool_call(
-                    "get_subagent_result",
-                    json!({"agent_id":id,"verbose":true,"_call_description":"Check child status"}),
+                    "manage_job",
+                    json!({
+                        "action": "output",
+                        "job_id": id,
+                        "_call_description": "Check child status"
+                    }),
                     format!("call-{n}"),
                 )],
                 StopReason::ToolUse,
@@ -714,9 +723,9 @@ async fn child_status_poll_keeps_delivery_and_reopen_consumes_only_a_terminal_re
                 panic!("expected tool text")
             };
             let expected = if terminal_read {
-                "completed.\n\nchild final"
+                "child final"
             } else {
-                "is still running."
+                "running"
             };
             assert!(text.text.contains(expected), "{}", text.text);
         }
@@ -724,11 +733,20 @@ async fn child_status_poll_keeps_delivery_and_reopen_consumes_only_a_terminal_re
         bounded(drain).await.unwrap();
         if let Some(request) = child_request {
             fixture.answer(request, &id, "child final");
-            let batch = bounded(batches.recv()).await.unwrap();
-            assert_eq!(batch.len(), 1);
-            assert_eq!(batch[0].result.as_deref(), Some("child final"));
-            assert!(batches.try_recv().is_err());
+            bounded(manager.wait_for(&id)).await.unwrap();
+            while jobs
+                .job_output(&id)
+                .map(|o| o.status == "running" || o.status == "queued")
+                .unwrap_or(true)
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
         }
+        if terminal_read {
+            // Deliver consumed job completion so its durable job state closes.
+            let _ = jobs.deliver_pending(false).unwrap();
+        }
+        drop(jobs);
         drop(manager);
         drop(parent);
         for _ in 0..2 {

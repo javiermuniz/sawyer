@@ -8,15 +8,15 @@ use sawyer_ai::{
 };
 use sawyer_runtime::protocol::Limits;
 use sawyer_runtime_host::controller::{
-    Clock, Configuration, ContextConfiguration, Delay, FailureKind, ModelConfiguration,
-    SkillConfiguration, SummaryPrompts, ToolConfiguration, ToolList, ToolListError, ToolLists,
-    TruncatedCalls,
+    Clock, Configuration, ContextConfiguration, Delay, FailureKind, JobSupervisor,
+    ModelConfiguration, SkillConfiguration, SummaryPrompts, ToolConfiguration, ToolList,
+    ToolListError, ToolLists, ToolRegistration, TruncatedCalls, DEFAULT_SYNC_GRACE,
 };
 
 use crate::{native_authorization::Policy, CompactionSettings, SessionIds, ToolExecutionMode};
 
-/// A tool of a run, with the mode of its calls.
-pub type BoundTool = (Arc<dyn sawyer_runtime_interfaces::Tool>, ToolExecutionMode);
+/// A tool of a run, with its execution mode, async behavior, and delivery policy.
+pub type BoundTool = ToolRegistration;
 
 /// The labels of the tool lists of a session, in its policy revision. Each
 /// mode of the binary that opens a stored session gives its list a label.
@@ -84,6 +84,7 @@ impl NativeTools {
     }
 }
 
+#[derive(Clone)]
 pub struct NativeModelSettings {
     pub model: Model,
     pub reasoning: Option<ThinkingLevel>,
@@ -99,6 +100,8 @@ pub struct NativeControllerInputs {
     pub system: Arc<str>,
     pub tools: NativeTools,
     pub tool_mode: ToolExecutionMode,
+    pub job_timeout: Option<Duration>,
+    pub jobs: Option<JobSupervisor>,
     pub compaction: Option<CompactionSettings>,
     pub skills: Option<SkillConfiguration>,
 }
@@ -200,6 +203,8 @@ pub fn configuration(inputs: NativeControllerInputs, clock: Clock, delay: Delay)
         system,
         tools,
         tool_mode,
+        job_timeout,
+        jobs,
         compaction,
         skills,
     } = inputs;
@@ -259,6 +264,9 @@ pub fn configuration(inputs: NativeControllerInputs, clock: Clock, delay: Delay)
             lists: tools.lists,
             mode: tool_mode,
             signal: AbortSignal::new(),
+            job_timeout,
+            sync_grace: DEFAULT_SYNC_GRACE,
+            jobs,
         },
         authorization: tools.policy.authorization(),
         context: ContextConfiguration {
@@ -508,6 +516,8 @@ pub mod fixtures {
                 system: Arc::from("you are sawyer"),
                 tools,
                 tool_mode: ToolExecutionMode::Parallel,
+                job_timeout: Some(sawyer_runtime_host::controller::DEFAULT_JOB_TIMEOUT),
+                jobs: None,
                 compaction: None,
                 skills: None,
             },

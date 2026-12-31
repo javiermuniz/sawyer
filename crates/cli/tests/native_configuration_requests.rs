@@ -101,6 +101,8 @@ async fn platform_responses_cutoff_retries_only_the_summary() {
             system: Arc::from("main system"),
             tools: sawyer_agent::native_configuration::NativeTools::none(),
             tool_mode: ToolExecutionMode::Parallel,
+            job_timeout: None,
+            jobs: None,
             compaction: Some(CompactionSettings {
                 threshold_percent: 1,
                 reserve_tokens: 128,
@@ -258,6 +260,8 @@ async fn platform_native_configuration_matches_three_wires_main_summary_identity
                     system: Arc::from(system),
                     tools: sawyer_agent::native_configuration::NativeTools::none(),
                     tool_mode: ToolExecutionMode::Parallel,
+                    job_timeout: None,
+                    jobs: None,
                     compaction,
                     skills: None,
                 },

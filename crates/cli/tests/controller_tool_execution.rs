@@ -34,30 +34,44 @@ async fn run(
     let session = open(cwd, cwd, SessionMode::Ephemeral, &limits)
         .await
         .expect("ephemeral fixture session");
-    let (clock, delay) = native_configuration::production_timing();
-    let config = native_configuration::configuration(
-        NativeControllerInputs {
-            provider: sawyer_ai::get_api_provider(&model.api).expect("registered fixture provider"),
-            model: NativeModelSettings {
-                model: model.clone(),
-                reasoning: None,
-                temperature: None,
-                max_tokens: None,
-                session: SessionIds::default(),
-                subagent_tag: None,
+    let jobs = session
+        .composition
+        .create_job_supervisor(sawyer_agent::JobLimits {
+            expose_manage_job: false,
+            ..Default::default()
+        });
+    let build_config = || {
+        let (clock, delay) = native_configuration::production_timing();
+        native_configuration::configuration(
+            NativeControllerInputs {
+                provider: sawyer_ai::get_api_provider(&model.api)
+                    .expect("registered fixture provider"),
+                model: NativeModelSettings {
+                    model: model.clone(),
+                    reasoning: None,
+                    temperature: None,
+                    max_tokens: None,
+                    session: SessionIds::default(),
+                    subagent_tag: None,
+                },
+                system: Arc::from(system),
+                tools: sawyer_agent::native_configuration::NativeTools::fixed(vec![
+                    SelectedTool::Native(tool.clone())
+                        .bind(ToolExecutionMode::Parallel)
+                        .into(),
+                ])
+                .expect("a valid tool list"),
+                tool_mode: ToolExecutionMode::Parallel,
+                job_timeout: Some(std::time::Duration::from_secs(30)),
+                jobs: Some(jobs.clone()),
+                compaction: None,
+                skills: None,
             },
-            system: Arc::from(system),
-            tools: sawyer_agent::native_configuration::NativeTools::fixed(vec![
-                SelectedTool::Native(tool).bind(ToolExecutionMode::Parallel),
-            ])
-            .expect("a valid tool list"),
-            tool_mode: ToolExecutionMode::Parallel,
-            compaction: None,
-            skills: None,
-        },
-        clock,
-        delay,
-    );
+            clock,
+            delay,
+        )
+    };
+    let config = build_config();
     let prompt = UserMessage {
         content: UserContent::Text(prompt.into()),
         timestamp: 0,
@@ -71,14 +85,36 @@ async fn run(
     else {
         panic!("prompt did not start")
     };
-    let mut answer = None;
+    let mut answer = Vec::new();
     while let Some(event) = stream.next().await {
         if let AgentEvent::AgentEnd { messages } = event {
-            assert!(answer.replace(messages).is_none());
+            answer.extend(messages);
         }
     }
     assert_eq!(completion.read(), Completion::CompletedVolatile);
-    answer.expect("AgentEnd")
+    loop {
+        let report = jobs.deliver_pending(true).expect("deliver jobs");
+        if report.woke {
+            if let Ok(Some(sawyer_agent::composition::PendingStart::Started(mut next))) =
+                session.composition.start_after_child(build_config())
+            {
+                let done = next.completion();
+                while let Some(event) = next.next().await {
+                    if let AgentEvent::AgentEnd { messages } = event {
+                        answer.extend(messages);
+                    }
+                }
+                assert_eq!(done.read(), Completion::CompletedVolatile);
+                continue;
+            }
+        }
+        if !jobs.has_pending() {
+            break;
+        }
+        jobs.changed().await;
+    }
+    let _ = jobs.shutdown().await;
+    answer
 }
 
 #[tokio::test]
@@ -130,13 +166,15 @@ async fn platform_controller_runs_read_tool_end_to_end() {
 
 #[tokio::test]
 async fn platform_parent_calls_agent_and_gets_child_result_as_content() {
-    // Shared faux response queue (parent + child both dispatch to it), in
-    // call order: parent calls Agent → child answers → parent finishes.
+    // Shared faux response queue:
+    // 1. parent launches `agent` (AlwaysAsync -> immediate background receipt)
+    // 2. parent post-launch finish + child answer (may interleave), then
+    //    successor turn wakes parent with the delivered child result.
     let handle = register_faux_provider(RegisterFauxProviderOptions::default());
     handle.set_responses(vec![
         faux_assistant_message(
             vec![faux_tool_call(
-                "Agent",
+                "agent",
                 json!({
                     "subagent_type": "general-purpose",
                     "description": "find auth",
@@ -147,6 +185,7 @@ async fn platform_parent_calls_agent_and_gets_child_result_as_content() {
             StopReason::ToolUse,
         )
         .into(),
+        faux_assistant_message(vec![faux_text("auth lives in auth.rs")], StopReason::Stop).into(),
         faux_assistant_message(vec![faux_text("auth lives in auth.rs")], StopReason::Stop).into(),
         faux_assistant_message(
             vec![faux_text("I delegated and got the answer.")],
@@ -183,24 +222,30 @@ async fn platform_parent_calls_agent_and_gets_child_result_as_content() {
     )
     .await;
 
-    // The Agent tool result carries the CHILD's answer as content (what the
-    // parent model sees).
+    // The immediate `agent` tool result carries the background job receipt, and
+    // the delivered background job observation carries the child's answer.
     let tool_result = final_messages
         .iter()
         .find_map(|m| match m {
-            Message::ToolResult(r) if r.tool_name == "Agent" => Some(r),
+            Message::ToolResult(r) if r.tool_name == "agent" => Some(r),
             _ => None,
         })
-        .expect("Agent tool result present");
-    let content_text = tool_result
-        .content
-        .iter()
-        .filter_map(|c| match c {
-            sawyer_ai::InputContent::Text(t) => Some(t.text.as_str()),
-            _ => None,
-        })
-        .collect::<String>();
-    assert_eq!(content_text, "auth lives in auth.rs");
+        .expect("agent tool result present");
+    assert!(!tool_result.is_error);
+    let delivered = final_messages.iter().any(|m| match m {
+        Message::User(u) => match &u.content {
+            sawyer_ai::UserContent::Text(t) => t.contains("auth lives in auth.rs"),
+            sawyer_ai::UserContent::Blocks(blocks) => blocks.iter().any(|b| match b {
+                InputContent::Text(t) => t.text.contains("auth lives in auth.rs"),
+                _ => false,
+            }),
+        },
+        _ => false,
+    });
+    assert!(
+        delivered,
+        "expected child answer in parent observation messages: {final_messages:?}"
+    );
 
     // The child was recorded and completed.
     let records = mgr.records();

@@ -87,6 +87,9 @@ pub fn configuration(provider: Arc<dyn ApiProvider>) -> Configuration {
             lists: lists("local", vec![]),
             mode: ToolExecutionMode::Parallel,
             signal: AbortSignal::new(),
+            job_timeout: None,
+            sync_grace: std::time::Duration::ZERO,
+            jobs: None,
         },
         authorization: AuthorizationConfiguration {
             authorizer: Arc::new(Deny),

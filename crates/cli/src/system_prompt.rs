@@ -49,7 +49,7 @@ fn tool_snippet(name: &str) -> Option<&'static str> {
         "write" => "create or overwrite a file",
         "edit" => "apply exact-match edits to a file",
         "bash" => "run a shell command",
-        "manage_job" => "list, inspect, or cancel background shell commands. Continue independent work or end your turn after launch. Completed commands return their output automatically. Do not poll or start duplicate copies.",
+        "manage_job" => "list, inspect, read output from, or cancel background jobs (shell commands, subagents, questions, or async tools). Continue independent work or end your turn after launch. Completed jobs return their output automatically. Do not poll or start duplicate copies.",
         "grep" => "search file contents by regex",
         "find" => "find files by glob",
         "ls" => "list a directory",
@@ -67,8 +67,7 @@ fn tool_snippet(name: &str) -> Option<&'static str> {
         "model_check" => "model check a model with the host checker, with a trace",
         "model_replay" => "replay a scenario step by step against a model",
         "code_map" => "query the code map: how the code connects, without reading whole files",
-        "Agent" => "launch a subagent for an isolated or explicitly requested task",
-        "get_subagent_result" => "fetch the result/status of a background subagent",
+        "agent" => "launch a background subagent for an isolated or explicitly requested task",
         "steer_subagent" => "send a course-correcting message to a running subagent",
         "exec" => "run a JavaScript script that calls other tools and returns only its result",
         _ => return None,
@@ -87,7 +86,7 @@ fn tool_guidelines(name: &str) -> &'static str {
         "edit" => include_str!("../prompts/tool-guidelines/edit.md"),
         // Work directly by default. Delegate on explicit request or when one
         // Explore child can replace many reads.
-        "Agent" => sawyer_subagents::AGENT_TOOL_GUIDELINE,
+        "agent" => sawyer_subagents::AGENT_TOOL_GUIDELINE,
         // Asking is a first-class move, not a failure: for consequential forks,
         // put the decision to the user with concrete options rather than
         // guessing.
@@ -351,13 +350,13 @@ mod tests {
     fn subagent_tools_listed_and_delegation_guidance_when_agent_active() {
         let tools = vec![
             "read".to_string(),
-            "Agent".to_string(),
-            "get_subagent_result".to_string(),
+            "agent".to_string(),
+            "manage_job".to_string(),
             "steer_subagent".to_string(),
         ];
         let p = build_system_prompt(&opts(None, &[], &tools, &[]));
-        assert!(p.contains("- Agent: launch a subagent"));
-        assert!(p.contains("- get_subagent_result: fetch the result"));
+        assert!(p.contains("- agent: launch a background subagent"));
+        assert!(p.contains("- manage_job: list, inspect, read output from, or cancel"));
         assert!(p.contains("- steer_subagent: send a course-correcting"));
         for rule in [
             "Work directly by default on single-feature implementation",
@@ -690,8 +689,8 @@ mod tests {
             "update_finding",
             "dismiss_finding",
             "list_findings",
-            "Agent",
-            "get_subagent_result",
+            "agent",
+            "manage_job",
             "steer_subagent",
             "ask_user",
             "exec",
