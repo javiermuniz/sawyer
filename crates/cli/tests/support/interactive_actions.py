@@ -545,8 +545,13 @@ def check_foreground_stop(binary, cwd, env, server):
                 term.command("ask-after-child", b"Selected")
                 term.send(b"\r")
                 term.until(f"parent-answer-{first + 5}".encode())
-                last = server.requests[-1]["messages"][-1]
-                assert last["tool_call_id"] == "fresh-ask" and "selected" in str(last).lower(), last
+                tool_results = [
+                    m for m in server.requests[-1]["messages"]
+                    if m.get("tool_call_id") == "fresh-ask"
+                ]
+                assert len(tool_results) == 1 and "selected" in str(tool_results[0]).lower(), (
+                    server.requests[-1]["messages"][-3:]
+                )
                 term.send(b"\x04")
                 term.wait_success()
             assert len(server.requests) == first + 5
