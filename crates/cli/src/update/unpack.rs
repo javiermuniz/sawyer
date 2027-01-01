@@ -18,12 +18,13 @@ pub(crate) fn extract_tar_gz(
 ) -> Result<(), String> {
     let file = File::open(archive).map_err(|err| format!("Could not open archive: {err}"))?;
     let mut gz = GzDecoder::new(file);
-    let mut header = [0u8; TAR_BLOCK];
-    read_exact_or_err(&mut gz, &mut header, "Truncated tar archive")?;
-    if header.iter().all(|&b| b == 0) {
-        return Err("Empty tar archive.".into());
+    let mut header = read_tar_header(&mut gz)?;
+    // The release packager (Python `tarfile`, pax format) writes one extended header
+    // with the modification time before the executable. Accept only that form.
+    if header[156] == b'x' {
+        skip_time_only_pax_header(&mut gz, &header)?;
+        header = read_tar_header(&mut gz)?;
     }
-    check_tar_checksum(&header)?;
     let name = tar_cstr(&header[0..100])?;
     let prefix = tar_cstr(&header[345..500])?;
     if !prefix.is_empty() || name != expected_name {
@@ -75,6 +76,56 @@ pub(crate) fn extract_tar_gz(
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(dest, fs::Permissions::from_mode(0o755))
             .map_err(|err| format!("Could not set executable permissions: {err}"))?;
+    }
+    Ok(())
+}
+
+fn read_tar_header(reader: &mut impl Read) -> Result<[u8; TAR_BLOCK], String> {
+    let mut header = [0u8; TAR_BLOCK];
+    read_exact_or_err(reader, &mut header, "Truncated tar archive")?;
+    if header.iter().all(|&b| b == 0) {
+        return Err("Empty tar archive.".into());
+    }
+    check_tar_checksum(&header)?;
+    Ok(header)
+}
+
+/// Consume one pax extended header whose records only set file times.
+/// A record such as `path`, `linkpath` or `size` changes the next entry, so reject it.
+fn skip_time_only_pax_header(
+    reader: &mut impl Read,
+    header: &[u8; TAR_BLOCK],
+) -> Result<(), String> {
+    let size = parse_tar_size(&header[124..136])? as usize;
+    if size == 0 || size > TAR_BLOCK {
+        return Err("Unsupported pax header size.".into());
+    }
+    let mut block = [0u8; TAR_BLOCK];
+    read_exact_or_err(reader, &mut block, "Truncated pax header")?;
+    let mut rest =
+        std::str::from_utf8(&block[..size]).map_err(|_| "Non-UTF-8 pax header.".to_owned())?;
+    if block[size..].iter().any(|&b| b != 0) {
+        return Err("Invalid pax header padding.".into());
+    }
+    while !rest.is_empty() {
+        // Each record is "<length> <key>=<value>\n". The length counts the whole record.
+        let (length, _) = rest
+            .split_once(' ')
+            .ok_or_else(|| "Invalid pax record.".to_owned())?;
+        let total: usize = length
+            .parse()
+            .map_err(|_| "Invalid pax record length.".to_owned())?;
+        let record = rest
+            .get(length.len() + 1..total)
+            .and_then(|record| record.strip_suffix('\n'))
+            .ok_or_else(|| "Invalid pax record length.".to_owned())?;
+        let (key, _) = record
+            .split_once('=')
+            .ok_or_else(|| "Invalid pax record.".to_owned())?;
+        if !matches!(key, "mtime" | "atime" | "ctime") {
+            return Err(format!("Unsupported pax record: {key}"));
+        }
+        rest = &rest[total..];
     }
     Ok(())
 }
@@ -355,6 +406,53 @@ mod tests {
         let dest = dir.path().join("sawyer");
         extract_tar_gz(&ok, &dest, "sawyer").unwrap();
         assert_eq!(fs::read(&dest).unwrap(), b"binary bytes");
+
+        // The layout that `.github/scripts/binaries.py` produces with Python `tarfile`.
+        let pax = dir.path().join("pax.tar.gz");
+        let times: &[u8] = b"28 mtime=1798774704.2145438\n";
+        fs::write(
+            &pax,
+            build_tar_gz(&[
+                ("././@PaxHeader", b'x', times),
+                ("sawyer", b'0', b"binary bytes"),
+            ]),
+        )
+        .unwrap();
+        let dest = dir.path().join("from-pax");
+        extract_tar_gz(&pax, &dest, "sawyer").unwrap();
+        assert_eq!(fs::read(&dest).unwrap(), b"binary bytes");
+
+        // A pax record can rename or resize the next entry. Reject all but file times.
+        for (index, records) in [
+            &b"20 path=other/name\n"[..],
+            b"28 mtime=1798774704.2145438\n12 size=99\n",
+            b"99 mtime=1\n",
+            b"mtime=1\n",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let bad = dir.path().join(format!("bad-pax-{index}.tar.gz"));
+            fs::write(
+                &bad,
+                build_tar_gz(&[("././@PaxHeader", b'x', records), ("sawyer", b'0', b"x")]),
+            )
+            .unwrap();
+            let out = dir.path().join(format!("bad-pax-{index}"));
+            assert!(extract_tar_gz(&bad, &out, "sawyer").is_err());
+            assert!(!out.exists());
+        }
+        let double = dir.path().join("double-pax.tar.gz");
+        fs::write(
+            &double,
+            build_tar_gz(&[
+                ("././@PaxHeader", b'x', times),
+                ("././@PaxHeader", b'x', times),
+                ("sawyer", b'0', b"x"),
+            ]),
+        )
+        .unwrap();
+        assert!(extract_tar_gz(&double, &dir.path().join("d"), "sawyer").is_err());
 
         let extra = dir.path().join("extra.tar.gz");
         fs::write(

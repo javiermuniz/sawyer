@@ -93,23 +93,71 @@ pub(crate) fn is_standalone_install() -> bool {
 
 /// Classify `exe` against external package managers and the standalone path.
 pub(crate) fn classify_executable(exe: &Path, standalone_dest: Option<&Path>) -> InstallChannel {
+    // A link at the standalone path belongs to the owner of its target, for example an app.
+    let standalone_dest = standalone_dest.filter(|dest| !is_symlink_or_reparse(dest));
     if let Some(dest) = standalone_dest {
         if paths_match_unfollowed(exe, dest) {
-            return InstallChannel::Standalone {
-                dest: dest.to_path_buf(),
-            };
+            return standalone_or_cargo(dest);
         }
     }
     let resolved = std::fs::canonicalize(exe).unwrap_or_else(|_| exe.to_path_buf());
     if let Some(dest) = standalone_dest {
         let dest_canonical = std::fs::canonicalize(dest).ok();
         if dest_canonical.as_deref() == Some(resolved.as_path()) && !is_symlink_or_reparse(exe) {
-            return InstallChannel::Standalone {
-                dest: dest.to_path_buf(),
-            };
+            return standalone_or_cargo(dest);
         }
     }
     classify_non_standalone(&resolved)
+}
+
+/// `cargo install --root ~/.local` also writes `~/.local/bin/sawyer`, without a receipt.
+/// A receipt shows that a Sawyer installer or an earlier update owns the file.
+fn standalone_or_cargo(dest: &Path) -> InstallChannel {
+    let has_receipt = std::fs::symlink_metadata(super::receipt::receipt_path(dest)).is_ok();
+    if !has_receipt && cargo_tracks(dest) {
+        return InstallChannel::Cargo;
+    }
+    InstallChannel::Standalone {
+        dest: dest.to_path_buf(),
+    }
+}
+
+/// Return true if the Cargo install records in `<root>/` list the file `<root>/bin/<name>`.
+fn cargo_tracks(dest: &Path) -> bool {
+    const MAX_RECORD_SIZE: u64 = 4 * 1024 * 1024;
+    let (Some(name), Some(root)) = (
+        dest.file_name().and_then(|name| name.to_str()),
+        dest.parent().and_then(Path::parent),
+    ) else {
+        return false;
+    };
+    let read = |file: &str| {
+        let path = root.join(file);
+        let small = std::fs::metadata(&path).is_ok_and(|meta| meta.len() <= MAX_RECORD_SIZE);
+        small.then(|| std::fs::read_to_string(path).ok()).flatten()
+    };
+    if let Some(json) = read(".crates2.json") {
+        let listed = serde_json::from_str::<serde_json::Value>(&json)
+            .ok()
+            .and_then(|value| value.get("installs")?.as_object().cloned())
+            .is_some_and(|installs| {
+                installs.values().any(|install| {
+                    install["bins"]
+                        .as_array()
+                        .is_some_and(|bins| bins.iter().any(|bin| bin.as_str() == Some(name)))
+                })
+            });
+        if listed {
+            return true;
+        }
+    }
+    // `.crates.toml` lines have the form `"pkg 1.0.0 (source)" = ["bin", ...]`.
+    let quoted = format!("\"{name}\"");
+    read(".crates.toml").is_some_and(|toml| {
+        toml.lines()
+            .filter_map(|line| line.rsplit_once(" = ["))
+            .any(|(_, bins)| bins.contains(&quoted))
+    })
 }
 
 fn paths_match_unfollowed(a: &Path, b: &Path) -> bool {
@@ -466,6 +514,70 @@ mod tests {
             classify_executable(Path::new("/tmp/custom/sawyer"), Some(dest)),
             InstallChannel::Other { .. }
         ));
+    }
+
+    #[test]
+    fn refuses_a_receiptless_cargo_install_at_the_standalone_path() {
+        let root = tempfile::TempDir::new().unwrap();
+        let bin = root.path().join("bin");
+        std::fs::create_dir(&bin).unwrap();
+        let dest = bin.join("sawyer");
+        std::fs::write(&dest, b"binary").unwrap();
+        let standalone = InstallChannel::Standalone { dest: dest.clone() };
+        assert_eq!(classify_executable(&dest, Some(&dest)), standalone);
+
+        // Another Cargo package in the same root does not claim the file.
+        let toml = root.path().join(".crates.toml");
+        std::fs::write(&toml, "[v1]\n\"ripgrep 14.1.0 (registry+https://github.com/rust-lang/crates.io-index)\" = [\"rg\"]\n").unwrap();
+        assert_eq!(classify_executable(&dest, Some(&dest)), standalone);
+
+        std::fs::write(
+            &toml,
+            "[v1]\n\"sawyer-cli 0.3.1 (path+file:///work/sawyer/crates/cli)\" = [\"sawyer\"]\n",
+        )
+        .unwrap();
+        assert_eq!(
+            classify_executable(&dest, Some(&dest)),
+            InstallChannel::Cargo
+        );
+
+        std::fs::remove_file(&toml).unwrap();
+        let json = serde_json::json!({ "installs": {
+            "sawyer-cli 0.3.1 (path+file:///work/sawyer/crates/cli)": { "bins": ["sawyer"] }
+        }});
+        std::fs::write(root.path().join(".crates2.json"), json.to_string()).unwrap();
+        assert_eq!(
+            classify_executable(&dest, Some(&dest)),
+            InstallChannel::Cargo
+        );
+
+        // A receipt shows that a Sawyer installer owns the file.
+        std::fs::write(crate::update::receipt::receipt_path(&dest), b"{}").unwrap();
+        assert_eq!(classify_executable(&dest, Some(&dest)), standalone);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_at_the_standalone_path_belongs_to_its_target() {
+        let root = tempfile::TempDir::new().unwrap();
+        let macos = root.path().join("Host.app/Contents/MacOS");
+        let bin = root.path().join("bin");
+        std::fs::create_dir_all(&macos).unwrap();
+        std::fs::create_dir(&bin).unwrap();
+        let bundled = macos.join("sawyer");
+        std::fs::write(&bundled, b"binary").unwrap();
+        let dest = bin.join("sawyer");
+        std::os::unix::fs::symlink(&bundled, &dest).unwrap();
+
+        // `current_exe` can report the link or its target.
+        for exe in [&dest, &bundled] {
+            assert_eq!(
+                classify_executable(exe, Some(&dest)),
+                InstallChannel::AppBundle {
+                    app_name: "Host.app".into()
+                }
+            );
+        }
     }
 
     #[test]

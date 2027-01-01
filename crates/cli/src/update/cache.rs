@@ -99,12 +99,14 @@ pub(crate) fn format_notice_if_newer(current_version: &str, latest_tag: &str) ->
 }
 
 /// Return a cached update notice without network access.
+#[cfg(test)]
 pub(crate) fn cached_notice(config_dir: &Path, current_version: &str) -> Option<String> {
     let cache = read_cache(config_dir)?;
     format_notice_if_newer(current_version, &cache.latest_tag)
 }
 
 /// Return true if no cache exists or the cached check is at least 24 hours old.
+#[cfg(test)]
 pub(crate) fn needs_refresh(config_dir: &Path, now_secs: u64) -> bool {
     match read_cache(config_dir) {
         Some(cache) => now_secs.saturating_sub(cache.checked_at) >= CHECK_INTERVAL_SECS,
@@ -113,20 +115,37 @@ pub(crate) fn needs_refresh(config_dir: &Path, now_secs: u64) -> bool {
 }
 
 /// Refresh the cache from `sources` when stale, returning any newer-version notice.
+///
+/// A failed request also records the time, so an outage causes one request per
+/// interval and not one per start. File access runs on the blocking pool.
 pub(crate) async fn refresh_if_stale(
     config_dir: &Path,
     current_version: &str,
     sources: &UpdateSources,
     now_secs: u64,
 ) -> Option<String> {
-    if !needs_refresh(config_dir, now_secs) {
-        return cached_notice(config_dir, current_version);
-    }
-    let meta = fetch::fetch_metadata(sources, BACKGROUND_TIMEOUT)
+    let dir = config_dir.to_path_buf();
+    let cached = tokio::task::spawn_blocking(move || read_cache(&dir))
         .await
         .ok()?;
-    write_cache(config_dir, now_secs, &meta.tag);
-    format_notice_if_newer(current_version, &meta.tag)
+    let fresh = cached
+        .as_ref()
+        .is_some_and(|cache| now_secs.saturating_sub(cache.checked_at) < CHECK_INTERVAL_SECS);
+    let latest_tag = if fresh {
+        cached?.latest_tag
+    } else {
+        let fetched = fetch::fetch_metadata(sources, BACKGROUND_TIMEOUT)
+            .await
+            .ok()
+            .map(|meta| meta.tag);
+        let tag = fetched
+            .or(cached.map(|cache| cache.latest_tag))
+            .unwrap_or_else(|| format!("v{current_version}"));
+        let (dir, stored) = (config_dir.to_path_buf(), tag.clone());
+        let _ = tokio::task::spawn_blocking(move || write_cache(&dir, now_secs, &stored)).await;
+        tag
+    };
+    format_notice_if_newer(current_version, &latest_tag)
 }
 
 #[cfg(test)]
@@ -153,5 +172,32 @@ mod tests {
         );
         assert_eq!(cached_notice(dir.path(), "0.3.1"), None);
         assert_eq!(cached_notice(dir.path(), "0.4.0"), None);
+    }
+
+    #[tokio::test]
+    async fn a_failed_check_waits_for_the_next_interval() {
+        let dir = TempDir::new().unwrap();
+        // Nothing listens on this port, so the request fails at once.
+        let sources = UpdateSources::loopback("http://127.0.0.1:1");
+
+        assert_eq!(
+            refresh_if_stale(dir.path(), "0.3.0", &sources, 1_000_000).await,
+            None
+        );
+        assert!(!needs_refresh(
+            dir.path(),
+            1_000_000 + CHECK_INTERVAL_SECS - 1
+        ));
+
+        // A failed check keeps the last known release.
+        write_cache(dir.path(), 1_000_000, "v0.3.1");
+        let later = 1_000_000 + CHECK_INTERVAL_SECS;
+        assert_eq!(
+            refresh_if_stale(dir.path(), "0.3.0", &sources, later)
+                .await
+                .as_deref(),
+            Some("Update available: v0.3.0 -> v0.3.1 (run sawyer update)")
+        );
+        assert_eq!(read_cache(dir.path()).unwrap().checked_at, later);
     }
 }

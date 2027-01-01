@@ -7,8 +7,23 @@ use super::receipt::{
     file_identity, save_receipt, CurrentInstall, FileIdentity, InstallLock, ReceiptRecord,
 };
 
+#[cfg(any(windows, test))]
 const OLD_BINARY_PREFIX: &str = ".sawyer-old-";
+#[cfg(any(windows, test))]
 const OLD_BINARY_SUFFIX: &str = ".exe";
+/// Names the one backup that a Windows update moved aside, with its SHA-256.
+#[cfg(any(windows, test))]
+pub(crate) const BACKUP_RECORD_NAME: &str = ".sawyer-update-backup.json";
+#[cfg(any(windows, test))]
+const MAX_BACKUP_RECORD_SIZE: u64 = 1024;
+
+#[cfg(any(windows, test))]
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BackupRecord {
+    backup: String,
+    sha256: String,
+}
 
 /// Replace `dest` with `staged` using the two-phase receipt protocol from `installers/install.py`.
 pub(crate) fn replace_binary(
@@ -42,7 +57,7 @@ pub(crate) fn replace_binary(
     )?;
 
     // Phase 2: swap the binary into place.
-    let swap_result = swap_files(staged, dest);
+    let swap_result = swap_files(staged, dest, lock.stage_dir(), &current.identity().2);
     if let Err(err) = swap_result {
         // Restore the pre-swap receipt state on failure.
         if current.stamp().is_some() {
@@ -74,49 +89,134 @@ pub(crate) fn replace_binary(
 }
 
 #[cfg(unix)]
-fn swap_files(staged: &Path, dest: &Path) -> Result<(), String> {
+fn swap_files(
+    staged: &Path,
+    dest: &Path,
+    _stage_dir: &Path,
+    _old_sha256: &str,
+) -> Result<(), String> {
     fs::rename(staged, dest).map_err(|err| format!("Could not replace {}: {err}", dest.display()))
 }
 
 #[cfg(windows)]
-fn swap_files(staged: &Path, dest: &Path) -> Result<(), String> {
-    let backup = dest.with_file_name(format!(
+fn swap_files(
+    staged: &Path,
+    dest: &Path,
+    stage_dir: &Path,
+    old_sha256: &str,
+) -> Result<(), String> {
+    move_aside_swap(staged, dest, stage_dir, old_sha256)
+}
+
+/// Replace a running Windows executable. Windows cannot overwrite a running image,
+/// so move it aside in the same directory, then move the new file into place.
+///
+/// The backup name is recorded before the first rename. If the process stops between
+/// the two renames, the record identifies the file to rename back to `dest`.
+#[cfg(any(windows, test))]
+fn move_aside_swap(
+    staged: &Path,
+    dest: &Path,
+    stage_dir: &Path,
+    old_sha256: &str,
+) -> Result<(), String> {
+    let dir = dest
+        .parent()
+        .ok_or_else(|| "Invalid installation path.".to_owned())?;
+    // Remove the backup of an earlier update first. Keep one record only.
+    cleanup_recorded_backup(dir, dest);
+    let record = dir.join(BACKUP_RECORD_NAME);
+    if fs::symlink_metadata(&record).is_ok() {
+        return Err(format!(
+            "An earlier update left a backup that Sawyer could not remove. Inspect {}. No files changed.",
+            record.display()
+        ));
+    }
+    let backup_name = format!(
         "{OLD_BINARY_PREFIX}{}-{}{OLD_BINARY_SUFFIX}",
         std::process::id(),
         uuid::Uuid::new_v4().simple()
-    ));
-    // Windows permits renaming a running executable within the same directory.
-    fs::rename(dest, &backup)
-        .map_err(|err| format!("Could not move current executable aside: {err}"))?;
-    if let Err(err) = fs::rename(staged, dest) {
-        let _ = fs::rename(&backup, dest);
-        return Err(format!("Could not move new executable into place: {err}"));
+    );
+    let backup = dir.join(&backup_name);
+    let payload = serde_json::to_vec(&BackupRecord {
+        backup: backup_name,
+        sha256: old_sha256.to_owned(),
+    })
+    .map_err(|err| format!("Could not encode backup record: {err}"))?;
+    let staged_record = stage_dir.join(format!("backup-{}", uuid::Uuid::new_v4()));
+    fs::write(&staged_record, payload)
+        .and_then(|()| fs::File::open(&staged_record)?.sync_all())
+        .and_then(|()| fs::rename(&staged_record, &record))
+        .map_err(|err| format!("Could not record the backup name: {err}"))?;
+
+    if let Err(err) = fs::rename(dest, &backup) {
+        let _ = fs::remove_file(&record);
+        return Err(format!("Could not move current executable aside: {err}"));
     }
-    // Best-effort cleanup; if locked by this running process, the next run removes it.
-    let _ = fs::remove_file(&backup);
+    if let Err(err) = fs::rename(staged, dest) {
+        return match fs::rename(&backup, dest) {
+            Ok(()) => {
+                let _ = fs::remove_file(&record);
+                Err(format!("Could not move new executable into place: {err}"))
+            }
+            // Keep the record. It names the only copy of the executable.
+            Err(restore) => Err(format!(
+                "Could not move new executable into place: {err}. Could not restore the previous executable: {restore}. Rename {} to {} to recover.",
+                backup.display(),
+                dest.display()
+            )),
+        };
+    }
+    // A running image cannot be deleted. In that case the next start removes it.
+    if fs::remove_file(&backup).is_ok() {
+        let _ = fs::remove_file(&record);
+    }
     Ok(())
 }
 
-/// Remove leftover `.sawyer-old-*.exe` files from previous Windows self-updates.
-pub(crate) fn cleanup_stale_binaries_in(dir: &Path) {
-    let Ok(entries) = fs::read_dir(dir) else {
+/// Remove the one backup that an earlier Windows update recorded in `dir`.
+///
+/// Delete only the file that the record names, and only when its SHA-256 matches
+/// and `dest` exists. Never delete by name pattern: a user can keep manual backups.
+#[cfg(any(windows, test))]
+pub(crate) fn cleanup_recorded_backup(dir: &Path, dest: &Path) {
+    let record_path = dir.join(BACKUP_RECORD_NAME);
+    let Ok(meta) = fs::symlink_metadata(&record_path) else {
         return;
     };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let Some(name) = name.to_str() else {
-            continue;
-        };
-        if !name.starts_with(OLD_BINARY_PREFIX) || !name.ends_with(OLD_BINARY_SUFFIX) {
-            continue;
+    if !meta.file_type().is_file() || meta.len() > MAX_BACKUP_RECORD_SIZE {
+        return;
+    }
+    let Some(record) = fs::read(&record_path)
+        .ok()
+        .and_then(|raw| serde_json::from_slice::<BackupRecord>(&raw).ok())
+    else {
+        return;
+    };
+    let name = record.backup.as_str();
+    if !name.starts_with(OLD_BINARY_PREFIX)
+        || !name.ends_with(OLD_BINARY_SUFFIX)
+        || name.contains(['/', '\\', ':'])
+    {
+        return;
+    }
+    // Without a live executable, the backup can be the only copy. Keep it.
+    if !fs::symlink_metadata(dest).is_ok_and(|meta| meta.file_type().is_file()) {
+        return;
+    }
+    let backup = dir.join(name);
+    match fs::symlink_metadata(&backup) {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            let _ = fs::remove_file(&record_path);
         }
-        let path = entry.path();
-        let Ok(meta) = fs::symlink_metadata(&path) else {
-            continue;
-        };
-        if meta.file_type().is_file() {
-            let _ = fs::remove_file(&path);
+        Ok(meta) if meta.file_type().is_file() => {
+            let recorded = super::receipt::sha256_file(&backup).ok().as_deref()
+                == Some(record.sha256.as_str());
+            if recorded && fs::remove_file(&backup).is_ok() {
+                let _ = fs::remove_file(&record_path);
+            }
         }
+        _ => {}
     }
 }
 
@@ -165,15 +265,86 @@ mod tests {
         assert_eq!(loaded.tag(), "v0.3.2");
     }
 
+    fn sha(path: &Path) -> String {
+        crate::update::receipt::sha256_file(path).unwrap()
+    }
+
     #[test]
-    fn cleans_up_stale_windows_backup_binaries_only() {
+    fn move_aside_swap_replaces_and_removes_only_its_backup() {
         let dir = TempDir::new().unwrap();
-        let stale = dir.path().join(".sawyer-old-1234-abc.exe");
-        let keep = dir.path().join("sawyer.exe");
-        fs::write(&stale, b"old").unwrap();
-        fs::write(&keep, b"live").unwrap();
-        cleanup_stale_binaries_in(dir.path());
-        assert!(!stale.exists());
-        assert!(keep.exists());
+        let stage = TempDir::new().unwrap();
+        let dest = dir.path().join("sawyer.exe");
+        let manual = dir.path().join(".sawyer-old-manual.exe");
+        let staged = stage.path().join("sawyer.exe");
+        fs::write(&dest, b"old").unwrap();
+        fs::write(&manual, b"user backup").unwrap();
+        fs::write(&staged, b"new").unwrap();
+        let old_sha = sha(&dest);
+
+        move_aside_swap(&staged, &dest, stage.path(), &old_sha).unwrap();
+
+        assert_eq!(fs::read(&dest).unwrap(), b"new");
+        assert_eq!(fs::read(&manual).unwrap(), b"user backup");
+        assert!(!dir.path().join(BACKUP_RECORD_NAME).exists());
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn move_aside_swap_restores_the_executable_when_the_new_file_is_missing() {
+        let dir = TempDir::new().unwrap();
+        let stage = TempDir::new().unwrap();
+        let dest = dir.path().join("sawyer.exe");
+        fs::write(&dest, b"old").unwrap();
+        let old_sha = sha(&dest);
+
+        let err = move_aside_swap(
+            &stage.path().join("absent.exe"),
+            &dest,
+            stage.path(),
+            &old_sha,
+        )
+        .unwrap_err();
+
+        assert!(
+            err.contains("Could not move new executable into place"),
+            "{err}"
+        );
+        assert_eq!(fs::read(&dest).unwrap(), b"old");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn cleanup_removes_only_the_recorded_backup_with_a_matching_hash() {
+        let dir = TempDir::new().unwrap();
+        let dest = dir.path().join("sawyer.exe");
+        let recorded = dir.path().join(".sawyer-old-1-abc.exe");
+        let manual = dir.path().join(".sawyer-old-2-def.exe");
+        let record = dir.path().join(BACKUP_RECORD_NAME);
+        fs::write(&recorded, b"old").unwrap();
+        fs::write(&manual, b"user backup").unwrap();
+        let write_record = |sha256: &str| {
+            let body = serde_json::json!({ "backup": ".sawyer-old-1-abc.exe", "sha256": sha256 });
+            fs::write(&record, body.to_string()).unwrap();
+        };
+
+        // No live executable: the backup can be the only copy.
+        write_record(&sha(&recorded));
+        cleanup_recorded_backup(dir.path(), &dest);
+        assert!(recorded.exists() && record.exists());
+
+        // Hash mismatch: the file is not the one that the update moved aside.
+        fs::write(&dest, b"new").unwrap();
+        write_record(&"0".repeat(64));
+        cleanup_recorded_backup(dir.path(), &dest);
+        assert!(recorded.exists() && record.exists());
+
+        write_record(&sha(&recorded));
+        cleanup_recorded_backup(dir.path(), &dest);
+        assert!(!recorded.exists() && !record.exists());
+        assert!(manual.exists() && dest.exists());
+
+        // Without a record, a file with the backup name pattern stays.
+        cleanup_recorded_backup(dir.path(), &dest);
+        assert!(manual.exists());
     }
 }

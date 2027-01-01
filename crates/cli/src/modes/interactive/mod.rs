@@ -588,9 +588,6 @@ pub async fn run(opts: InteractiveOptions) -> ExitCode {
     if let Some(notice) = notice {
         app.items.push(Item::System(notice));
     }
-    if let Some(update_notice) = crate::update::startup_cached_notice(check_for_updates) {
-        app.set_update_notice(update_notice);
-    }
 
     let (tx, mut rx) = mpsc::unbounded_channel::<UiEvent>();
 

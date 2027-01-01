@@ -95,6 +95,10 @@ In interactive mode, standalone installs check `https://sawyer.build/release.jso
 If a newer release exists, Sawyer shows a muted notice at startup.
 To disable this check, set `SAWYER_NO_UPDATE_CHECK=1` or `"checkForUpdates": false` in settings.
 
+`sawyer update --check` does not change the installation. It records the result in `update-check.json` in the Sawyer configuration directory.
+On Windows, `sawyer update` moves the running executable aside as `.sawyer-old-*.exe` and records that name in `.sawyer-update-backup.json` in the same directory. The next start removes only that recorded file.
+If an interrupted update leaves no `sawyer.exe`, rename the recorded file to `sawyer.exe`.
+
 There is no automatic background binary replacement. A version stays active until you run `sawyer update` or an explicit installer command.
 `update` selects the latest stable version. It does not downgrade without a tag.
 `rollback` downloads and checks the previous version again. It needs network access and the previous release.

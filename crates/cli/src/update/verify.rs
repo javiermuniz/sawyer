@@ -80,7 +80,9 @@ fn verify_windows_authenticode(staged: &Path, expected_sha256: &str) -> Result<(
         "$s = Get-AuthenticodeSignature -LiteralPath $env:SAWYER_FILE\n",
         "if ($s.Status -ne 'Valid' -or !$s.TimeStamperCertificate) { throw 'Invalid signature or timestamp' }\n",
         "if ($s.SignerCertificate.Subject -cne $env:SAWYER_SUBJECT) { throw 'Unexpected signer subject' }\n",
-        "$hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($s.SignerCertificate.RawData))\n",
+        // Windows PowerShell 5.1 has no `HashData` or `ToHexString`. Use APIs that both shells have.
+        "$sha = [Security.Cryptography.SHA256]::Create()\n",
+        "$hash = [BitConverter]::ToString($sha.ComputeHash($s.SignerCertificate.RawData)).Replace('-', '')\n",
         "if ($hash -ine $env:SAWYER_PIN) { throw 'Wrong publisher certificate' }\n",
     );
     let shell = if subprocess_command("pwsh", None)

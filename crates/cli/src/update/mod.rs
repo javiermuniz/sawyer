@@ -208,38 +208,36 @@ pub(crate) async fn run_update_with(
     })
 }
 
-/// Best-effort cleanup of leftover `.sawyer-old-*.exe` files on startup.
-pub(crate) fn cleanup_stale_binaries() {
+/// Remove the backup that an earlier Windows update recorded beside the executable.
+#[cfg(windows)]
+pub(crate) fn cleanup_recorded_backup() {
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
-            swap::cleanup_stale_binaries_in(dir);
+            swap::cleanup_recorded_backup(dir, &exe);
         }
     }
 }
 
-/// Return any cached update notice for interactive startup.
-/// Returns `None` for managed host sessions, external package installs, or when disabled.
-pub(crate) fn startup_cached_notice(settings_flag: Option<bool>) -> Option<String> {
-    if !cache::update_check_enabled(settings_flag) || !detect::is_standalone_install() {
-        return None;
-    }
-    let config_dir = crate::config::paths::user_config_dir()?;
-    cache::cached_notice(&config_dir, env!("CARGO_PKG_VERSION"))
-}
-
-/// Spawn a non-blocking 24-hour update check for standalone interactive sessions.
+/// Start the 24-hour update check for a standalone interactive session.
 /// Sends any newer-version notice through `notify`.
+///
+/// Install detection and cache access read the file system, and a home directory
+/// on a stalled network mount can block. Run them off the startup path.
 pub(crate) fn spawn_startup_check(
     settings_flag: Option<bool>,
     notify: tokio::sync::oneshot::Sender<String>,
 ) {
-    if !cache::update_check_enabled(settings_flag) || !detect::is_standalone_install() {
+    if !cache::update_check_enabled(settings_flag) {
         return;
     }
-    let Some(config_dir) = crate::config::paths::user_config_dir() else {
-        return;
-    };
     tokio::spawn(async move {
+        let standalone = tokio::task::spawn_blocking(detect::is_standalone_install).await;
+        if !standalone.unwrap_or(false) {
+            return;
+        }
+        let Some(config_dir) = crate::config::paths::user_config_dir() else {
+            return;
+        };
         let sources = UpdateSources::production();
         let now = cache::now_unix_secs();
         if let Some(notice) =

@@ -231,8 +231,9 @@ async fn async_main() -> ExitCode {
     if worker {
         args.remove(0);
     }
+    #[cfg(windows)]
     if !worker {
-        update::cleanup_stale_binaries();
+        update::cleanup_recorded_backup();
     }
     if !worker && args.first().map(String::as_str) == Some("update") {
         let words = args.iter().map(String::as_str).collect::<Vec<_>>();

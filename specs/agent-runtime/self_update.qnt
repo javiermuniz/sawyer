@@ -11,6 +11,11 @@
 //    swap failure, the lock is released and no stale dual receipt remains.
 // 3. TamperedBinaryNeverReplaced: an externally modified managed binary is
 //    refused and never overwritten.
+//
+// Scope: `SwapBinary` is one atomic rename, as on Unix. The model does not cover
+// the Windows move-aside sequence (two renames and `.sawyer-update-backup.json`).
+// Unit tests in `swap.rs` cover that sequence. An interruption between its two
+// renames leaves no live executable until the recorded backup is renamed back.
 module self_update_protocol {
   const SWAP_BEFORE_PRECOMMIT: bool
   const LEAVE_DUAL_ON_SWAP_FAILURE: bool

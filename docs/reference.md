@@ -154,7 +154,7 @@ sawyer update --check
 sawyer update
 ```
 
-- **`sawyer update --check`:** Reports whether a newer stable release exists. It changes no files.
+- **`sawyer update --check`:** Reports whether a newer stable release exists. It does not change the installation. It records the result in `update-check.json` in the Sawyer configuration directory for the startup notice.
 - **`sawyer update`:** Downloads the latest stable release, checks it, and replaces the executable. See [installation](installation.md) for the checks on each platform.
 
 The command refuses Homebrew, WinGet, Cargo, bundled apps, managed host sessions, system packages, and source checkouts. Use the owner of that copy to update it.
