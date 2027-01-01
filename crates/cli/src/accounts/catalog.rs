@@ -38,9 +38,15 @@ impl Account {
         let req = if self.kind == Kind::Anthropic {
             req.header("x-api-key", token)
                 .header("anthropic-version", "2023-06-01")
+        } else if self.kind == Kind::Grok {
+            req.bearer_auth(&token)
+                .headers(super::grok::proxy_headers(None))
         } else {
             req.bearer_auth(token)
         };
+        if self.kind == Kind::Grok {
+            return self.parse_models(&grok_models(req).await?);
+        }
         self.parse_models(&json_response(req).await?)
     }
     fn parse_models(&self, data: &Value) -> Result<Vec<Model>> {
@@ -72,6 +78,23 @@ impl Account {
                 {
                     return None;
                 }
+                if matches!(self.kind, Kind::Grok | Kind::Xai)
+                    && (!id.starts_with("grok-")
+                        || [
+                            "audio",
+                            "image",
+                            "imagine",
+                            "video",
+                            "embed",
+                            "tts",
+                            "voice",
+                            "multi-agent",
+                        ]
+                        .iter()
+                        .any(|s| id.contains(s)))
+                {
+                    return None;
+                }
                 let display = row["display_name"]
                     .as_str()
                     .or_else(|| row["name"].as_str())
@@ -90,6 +113,8 @@ impl Account {
                     .min(window);
                 let reasoning = if router {
                     has(parameters, "reasoning") || has(parameters, "reasoning_effort")
+                } else if matches!(self.kind, Kind::Grok | Kind::Xai) {
+                    row.get("supported_reasoning_levels").is_some() || !id.contains("non-reasoning")
                 } else {
                     plan || row.get("supported_reasoning_levels").is_some()
                         || id.starts_with("gpt-5")
@@ -153,11 +178,12 @@ impl Account {
         const BAD: &str = "Cannot configure the provider. Check the credential.";
         Ok(match self.kind {
             Kind::Chatgpt => Arc::new(ChatGptProvider::new(&token).map_err(|_| BAD)?),
+            Kind::Grok => Arc::new(GrokProvider::new(&token).map_err(|_| BAD)?),
             Kind::Anthropic => {
                 Arc::new(AnthropicProvider::direct(self.base(), key).map_err(|_| BAD)?)
             }
             Kind::Local => self.local_profile()?.provider(self.api())?,
-            Kind::Openai if self.api() == api::OPENAI_RESPONSES => {
+            Kind::Openai | Kind::Xai if self.api() == api::OPENAI_RESPONSES => {
                 Arc::new(OpenAiResponsesProvider::direct(self.base(), key).map_err(|_| BAD)?)
             }
             _ => Arc::new(OpenAiCompletionsProvider::direct(self.base(), key).map_err(|_| BAD)?),
@@ -215,6 +241,84 @@ impl ApiProvider for Account {
         )
     }
 }
+async fn grok_models(request: reqwest::RequestBuilder) -> Result<Value> {
+    let response = request
+        .send()
+        .await
+        .map_err(|_| "Provider unavailable. Check the network and try again.")?;
+    if let Some(message) = super::grok::map_models_error(response.status().as_u16()) {
+        return Err(message.into());
+    }
+    json_response_ok(response).await
+}
+
+async fn json_response_ok(mut response: reqwest::Response) -> Result<Value> {
+    if !response.status().is_success() {
+        return Err(match response.status().as_u16() {
+            401 => "Provider denied access. Check your account and permissions.",
+            429 => "Provider limit reached. Check your plan and try later.",
+            _ => "Provider request failed. Check your account or try again later.",
+        }
+        .into());
+    }
+    let mut bytes = vec![];
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_| "Provider response interrupted.")?
+    {
+        if bytes.len() + chunk.len() > 16 * 1024 * 1024 {
+            return Err("Provider response too large.".into());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(&bytes).map_err(|_| "Invalid provider response.".into())
+}
+
+struct GrokProvider {
+    inner: OpenAiResponsesProvider,
+}
+
+impl GrokProvider {
+    fn new(token: &str) -> Result<Self> {
+        Ok(Self {
+            inner: OpenAiResponsesProvider::direct(super::grok::proxy_base(), Some(token))
+                .map_err(|e| e.to_string())?,
+        })
+    }
+}
+
+impl ApiProvider for GrokProvider {
+    fn api(&self) -> &str {
+        self.inner.api()
+    }
+    fn stream(
+        &self,
+        model: &Model,
+        context: &Context,
+        options: StreamOptions,
+    ) -> AssistantMessageEventStream {
+        self.stream_simple(model, context, SimpleStreamOptions::from_base(options))
+    }
+    fn stream_simple(
+        &self,
+        model: &Model,
+        context: &Context,
+        options: SimpleStreamOptions,
+    ) -> AssistantMessageEventStream {
+        let mut headers = options.base.headers.clone().unwrap_or_default();
+        headers.insert("x-xai-token-auth".into(), "xai-grok-cli".into());
+        headers.insert(
+            "x-grok-client-version".into(),
+            sawyer_ai::identity::USER_AGENT.into(),
+        );
+        headers.insert("x-grok-model-override".into(), model.id.clone());
+        let mut options = options;
+        options.base.headers = Some(headers);
+        self.inner.stream_simple(model, context, options)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -239,5 +343,22 @@ mod tests {
         assert_eq!(m.len(), 1);
         assert_eq!(m[0].id, "ok");
         assert_eq!(m[0].name, "Choice");
+    }
+    #[test]
+    fn grok_keeps_language_models_and_drops_media() {
+        let a = Account::new("plan", Kind::Grok);
+        let m = a
+            .parse_models(&json!({"data":[
+                {"id":"grok-imagine-image"},
+                {"id":"grok-4.7","context_window":500000,"max_output_tokens":64000},
+                {"id":"grok-4.20-multi-agent"},
+                {"id":"other"}
+            ]}))
+            .unwrap();
+        assert_eq!(m.len(), 1);
+        assert_eq!(m[0].id, "grok-4.7");
+        assert_eq!(m[0].base_url, "https://cli-chat-proxy.grok.com");
+        assert!(m[0].reasoning);
+        assert_eq!(m[0].api, "openai-responses");
     }
 }

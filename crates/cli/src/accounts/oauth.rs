@@ -354,7 +354,7 @@ fn grant(data: &Value, previous: Option<&Secret>) -> Result<Secret> {
     })
 }
 #[cfg(windows)]
-fn browser(url: &Url) -> std::io::Result<()> {
+pub(super) fn browser(url: &Url) -> std::io::Result<()> {
     use std::ptr::null;
     let wide: Vec<u16> = url.as_str().encode_utf16().chain([0]).collect();
     // SAFETY: The URL is a live, null-terminated UTF-16 string. Other arguments are optional.
@@ -375,7 +375,7 @@ fn browser(url: &Url) -> std::io::Result<()> {
 }
 
 #[cfg(not(windows))]
-fn browser(url: &Url) -> std::io::Result<()> {
+pub(super) fn browser(url: &Url) -> std::io::Result<()> {
     use std::process::Stdio;
     let opener = if cfg!(target_os = "macos") {
         "/usr/bin/open"

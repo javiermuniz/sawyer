@@ -2,7 +2,7 @@
 
 Sawyer is an open-source coding agent for the terminal, scripts and ACP editors. It runs tools locally and sends context to your selected model. No Sawyer account is required.
 
-Use an eligible ChatGPT plan, OpenRouter, a direct API or a local endpoint. API usage has separate billing. You can resume a session or give parallel subagents separate Git worktrees.
+Use an eligible ChatGPT plan, an eligible Grok subscription, OpenRouter, a direct API or a local endpoint. API usage has separate billing. You can resume a session or give parallel subagents separate Git worktrees.
 
 [Install](https://sawyer.build/install/) · [Quickstart](https://sawyer.build/docs/) · [Provider accounts](docs/accounts.md) · [Roadmap](ROADMAP.md)
 
@@ -40,9 +40,9 @@ For stable versions, see [installation, updates and removal](docs/installation.m
 
 Before startup, review [tool permissions](docs/tool-trust.md) and [what Sawyer sends](docs/privacy.md). Project settings and instructions can affect a run even with tools disabled.
 
-Run `sawyer login` in a terminal. Choose ChatGPT, OpenRouter, an API key, or a local model. Check eligibility before using the [ChatGPT plan preview](docs/accounts.md#chatgpt-preview). API providers bill separately.
+Run `sawyer login` in a terminal. Choose ChatGPT, Grok, OpenRouter, an API key, or a local model. Check eligibility before using the [ChatGPT plan preview](docs/accounts.md#chatgpt-preview) or [Grok subscription](docs/accounts.md#grok-subscription). API providers bill separately.
 
-For SSH or a remote terminal, use [remote login](docs/accounts.md#remote-login) with ChatGPT or OpenRouter.
+For SSH or a remote terminal, use [remote login](docs/accounts.md#remote-login) with ChatGPT, Grok or OpenRouter.
 
 ```sh
 sawyer auth status

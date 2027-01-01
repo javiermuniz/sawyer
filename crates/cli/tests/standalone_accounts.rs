@@ -78,6 +78,7 @@ fn platform_named_accounts_never_store_environment_values_or_overrule_host_or_pr
     for (kind, name, key) in [
         ("openrouter", "one", "OPENROUTER_API_KEY"),
         ("openai", "two", "OPENAI_API_KEY"),
+        ("xai", "three", "XAI_API_KEY"),
     ] {
         let login = run(
             dir,
@@ -138,9 +139,12 @@ fn platform_browser_login_requires_an_explicit_standalone_terminal() {
         &["login", "openrouter", "--browser"][..],
         &["login"],
         &["login", "chatgpt"],
+        &["login", "grok"],
         &["login", "anthropic"],
+        &["login", "xai"],
         &["login", "openrouter", "--remote"],
         &["login", "chatgpt", "test", "--remote"],
+        &["login", "grok", "test", "--remote"],
     ] {
         let output = run(dir, args, &[]);
         assert!(output.stdout.is_empty());
@@ -150,6 +154,7 @@ fn platform_browser_login_requires_an_explicit_standalone_terminal() {
     for args in [
         &["login", "--remote"][..],
         &["login", "anthropic", "--remote"],
+        &["login", "xai", "--remote"],
         &["login", "openrouter", "--env", "--remote"],
         &["login", "openrouter", "--remote", "--browser"],
     ] {
