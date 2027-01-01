@@ -401,7 +401,7 @@ mod tests {
 
     #[test]
     fn credential_binding_rejects_account_swap() {
-        let mut account = Account::new("one", Kind::Grok);
+        let mut account = Account::new("one", Kind::Chatgpt);
         let key = cipher(&random::<32>().unwrap()).unwrap();
         let mut bytes = b"example".to_vec();
         let nonce = random::<12>().unwrap();
@@ -426,12 +426,8 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("accounts");
         let store = Store::at(path).await.unwrap();
-        let mut account = Account::new("plan", Kind::Grok);
+        let mut account = Account::new("lab", Kind::Xai);
         account.storage = Storage::File;
-        account.registration = Some(super::super::oauth::Registration {
-            client: "sawyer-test-client".into(),
-            subject: "user".into(),
-        });
         account.validate().unwrap();
         // File storage is opt-in. This test writes the same JSON shape the store uses.
         let first = Secret {

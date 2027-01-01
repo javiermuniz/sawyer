@@ -11,13 +11,9 @@ No. Sawyer runs on your machine. Connect [a provider or a local endpoint](/docs/
 
 The ChatGPT preview uses an eligible personal plan. It is for local, personal open-source use. It does not include OpenAI API credits. Check the [provider requirements](/docs/providers/) before you connect. Access, models and limits depend on your plan.
 
-## Can I use a Grok subscription?
-
-Grok sign-in uses an eligible SuperGrok, X Premium, or X subscription plan. It does not use an xAI API key. xAI has not issued a public Sawyer OAuth client ID. After xAI registers Sawyer, set the client ID in user settings or `SAWYER_XAI_OAUTH_CLIENT_ID`. Until then, use `sawyer login xai`.
-
 ## Who charges for my prompts?
 
-Your selected provider sets its prices. OpenAI API, xAI API, Anthropic API and OpenRouter usage are separate from ChatGPT or Grok plan usage. Check your model and spending limit before sending a prompt. An advertised OpenRouter price is not a guarantee of the final route or cost.
+Your selected provider sets its prices. OpenAI API, xAI API, Anthropic API and OpenRouter usage are separate from ChatGPT plan usage. Check your model and spending limit before sending a prompt. An advertised OpenRouter price is not a guarantee of the final route or cost.
 
 ## Does my code stay on my computer?
 

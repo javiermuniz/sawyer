@@ -139,12 +139,10 @@ fn platform_browser_login_requires_an_explicit_standalone_terminal() {
         &["login", "openrouter", "--browser"][..],
         &["login"],
         &["login", "chatgpt"],
-        &["login", "grok"],
         &["login", "anthropic"],
         &["login", "xai"],
         &["login", "openrouter", "--remote"],
         &["login", "chatgpt", "test", "--remote"],
-        &["login", "grok", "test", "--remote"],
     ] {
         let output = run(dir, args, &[]);
         assert!(output.stdout.is_empty());

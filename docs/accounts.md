@@ -7,7 +7,6 @@ Use `sawyer login` in a terminal. An empty first launch also offers setup. Press
 | Command | Authentication and billing |
 | --- | --- |
 | `sawyer login chatgpt personal` | Continue with ChatGPT. This uses an eligible ChatGPT plan, not a paid API key. |
-| `sawyer login grok personal` | Continue with Grok. This uses an eligible SuperGrok, X Premium, or X subscription plan, not a paid API key. |
 | `sawyer login openrouter work` | Enter an OpenRouter key at the hidden prompt. OpenRouter charges the key owner. |
 | `sawyer login openrouter work --browser` | Use OpenRouter PKCE to issue a new API key. Set spending and expiry limits before consent. |
 | `sawyer login openai lab` | Enter an OpenAI API key. This uses separate API billing. |
@@ -27,7 +26,6 @@ Use a private terminal on a trusted machine that you control. Use this option on
 
 ```sh
 sawyer login chatgpt personal --remote
-sawyer login grok personal --remote
 sawyer login openrouter work --remote
 ```
 
@@ -37,7 +35,6 @@ sawyer login openrouter work --remote
 
    - **ChatGPT:** After consent, your browser redirects to `http://127.0.0.1:PORT/auth/callback`. The page might not load. Copy the full URL from the address bar, including the query string. A code alone cannot identify the registration. Sawyer checks the exact redirect and state. It never requests the pasted URL.
    - **OpenRouter:** Set a spending limit and expiry before approval. Paste the one-time authorization code, not an API key. OpenRouter binds the code to this login through PKCE.
-   - **Grok:** Open the printed link on your trusted browser device. Enter the printed code. Approve only a sign-in that you started. Do not paste tokens. Sawyer polls xAI until you approve or the code expires.
 
 4. Run `sawyer auth status`. Check discovery with `sawyer --list-models`.
 
@@ -70,17 +67,11 @@ The OS vault stores a random wrapping key for each account. Sawyer stores an aut
 
 If a Unix host has no vault, prefer `--env`. Only if necessary, set `SAWYER_CREDENTIAL_STORE=file` for login and subsequent runs. This explicitly selects **plaintext** files with mode `0600` under a `0700` directory. Do not sync, commit or share that directory. The fallback is not available on Windows. File permissions cannot protect against other processes with your user privileges. See [tool trust](tool-trust.md) and [privacy](privacy.md).
 
-Run `sawyer logout NAME` for local sign-out. Unset environment variables separately. Revoke API keys in the provider dashboard. ChatGPT and Grok sign-out request remote revocation and keep the registration for the next login. If revocation fails, disconnect Sawyer in the provider settings. Use `sawyer auth forget NAME` to remove the registration too. Stop other sessions before rotating or revoking credentials. Sign-out cannot retract an in-flight request.
+Run `sawyer logout NAME` for local sign-out. Unset environment variables separately. Revoke API keys in the provider dashboard. ChatGPT sign-out requests remote revocation and keeps the registration for the next login. If revocation fails, disconnect Sawyer in ChatGPT settings. Use `sawyer auth forget NAME` to remove the registration too. Stop other sessions before rotating or revoking credentials. Sign-out cannot retract an in-flight request.
 
-## Grok subscription
+## xAI API key
 
-Grok sign-in uses the OAuth 2.0 device-code flow against `https://auth.x.ai`. The browser flow opens the verification page. The remote flow prints the same page and a short code. Both flows poll the token endpoint. Sawyer does not start a loopback listener for Grok.
-
-xAI requires a registered OAuth client. xAI has not issued a public client ID for Sawyer. Set `SAWYER_XAI_OAUTH_CLIENT_ID` or `xaiOauthClientId` in the user `settings.json` after xAI registers Sawyer. A project file cannot supply this value. Do not copy a client ID from another product. Until a Sawyer client exists, use `sawyer login xai`.
-
-Sawyer stores the access token, refresh token, expiry and client registration like other account credentials. It never logs tokens, device codes or refresh responses. Refresh runs under the account lock. If xAI returns a new refresh token, Sawyer stores the new value before another process can refresh.
-
-The subscription token calls `https://cli-chat-proxy.grok.com/v1/responses`. `GET /v1/models` lists Grok language models. If the plan is not eligible, Sawyer reports that error and does not keep the new account. An xAI API key uses `https://api.x.ai` and separate billing.
+`sawyer login xai` stores an xAI API key. `--env` uses `XAI_API_KEY` and saves only the variable name. Requests go to `https://api.x.ai`. `GET /v1/models` lists Grok language models. Inference uses the Responses API by default. This path uses separate API billing.
 
 ## ChatGPT preview
 
@@ -100,6 +91,6 @@ These checks require an eligible installation, account owner consent, and an app
 4. Create `sample.txt` with a synthetic marker. Start `sawyer --tools read -i`. Request one read of `sample.txt`. Ask for the marker again. Check the tool result, continuation, and history after resume.
 5. Cancel a response. Check for no subsequent tool execution. Exercise compaction and restart. Open two sessions near expiry. Check renewal and the next restart. Test a second workspace with a distinct account name.
 6. Sign out. Check remote revocation and return login. Test offline sign-out separately. Remove the disposable grant in provider settings.
-7. Repeat Grok sign-in only after xAI issues a Sawyer client ID. Deny consent. Check that the previous account remains unchanged. Repeat with an eligible plan. Check the billing indicator. Repeat with an ineligible plan and check the error. Repeat with `sawyer login xai` and `XAI_API_KEY`.
-8. Repeat with a restricted OpenRouter key and an approved route. Change models. Check reasoning, image support, and tool results where advertised. Test denial with a revoked key. Use fixtures for credit and rate errors. Do not exhaust real credit.
+7. Repeat with a restricted OpenRouter key and an approved route. Change models. Check reasoning, image support, and tool results where advertised. Test denial with a revoked key. Use fixtures for credit and rate errors. Do not exhaust real credit.
+8. Repeat with `sawyer login xai` and `XAI_API_KEY`. List models. Select an available Grok model. Run the no-tools prompt above.
 9. Check vault deletion, terminal history, sessions, logs and subprocess environments for unexpected credential exposure. Record only redacted results. Stop on any mismatch.

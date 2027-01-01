@@ -9,8 +9,8 @@ sawyer — a coding agent
 USAGE:
     sawyer [OPTIONS] [--] [@FILE...] [PROMPT]
     sawyer acp [OPTIONS]
-    sawyer login [chatgpt|grok|openrouter|openai|xai|anthropic|local] [NAME] [--env|--browser]
-    sawyer login chatgpt|grok|openrouter [NAME] --remote
+    sawyer login [chatgpt|openrouter|openai|xai|anthropic|local] [NAME] [--env|--browser]
+    sawyer login chatgpt|openrouter [NAME] --remote
     sawyer doctor              Check local settings without a provider request
     sawyer auth status|doctor|use NAME|model ID|forget NAME
     sawyer logout [NAME]
@@ -22,9 +22,8 @@ FIRST RUN:
     Use sawyer --list-models to see available models. API providers bill separately.
 
 REMOTE LOGIN:
-    Open the link on another device. For ChatGPT, paste the callback URL.
-    For OpenRouter, paste the one-time code. For Grok, approve the printed
-    code. Never put these values in chat.
+    Open the link on another device. Paste the ChatGPT callback URL or the
+    OpenRouter one-time code at the hidden terminal prompt, never in chat.
 
 OPTIONS:
     -m, --model <ID>          Model (default: settings.defaultModel, else first listed)

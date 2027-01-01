@@ -7,7 +7,6 @@ Check [tool trust](tool-trust.md) before you open a project.
 
 - **Direct provider:** The configured endpoint receives the model request and its authentication credential, if set.
   OpenAI, Anthropic, xAI and compatible endpoints receive the conversation in the selected API format.
-  A Grok subscription sends the conversation to the Grok subscription endpoint, not to the xAI API-key endpoint.
   OpenRouter can forward the request to another provider. Check the routing and retention policies of both services.
   A local endpoint can also forward requests. Use HTTPS outside a trusted local connection.
 - **Catalog host:** Sawyer requests the model list from the catalog. The host handles model requests through its provider endpoint.

@@ -18,7 +18,7 @@ with tempfile.TemporaryDirectory() as tmp:
         with Terminal([binary, *args], tmp, env) as term:
             term.until(b'Continue with ChatGPT')
             term.until(b'sign in with your browser')
-            term.until(b'Continue with Grok')
+            term.until(b'xAI')
             term.until(b'API providers bill separately')
             term.until(b'Choose 1')
             term.send(b'99\r')
@@ -70,11 +70,6 @@ with tempfile.TemporaryDirectory() as tmp:
             before['host'] = after['host']
         assert after == before
         assert not list(index.parent.glob('*.credential'))
-    with Terminal([binary, 'login', 'grok', 'relay', '--remote'], tmp, env) as term:
-        term.until(b'Grok sign-in needs an xAI OAuth client ID')
-        assert b'accounts.x.ai' not in term.screen
-        assert b'device_code' not in term.screen
-    assert json.loads(index.read_bytes()) == before
     for provider, answer, result in [
         ('openai', b'synthetic-private-value invalid\r', b'Invalid API key.'),
         ('anthropic', b'synthetic-private-value\x03', b'Sign-in cancelled.'),

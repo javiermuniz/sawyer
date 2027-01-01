@@ -1,7 +1,6 @@
 //! Standalone accounts are never a fallback from a host or a direct profile.
 mod catalog;
 mod doctor;
-mod grok;
 mod oauth;
 mod remote;
 mod store;
@@ -17,7 +16,7 @@ use store::{Secret, Storage, Store};
 use uuid::Uuid;
 
 type Result<T> = std::result::Result<T, String>;
-const USAGE:&str="Use `sawyer login [chatgpt|grok|openrouter|openai|xai|anthropic|local] [NAME] [--env|--browser]`, `sawyer login chatgpt|grok|openrouter [NAME] --remote`, `sawyer logout [NAME]`, or `sawyer auth status|use NAME|model ID|doctor|forget NAME`.";
+const USAGE:&str="Use `sawyer login [chatgpt|openrouter|openai|xai|anthropic|local] [NAME] [--env|--browser]`, `sawyer login chatgpt|openrouter [NAME] --remote`, `sawyer logout [NAME]`, or `sawyer auth status|use NAME|model ID|doctor|forget NAME`.";
 const CHANGED: &str =
     "Account changed or signed out. Restart Sawyer and check `sawyer auth status`.";
 
@@ -25,7 +24,6 @@ const CHANGED: &str =
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Kind {
     Chatgpt,
-    Grok,
     Openrouter,
     Openai,
     Xai,
@@ -36,7 +34,6 @@ impl Kind {
     fn label(self) -> &'static str {
         match self {
             Self::Chatgpt => "chatgpt",
-            Self::Grok => "grok",
             Self::Openrouter => "openrouter",
             Self::Openai => "openai",
             Self::Xai => "xai",
@@ -47,12 +44,9 @@ impl Kind {
     fn billing(self) -> &'static str {
         match self {
             Self::Chatgpt => "ChatGPT plan · Manage usage: https://chatgpt.com/settings/usage",
-            Self::Grok => {
-                "Grok subscription · SuperGrok, X Premium, or X subscription · Manage usage: https://grok.com/?_s=usage"
-            }
             Self::Openrouter => "OpenRouter API credits, separate from a ChatGPT subscription",
             Self::Openai => "OpenAI API billing, separate from a ChatGPT subscription",
-            Self::Xai => "xAI API billing, separate from a Grok subscription",
+            Self::Xai => "xAI API billing",
             Self::Anthropic => "Anthropic API billing",
             Self::Local => "depends on your custom endpoint",
         }
@@ -60,7 +54,6 @@ impl Kind {
     fn parse(s: &str) -> Result<Self> {
         [
             Self::Chatgpt,
-            Self::Grok,
             Self::Openrouter,
             Self::Openai,
             Self::Xai,
@@ -173,7 +166,7 @@ impl Account {
             }
         } else if self.custom.is_some()
             || self.storage == Storage::Anonymous
-            || matches!(self.kind, Kind::Chatgpt | Kind::Grok) != self.registration.is_some()
+            || (self.kind == Kind::Chatgpt) != self.registration.is_some()
             || (self.storage == Storage::Environment && self.kind.env().is_none())
         {
             return Err(CHANGED.into());
@@ -183,7 +176,6 @@ impl Account {
     pub fn base(&self) -> &str {
         match self.kind {
             Kind::Chatgpt | Kind::Openai => "https://api.openai.com",
-            Kind::Grok => grok::proxy_base(),
             Kind::Xai => "https://api.x.ai",
             Kind::Anthropic => "https://api.anthropic.com",
             Kind::Openrouter => "https://openrouter.ai/api",
@@ -209,7 +201,7 @@ impl Account {
     }
     pub fn api(&self) -> &str {
         self.protocol.as_deref().unwrap_or_else(|| match self.kind {
-            Kind::Chatgpt | Kind::Grok | Kind::Openai | Kind::Xai => api::OPENAI_RESPONSES,
+            Kind::Chatgpt | Kind::Openai | Kind::Xai => api::OPENAI_RESPONSES,
             Kind::Openrouter => api::OPENAI_COMPLETIONS,
             Kind::Anthropic => api::ANTHROPIC_MESSAGES,
             Kind::Local => self
@@ -256,13 +248,8 @@ impl Account {
             _ => {
                 let mut secret = store.read(self)?;
                 if let Some(r) = &self.registration {
-                    let skew = if self.kind == Kind::Grok { 120 } else { 60 };
-                    if secret.expires.is_none_or(|s| s <= oauth::now() + skew) {
-                        secret = if self.kind == Kind::Grok {
-                            grok::refresh(&secret, r).await?
-                        } else {
-                            secret.refresh(r).await?
-                        };
+                    if secret.expires.is_none_or(|s| s <= oauth::now() + 60) {
+                        secret = secret.refresh(r).await?;
                         store.write(self, &secret)?;
                     }
                 }
@@ -354,22 +341,20 @@ fn choose_provider() -> Result<(Kind, &'static str)> {
         4  Anthropic · enter an API key\n\
         5  Custom endpoint · no authentication\n\
         6  OpenRouter · sign in with your browser\n\
-        7  Continue with Grok · SuperGrok, X Premium, or X subscription\n\
-        8  xAI · enter an API key\n\n\
+        7  xAI · enter an API key\n\n\
         API providers bill separately. On SSH, use `sawyer login --help` for remote sign-in.\n\
         Press Enter to cancel."
     );
     loop {
-        match prompt("Choose 1–8:")?.as_str() {
+        match prompt("Choose 1–7:")?.as_str() {
             "1" => return Ok((Kind::Chatgpt, "")),
             "2" => return Ok((Kind::Openrouter, "")),
             "3" => return Ok((Kind::Openai, "")),
             "4" => return Ok((Kind::Anthropic, "")),
             "5" => return Ok((Kind::Local, "")),
             "6" => return Ok((Kind::Openrouter, "--browser")),
-            "7" => return Ok((Kind::Grok, "")),
-            "8" => return Ok((Kind::Xai, "")),
-            _ => eprintln!("Enter a number from 1 to 8, or press Enter to cancel."),
+            "7" => return Ok((Kind::Xai, "")),
+            _ => eprintln!("Enter a number from 1 to 7, or press Enter to cancel."),
         }
     }
 }
@@ -396,7 +381,7 @@ async fn login(args: &[&str]) -> Result<()> {
     if !valid_name(name)
         || (flag == "--env" && kind.env().is_none())
         || (flag == "--browser" && kind != Kind::Openrouter)
-        || (flag == "--remote" && !matches!(kind, Kind::Chatgpt | Kind::Grok | Kind::Openrouter))
+        || (flag == "--remote" && !matches!(kind, Kind::Chatgpt | Kind::Openrouter))
     {
         return Err(USAGE.into());
     }
@@ -434,15 +419,6 @@ async fn login(args: &[&str]) -> Result<()> {
         a.storage = Storage::Anonymous;
         a.custom = Some(local()?);
         None
-    } else if kind == Kind::Grok {
-        eprintln!("Continue with Grok\nSawyer will use your SuperGrok, X Premium, or X subscription. This is not an xAI API key.");
-        grok::client_id()?;
-        if prompt("Type yes to continue:")? != "yes" {
-            return Err("Setup cancelled.".into());
-        }
-        let (secret, registration) = grok::login(flag == "--remote").await?;
-        a.registration = Some(registration);
-        Some(secret)
     } else if kind == Kind::Chatgpt || matches!(flag, "--browser" | "--remote") {
         if kind == Kind::Chatgpt {
             eprintln!("Continue with ChatGPT\nSawyer will use your ChatGPT plan. Local, personal open-source use only. Not for hosted or commercial distribution.");
@@ -508,7 +484,6 @@ async fn logout(name: Option<&str>, forget: bool) -> Result<()> {
     if let Some(reg) = &a.registration {
         if a.storage != Storage::SignedOut {
             revoked = match store.read(&a) {
-                Ok(s) if a.kind == Kind::Grok => grok::revoke(&s, reg).await.is_ok(),
                 Ok(s) => s.revoke(reg).await.is_ok(),
                 Err(_) => false,
             };
@@ -525,7 +500,7 @@ async fn logout(name: Option<&str>, forget: bool) -> Result<()> {
     store.save()?;
     store.remove(&a)?;
     if !revoked {
-        return Err("Signed out locally. Remote revocation is unconfirmed. Remove access in the provider settings.".into());
+        return Err("Signed out locally. Remote revocation is unconfirmed. Remove access in ChatGPT settings.".into());
     }
     eprintln!("Signed out locally. Revoke API keys at the provider and unset any environment key.");
     Ok(())
@@ -536,7 +511,7 @@ pub(crate) async fn command(args: &[&str]) -> Result<()> {
         args,
         ["login" | "logout" | "auth" | "doctor", "--help" | "-h"]
     ) {
-        println!("{USAGE}\n\nRun `sawyer login` to choose a provider. Use `sawyer login chatgpt --remote` or `sawyer login grok --remote` over SSH.\nUse `sawyer doctor` for offline diagnostics. `sawyer auth doctor` checks model discovery and can contact your provider.");
+        println!("{USAGE}\n\nRun `sawyer login` to choose a provider. Use `sawyer login chatgpt --remote` over SSH.\nUse `sawyer doctor` for offline diagnostics. `sawyer auth doctor` checks model discovery and can contact your provider.");
         return Ok(());
     }
     if managed() {
@@ -555,10 +530,10 @@ pub(crate) async fn command(args: &[&str]) -> Result<()> {
                 eprintln!("No standalone accounts. Run `sawyer login`.");
             }
             for (name, a) in data.entries {
-                if data.active.as_ref() == Some(&name)
-                    && matches!(a.kind, Kind::Chatgpt | Kind::Grok)
-                {
-                    eprintln!("Using {}", a.kind.billing());
+                if data.active.as_ref() == Some(&name) && a.kind == Kind::Chatgpt {
+                    eprintln!(
+                        "Using ChatGPT plan · Manage usage: https://chatgpt.com/settings/usage"
+                    );
                 }
                 let status = match a.storage {
                     Storage::SignedOut => "signed out",
