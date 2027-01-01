@@ -9,7 +9,7 @@ Start `sawyer login` in a terminal. Select a provider. Do not paste secrets into
 
 - `sawyer login chatgpt personal` starts **Continue with ChatGPT** in your browser. Use this preview only in eligible local open-source installations.
 - `sawyer login openrouter work` reads a hidden key. Add `--env` to use `OPENROUTER_API_KEY` without saving its value. Add `--browser` instead for PKCE.
-- `sawyer login openai` and `sawyer login anthropic` use separate API billing.
+- `sawyer login openai`, `sawyer login xai` and `sawyer login anthropic` use separate API billing.
 - `sawyer login local` collects a model ID, protocol, endpoint and limits. No JSON is necessary.
 
 Check `sawyer auth status` and `sawyer auth doctor`. List models with `sawyer --list-models`. Select an exact ID with `sawyer auth model ID`.
@@ -74,7 +74,7 @@ Plain HTTP exposes bearer tokens to intermediaries. Sawyer uses system proxy set
 ## ChatGPT and costs
 
 A ChatGPT subscription is not an API key. The preview requires consent and plan permission. Browser login uses a loopback listener. [Remote login](#remote-login) does not start a listener. Check your plan limits in ChatGPT.
-For the OpenAI API, use your API account, a compatible model and a separate key.
+For the OpenAI API or xAI API, use your API account, a compatible model and a separate key.
 Check API prices, usage limits and data retention with the provider before you send code.
 Retries, tool results and subagents can increase costs. Local inference uses your own compute resources.
 

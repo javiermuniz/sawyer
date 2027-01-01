@@ -27,7 +27,7 @@ Only use dedicated variable names. A config can send any referenced value to its
 
 Sawyer excludes the following names from native shell commands and tool helpers during a run:
 
-- `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY` and the active provider key name.
+- `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `XAI_API_KEY` and the active provider key name.
 - The host credential named by `SAWYER_MCP_TOKEN_ENV`.
 - `SAWYER_MCP_CONFIG` and every variable expanded in launcher headers or `--mcp-config` files, including nonsecret variables.
 

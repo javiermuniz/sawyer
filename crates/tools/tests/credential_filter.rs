@@ -7,6 +7,7 @@ async fn platform_tool_helpers_and_shell_overrides_exclude_credentials() {
         "OPENAI_API_KEY",
         "OPENROUTER_API_KEY",
         "ANTHROPIC_API_KEY",
+        "XAI_API_KEY",
         "FIXTURE_ACTIVE_KEY",
         "FIXTURE_HEADER_KEY",
     ];
@@ -14,7 +15,7 @@ async fn platform_tool_helpers_and_shell_overrides_exclude_credentials() {
     assert_eq!(subprocess_command("sawyer", None).get_envs().count(), 0);
     enable_tool_env_filter();
     let helper = subprocess_command("editor", None);
-    for name in &keys[..3] {
+    for name in &keys[..4] {
         assert!(helper
             .get_envs()
             .any(|(key, value)| key == *name && value.is_none()));

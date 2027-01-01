@@ -72,6 +72,23 @@ impl Account {
                 {
                     return None;
                 }
+                if self.kind == Kind::Xai
+                    && (!id.starts_with("grok-")
+                        || [
+                            "audio",
+                            "image",
+                            "imagine",
+                            "video",
+                            "embed",
+                            "tts",
+                            "voice",
+                            "multi-agent",
+                        ]
+                        .iter()
+                        .any(|s| id.contains(s)))
+                {
+                    return None;
+                }
                 let display = row["display_name"]
                     .as_str()
                     .or_else(|| row["name"].as_str())
@@ -90,6 +107,8 @@ impl Account {
                     .min(window);
                 let reasoning = if router {
                     has(parameters, "reasoning") || has(parameters, "reasoning_effort")
+                } else if self.kind == Kind::Xai {
+                    row.get("supported_reasoning_levels").is_some() || !id.contains("non-reasoning")
                 } else {
                     plan || row.get("supported_reasoning_levels").is_some()
                         || id.starts_with("gpt-5")
@@ -157,7 +176,7 @@ impl Account {
                 Arc::new(AnthropicProvider::direct(self.base(), key).map_err(|_| BAD)?)
             }
             Kind::Local => self.local_profile()?.provider(self.api())?,
-            Kind::Openai if self.api() == api::OPENAI_RESPONSES => {
+            Kind::Openai | Kind::Xai if self.api() == api::OPENAI_RESPONSES => {
                 Arc::new(OpenAiResponsesProvider::direct(self.base(), key).map_err(|_| BAD)?)
             }
             _ => Arc::new(OpenAiCompletionsProvider::direct(self.base(), key).map_err(|_| BAD)?),
@@ -239,5 +258,22 @@ mod tests {
         assert_eq!(m.len(), 1);
         assert_eq!(m[0].id, "ok");
         assert_eq!(m[0].name, "Choice");
+    }
+    #[test]
+    fn xai_keeps_language_models_and_drops_media() {
+        let a = Account::new("lab", Kind::Xai);
+        let m = a
+            .parse_models(&json!({"data":[
+                {"id":"grok-imagine-image"},
+                {"id":"grok-4.7","context_window":500000,"max_output_tokens":64000},
+                {"id":"grok-4.20-multi-agent"},
+                {"id":"other"}
+            ]}))
+            .unwrap();
+        assert_eq!(m.len(), 1);
+        assert_eq!(m[0].id, "grok-4.7");
+        assert_eq!(m[0].base_url, "https://api.x.ai");
+        assert!(m[0].reasoning);
+        assert_eq!(m[0].api, "openai-responses");
     }
 }

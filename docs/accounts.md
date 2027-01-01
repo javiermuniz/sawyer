@@ -10,12 +10,13 @@ Use `sawyer login` in a terminal. An empty first launch also offers setup. Press
 | `sawyer login openrouter work` | Enter an OpenRouter key at the hidden prompt. OpenRouter charges the key owner. |
 | `sawyer login openrouter work --browser` | Use OpenRouter PKCE to issue a new API key. Set spending and expiry limits before consent. |
 | `sawyer login openai lab` | Enter an OpenAI API key. This uses separate API billing. |
+| `sawyer login xai labx` | Enter an xAI API key. This uses separate API billing. |
 | `sawyer login anthropic lab2` | Enter an Anthropic API key. This uses separate API billing. |
 | `sawyer login local` | Supply a URL without credentials, protocol, model, context window and output limit. |
 
 Use another name for each account or workspace. A new login under an existing name replaces that account after validation. A name cannot change providers.
 
-For automation, set `OPENROUTER_API_KEY`, `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` through a secret manager. Run the matching login with `--env` instead of the hidden prompt. Sawyer saves the variable name by provider, not the value. An environment key alone never overrides an account.
+For automation, set `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY` or `ANTHROPIC_API_KEY` through a secret manager. Run the matching login with `--env` instead of the hidden prompt. Sawyer saves the variable name by provider, not the value. An environment key alone never overrides an account.
 
 `--model-catalog-url` or a launcher catalog takes precedence. `--direct-provider` selects the existing global `providerProfile`. Without a catalog, the global profile precedes standalone accounts. An invalid selected source stops startup. A project cannot supply an account, credential, or inference endpoint. A managed launch never starts standalone setup. `sawyer acp --login` retains the editor profile workflow.
 
@@ -68,6 +69,10 @@ If a Unix host has no vault, prefer `--env`. Only if necessary, set `SAWYER_CRED
 
 Run `sawyer logout NAME` for local sign-out. Unset environment variables separately. Revoke API keys in the provider dashboard. ChatGPT sign-out requests remote revocation and keeps the registration for the next login. If revocation fails, disconnect Sawyer in ChatGPT settings. Use `sawyer auth forget NAME` to remove the registration too. Stop other sessions before rotating or revoking credentials. Sign-out cannot retract an in-flight request.
 
+## xAI API key
+
+`sawyer login xai` stores an xAI API key. `--env` uses `XAI_API_KEY` and saves only the variable name. Requests go to `https://api.x.ai`. `GET /v1/models` lists Grok language models. Inference uses the Responses API by default. This path uses separate API billing.
+
 ## ChatGPT preview
 
 This integration targets [local open-source clients](https://developers.openai.com/siwc/token-sharing-open-source). Check current eligibility before a live test or distribution. It does not establish permission for a hosted or commercial client. Do not enable it on behalf of another application. Never copy credentials from Codex or another application.
@@ -87,4 +92,5 @@ These checks require an eligible installation, account owner consent, and an app
 5. Cancel a response. Check for no subsequent tool execution. Exercise compaction and restart. Open two sessions near expiry. Check renewal and the next restart. Test a second workspace with a distinct account name.
 6. Sign out. Check remote revocation and return login. Test offline sign-out separately. Remove the disposable grant in provider settings.
 7. Repeat with a restricted OpenRouter key and an approved route. Change models. Check reasoning, image support, and tool results where advertised. Test denial with a revoked key. Use fixtures for credit and rate errors. Do not exhaust real credit.
-8. Check vault deletion, terminal history, sessions, logs and subprocess environments for unexpected credential exposure. Record only redacted results. Stop on any mismatch.
+8. Repeat with `sawyer login xai` and `XAI_API_KEY`. List models. Select an available Grok model. Run the no-tools prompt above.
+9. Check vault deletion, terminal history, sessions, logs and subprocess environments for unexpected credential exposure. Record only redacted results. Stop on any mismatch.

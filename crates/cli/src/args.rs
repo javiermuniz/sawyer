@@ -9,7 +9,7 @@ sawyer — a coding agent
 USAGE:
     sawyer [OPTIONS] [--] [@FILE...] [PROMPT]
     sawyer acp [OPTIONS]
-    sawyer login [chatgpt|openrouter|openai|anthropic|local] [NAME] [--env|--browser]
+    sawyer login [chatgpt|openrouter|openai|xai|anthropic|local] [NAME] [--env|--browser]
     sawyer login chatgpt|openrouter [NAME] --remote
     sawyer doctor              Check local settings without a provider request
     sawyer auth status|doctor|use NAME|model ID|forget NAME

@@ -18,6 +18,7 @@ with tempfile.TemporaryDirectory() as tmp:
         with Terminal([binary, *args], tmp, env) as term:
             term.until(b'Continue with ChatGPT')
             term.until(b'sign in with your browser')
+            term.until(b'xAI')
             term.until(b'API providers bill separately')
             term.until(b'Choose 1')
             term.send(b'99\r')

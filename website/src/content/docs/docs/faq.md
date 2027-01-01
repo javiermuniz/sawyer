@@ -13,7 +13,7 @@ The ChatGPT preview uses an eligible personal plan. It is for local, personal op
 
 ## Who charges for my prompts?
 
-Your selected provider sets its prices. OpenAI API, Anthropic API and OpenRouter usage are separate from ChatGPT plan usage. Check your model and spending limit before sending a prompt. An advertised OpenRouter price is not a guarantee of the final route or cost.
+Your selected provider sets its prices. OpenAI API, xAI API, Anthropic API and OpenRouter usage are separate from ChatGPT plan usage. Check your model and spending limit before sending a prompt. An advertised OpenRouter price is not a guarantee of the final route or cost.
 
 ## Does my code stay on my computer?
 

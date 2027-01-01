@@ -16,7 +16,7 @@ use store::{Secret, Storage, Store};
 use uuid::Uuid;
 
 type Result<T> = std::result::Result<T, String>;
-const USAGE:&str="Use `sawyer login [chatgpt|openrouter|openai|anthropic|local] [NAME] [--env|--browser]`, `sawyer login chatgpt|openrouter [NAME] --remote`, `sawyer logout [NAME]`, or `sawyer auth status|use NAME|model ID|doctor|forget NAME`.";
+const USAGE:&str="Use `sawyer login [chatgpt|openrouter|openai|xai|anthropic|local] [NAME] [--env|--browser]`, `sawyer login chatgpt|openrouter [NAME] --remote`, `sawyer logout [NAME]`, or `sawyer auth status|use NAME|model ID|doctor|forget NAME`.";
 const CHANGED: &str =
     "Account changed or signed out. Restart Sawyer and check `sawyer auth status`.";
 
@@ -26,6 +26,7 @@ pub(crate) enum Kind {
     Chatgpt,
     Openrouter,
     Openai,
+    Xai,
     Anthropic,
     Local,
 }
@@ -35,6 +36,7 @@ impl Kind {
             Self::Chatgpt => "chatgpt",
             Self::Openrouter => "openrouter",
             Self::Openai => "openai",
+            Self::Xai => "xai",
             Self::Anthropic => "anthropic",
             Self::Local => "local",
         }
@@ -44,6 +46,7 @@ impl Kind {
             Self::Chatgpt => "ChatGPT plan · Manage usage: https://chatgpt.com/settings/usage",
             Self::Openrouter => "OpenRouter API credits, separate from a ChatGPT subscription",
             Self::Openai => "OpenAI API billing, separate from a ChatGPT subscription",
+            Self::Xai => "xAI API billing",
             Self::Anthropic => "Anthropic API billing",
             Self::Local => "depends on your custom endpoint",
         }
@@ -53,6 +56,7 @@ impl Kind {
             Self::Chatgpt,
             Self::Openrouter,
             Self::Openai,
+            Self::Xai,
             Self::Anthropic,
             Self::Local,
         ]
@@ -64,6 +68,7 @@ impl Kind {
         match self {
             Self::Openrouter => Some("OPENROUTER_API_KEY"),
             Self::Openai => Some("OPENAI_API_KEY"),
+            Self::Xai => Some("XAI_API_KEY"),
             Self::Anthropic => Some("ANTHROPIC_API_KEY"),
             _ => None,
         }
@@ -171,6 +176,7 @@ impl Account {
     pub fn base(&self) -> &str {
         match self.kind {
             Kind::Chatgpt | Kind::Openai => "https://api.openai.com",
+            Kind::Xai => "https://api.x.ai",
             Kind::Anthropic => "https://api.anthropic.com",
             Kind::Openrouter => "https://openrouter.ai/api",
             Kind::Local => self
@@ -195,7 +201,7 @@ impl Account {
     }
     pub fn api(&self) -> &str {
         self.protocol.as_deref().unwrap_or_else(|| match self.kind {
-            Kind::Chatgpt | Kind::Openai => api::OPENAI_RESPONSES,
+            Kind::Chatgpt | Kind::Openai | Kind::Xai => api::OPENAI_RESPONSES,
             Kind::Openrouter => api::OPENAI_COMPLETIONS,
             Kind::Anthropic => api::ANTHROPIC_MESSAGES,
             Kind::Local => self
@@ -209,7 +215,8 @@ impl Account {
         if let Some(p) = protocol {
             if p != self.api()
                 && self.kind != Kind::Local
-                && !(self.kind == Kind::Openai && p == api::OPENAI_COMPLETIONS)
+                && !((self.kind == Kind::Openai || self.kind == Kind::Xai)
+                    && p == api::OPENAI_COMPLETIONS)
             {
                 return Err("The selected account does not support this --api protocol.".into());
             }
@@ -333,19 +340,21 @@ fn choose_provider() -> Result<(Kind, &'static str)> {
         3  OpenAI · enter an API key\n\
         4  Anthropic · enter an API key\n\
         5  Custom endpoint · no authentication\n\
-        6  OpenRouter · sign in with your browser\n\n\
+        6  OpenRouter · sign in with your browser\n\
+        7  xAI · enter an API key\n\n\
         API providers bill separately. On SSH, use `sawyer login --help` for remote sign-in.\n\
         Press Enter to cancel."
     );
     loop {
-        match prompt("Choose 1–6:")?.as_str() {
+        match prompt("Choose 1–7:")?.as_str() {
             "1" => return Ok((Kind::Chatgpt, "")),
             "2" => return Ok((Kind::Openrouter, "")),
             "3" => return Ok((Kind::Openai, "")),
             "4" => return Ok((Kind::Anthropic, "")),
             "5" => return Ok((Kind::Local, "")),
             "6" => return Ok((Kind::Openrouter, "--browser")),
-            _ => eprintln!("Enter a number from 1 to 6, or press Enter to cancel."),
+            "7" => return Ok((Kind::Xai, "")),
+            _ => eprintln!("Enter a number from 1 to 7, or press Enter to cancel."),
         }
     }
 }

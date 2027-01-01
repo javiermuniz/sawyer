@@ -45,7 +45,7 @@ sawyer auth model MODEL_ID
 sawyer --no-tools -p "Say hello"
 ```
 
-The local ChatGPT preview uses your plan. OpenRouter, OpenAI API, and Anthropic keys use separate billing. See [accounts and live checks](accounts.md), [tool trust](tool-trust.md), and [privacy](privacy.md).
+The local ChatGPT preview uses your plan. OpenRouter, OpenAI API, xAI API, and Anthropic keys use separate billing. See [accounts and live checks](accounts.md), [tool trust](tool-trust.md), and [privacy](privacy.md).
 
 ### Existing custom profiles
 
