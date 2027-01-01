@@ -131,6 +131,8 @@ pub struct InteractiveOptions {
     pub initial_prompt: Option<String>,
     /// Whether `/<skill-name>` commands are active (`enableSkillCommands`).
     pub enable_skill_commands: bool,
+    /// Whether interactive mode runs a daily passive update check (`checkForUpdates`).
+    pub check_for_updates: Option<bool>,
     /// Color theme preset (`dark`, `light`, or `ansi`) from settings.
     pub theme: Option<String>,
     /// How background sub-agent completions are delivered to the parent
@@ -162,6 +164,8 @@ enum UiEvent {
     ModelsRefreshed(Vec<Model>),
     /// A background `@file` workspace walk finished.
     FileIndexLoaded(Vec<String>),
+    /// A passive 24-hour check found a newer standalone release.
+    UpdateAvailable(String),
     /// Terminal was resized — redraw at the new size (ratatui autoresizes in `draw`).
     Redraw,
     /// A background sub-agent emitted a progress snapshot.
@@ -453,6 +457,7 @@ pub async fn run(opts: InteractiveOptions) -> ExitCode {
         subagent_manager,
         skills,
         enable_skill_commands,
+        check_for_updates,
         theme: theme_setting,
         join_mode,
         group_timeout,
@@ -585,6 +590,17 @@ pub async fn run(opts: InteractiveOptions) -> ExitCode {
     }
 
     let (tx, mut rx) = mpsc::unbounded_channel::<UiEvent>();
+
+    {
+        let (update_tx, update_rx) = tokio::sync::oneshot::channel();
+        crate::update::spawn_startup_check(check_for_updates, update_tx);
+        let ui_tx = tx.clone();
+        tokio::spawn(async move {
+            if let Ok(notice) = update_rx.await {
+                let _ = ui_tx.send(UiEvent::UpdateAvailable(notice));
+            }
+        });
+    }
 
     {
         let mut ask_rx = ask_broker.subscribe();
@@ -1352,6 +1368,12 @@ impl InteractiveShell {
             UiEvent::HostMessage(msg) => {
                 if let Err((id, reason)) = self.app.enqueue_host_message(*msg) {
                     self.fail_host_message(id, reason);
+                }
+                true
+            }
+            UiEvent::UpdateAvailable(notice) => {
+                if self.app.set_update_notice(notice.clone()) {
+                    self.app.items.push(Item::System(notice));
                 }
                 true
             }

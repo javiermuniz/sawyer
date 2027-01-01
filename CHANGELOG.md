@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Added `sawyer update` and `sawyer update --check` for standalone installs. The command reads `https://sawyer.build/release.json`, downloads the archive from GitHub Releases, and checks its SHA-256 hash. It checks the platform signature and runs `--version` on the new executable before it replaces the current one.
+- `sawyer update` refuses Homebrew, WinGet, Cargo, bundled apps, managed host sessions, system packages, and source checkouts without changing files.
+- Interactive sessions of standalone installs now check for a newer release once every 24 hours and show a notice at startup. Set `SAWYER_NO_UPDATE_CHECK=1` or `"checkForUpdates": false` to disable the check.
+- The quick installer for macOS and Linux now writes a `.sawyer-install.json` receipt for stable releases.
+
 ## 0.3.1
 
 - Updated Sawyer Runtime to [0.7.1](https://github.com/javiermuniz/sawyer-runtime/tree/v0.7.1). Excluded canonical background job observations from session transcripts so raw job output does not appear as a user message or split an assistant reply, and labeled them as `job` in tree views.

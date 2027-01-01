@@ -14,6 +14,7 @@ USAGE:
     sawyer doctor              Check local settings without a provider request
     sawyer auth status|doctor|use NAME|model ID|forget NAME
     sawyer logout [NAME]
+    sawyer update [--check]    Update standalone Sawyer to the latest stable release
     echo \"<prompt>\" | sawyer
 
 FIRST RUN:
@@ -81,6 +82,7 @@ ENVIRONMENT:
     SAWYER_AUTO_COMPACT_THRESHOLD_PERCENT
                               Auto-compact when the context is above this percent
                               of the model's context window (1-100, default: 50)
+    SAWYER_NO_UPDATE_CHECK    Set to 1 to disable daily interactive update checks
 
 @FILE arguments before -- are expanded into the first prompt: text files are
 inlined and images are attached. Piped stdin is combined with the prompt too.

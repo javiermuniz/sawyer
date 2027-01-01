@@ -145,6 +145,22 @@ Use `--` before a prompt that starts with a dash. Each argument after `--` is li
 sawyer --mode json -- '- Summarize the changes'
 ```
 
+## Updates
+
+A standalone install can update itself:
+
+```sh
+sawyer update --check
+sawyer update
+```
+
+- **`sawyer update --check`:** Reports whether a newer stable release exists. It does not change the installation. It records the result in `update-check.json` in the Sawyer configuration directory for the startup notice.
+- **`sawyer update`:** Downloads the latest stable release, checks it, and replaces the executable. See [installation](installation.md) for the checks on each platform.
+
+The command refuses Homebrew, WinGet, Cargo, bundled apps, managed host sessions, system packages, and source checkouts. Use the owner of that copy to update it.
+
+In interactive mode, a standalone install checks for a newer release once every 24 hours and shows a notice at startup. Sawyer never replaces the executable automatically. To disable the check, set `SAWYER_NO_UPDATE_CHECK=1` or `"checkForUpdates": false` in settings.
+
 ## Typing during startup
 
 In a new interactive session, you can start typing while Sawyer opens the session and discovers tools. If startup takes more than 100 ms, the editor shows a startup message. An early `Enter` keeps your draft. It does not queue a request or run a command. When the session is ready, press `Enter` again to send the draft.

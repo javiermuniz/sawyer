@@ -867,7 +867,23 @@ impl App {
                 self.thinking.map(|level| thinking_label(Some(level))),
             ),
             directory: with_detail(&self.cwd, git_branch),
+            update_notice: None,
         }));
+    }
+
+    /// Set the muted update notice on the launch header when present.
+    /// Returns false if the exact notice is already recorded on the header.
+    pub fn set_update_notice(&mut self, notice: String) -> bool {
+        for item in &mut self.items {
+            if let Item::Header(header) = item {
+                if header.update_notice.as_deref() == Some(notice.as_str()) {
+                    return false;
+                }
+                header.update_notice = Some(notice);
+                return true;
+            }
+        }
+        true
     }
 
     /// Return true while a turn is actively streaming.

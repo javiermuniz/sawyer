@@ -142,6 +142,7 @@ SPEC_SHARDS = {
     'specs/agent-runtime/acp_callbacks.qnt': ('cli-plan-and-acp-bin',),
     'specs/agent-runtime/acp_workers.qnt': ('cli-plan-and-acp-bin',),
     'specs/agent-runtime/async_ask.qnt': ('cli-plan-and-acp-bin',),
+    'specs/agent-runtime/self_update.qnt': ('cli-plan-and-acp-bin',),
     'specs/agent-runtime/plan_mode_api_trace.qnt': ('cli-plan-and-acp-bin',),
     'specs/agent-runtime/plan_mode_api.qnt': (
         'cli-plan-and-acp-bin',
@@ -231,6 +232,7 @@ def _crate_shards(path):
             'crates/cli/src/modes/acp/callback_trace.rs',
             'crates/cli/src/modes/acp/workers_trace.rs',
             'crates/cli/src/modes/interactive/ask_trace.rs',
+            'crates/cli/src/update/trace.rs',
         ):
             return ('cli-plan-and-acp-bin',)
         if path.startswith('crates/cli/tests/quint_acp_') and path.endswith('.rs'):

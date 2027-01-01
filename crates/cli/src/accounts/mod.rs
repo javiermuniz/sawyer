@@ -510,7 +510,7 @@ pub(crate) async fn command(args: &[&str]) -> Result<()> {
     }
     match args {
         ["doctor"] => doctor::check(),
-        ["update" | "uninstall", ..] => Err("Use the original installer or package manager. See https://sawyer.build/docs/maintenance/. No files changed.".into()),
+        ["uninstall", ..] => Err("Use the original installer or package manager. See https://sawyer.build/docs/maintenance/. No files changed.".into()),
         ["login", rest @ ..] => login(rest).await,
         ["logout"] => logout(None, false).await,
         ["logout", name] => logout(Some(name), false).await,

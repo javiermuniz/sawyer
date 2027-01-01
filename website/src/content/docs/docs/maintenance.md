@@ -5,7 +5,7 @@ description: Upgrade, roll back, uninstall and diagnose Sawyer.
 
 ## Quick installations
 
-The [quick installer](/install/) installs a manual copy at `~/.local/bin/sawyer` on macOS and Linux. On Windows, the stable executable is `%LOCALAPPDATA%\Sawyer\bin\sawyer.exe`. The installer does not modify PATH or manage updates. On macOS, it can replace a link to an app's Sawyer executable only after you approve the displayed target. It does not change the app. Back up existing sessions before using a new version.
+The [quick installer](/install/) installs a standalone copy at `~/.local/bin/sawyer` on macOS and Linux. On Windows, the stable executable is `%LOCALAPPDATA%\Sawyer\bin\sawyer.exe`. The installer does not modify PATH. On macOS, it can replace a link to an app's Sawyer executable only after you approve the displayed target. It does not change the app. Run `sawyer update --check` or `sawyer update` to update a standalone copy. Back up existing sessions before using a new version.
 
 ## Beta installations
 
@@ -23,7 +23,16 @@ For a source build, keep the revision from `git rev-parse HEAD` with your backup
 
 ## Upgrade or roll back
 
-For a manual installation, stop Sawyer. Check `command -v sawyer` or PowerShell `Get-Command sawyer` for the active path.
+Sawyer versions after 0.3.1 include `sawyer update`. Run `sawyer --version` to check your copy. On 0.3.1 and earlier, do not run `sawyer update`. Use the installer commands.
+
+For a standalone install at `~/.local/bin/sawyer` or `%LOCALAPPDATA%\Sawyer\bin\sawyer.exe`, run `sawyer update --check` to check for a newer release.
+Run `sawyer update` to upgrade the executable in place.
+`sawyer update` adopts existing receiptless quick installs automatically.
+It refuses Homebrew, WinGet, Cargo, bundled apps, managed host sessions, and source checkouts.
+In interactive mode, standalone installs check for updates once every 24 hours and show a muted notice at startup.
+To turn off this check, set `SAWYER_NO_UPDATE_CHECK=1` or `"checkForUpdates": false` in settings.
+
+For manual upgrades without `sawyer update`, stop Sawyer and check `command -v sawyer` or PowerShell `Get-Command sawyer` for the active path.
 Back up the executable, settings and sessions before a change.
 Read the [changelog](/changelog/). The quick installer only accepts a vacant path. If you own the manual copy, move it to a private backup directory outside PATH. Never move a symlink, a bundled executable, or a file with an installer receipt. If you cannot identify the owner, stop.
 

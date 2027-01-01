@@ -42,9 +42,11 @@
   [[ ${HOME:-} == /* && $HOME != / && $HOME != */ && $HOME != *[[:cntrl:]]* ]] || fail 'Unsafe home directory.'
   if [[ $os == Darwin ]]; then
     attributes() { stat -f '%u %Lp' "$1"; }
+    file_id() { stat -f '%d %i' "$1"; }
     checksum() { /usr/bin/shasum -a 256 < "$1"; }
   else
     attributes() { stat -c '%u %a' "$1"; }
+    file_id() { stat -c '%d %i' "$1"; }
     checksum() { sha256sum < "$1"; }
   fi
   bin=$HOME/.local/bin
@@ -69,7 +71,7 @@
   done
   lock=$bin/.sawyer-install.lock
   mkdir "$lock" 2>/dev/null || fail "Cannot acquire $lock. Check for another installer."
-  trap 'rm -f "$lock/archive" "$lock/sawyer" "$lock/ready"; rmdir "$lock"' EXIT
+  trap 'rm -f "$lock/archive" "$lock/sawyer" "$lock/ready" "$lock/receipt"; rmdir "$lock"' EXIT
   trap 'exit 1' HUP INT TERM
   link_id=''
   check_destination() {
@@ -124,6 +126,17 @@
     ln "$staged" "$dest"
   fi
   [[ ! -L $dest && $dest -ef $staged && $(checksum "$dest") == "$digest" ]] || fail 'Installation changed.'
+  if [[ $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+    read -r dev ino <<< "$(file_id "$dest")"
+    if [[ $dev =~ ^[0-9]+$ && $ino =~ ^[1-9][0-9]*$ ]]; then
+      dest_json=${dest//\\/\\\\}
+      dest_json=${dest_json//\"/\\\"}
+      printf '{"owner":"javiermuniz/sawyer:standalone:1","path":"%s","records":[{"identity":[%s,%s,"%s"],"tag":"v%s","previous":null}]}\n' \
+        "$dest_json" "$dev" "$ino" "${digest%% *}" "$version" > "$lock/receipt"
+      chmod 600 "$lock/receipt"
+      ln "$lock/receipt" "$receipt"
+    fi
+  fi
   printf 'Installed %s at %s\n' "$reported" "$dest"
   if [[ $(command -v sawyer || :) != "$dest" ]]; then
     printf '%s\n' "For this terminal, run: export PATH=\"\$HOME/.local/bin:\$PATH\""

@@ -12,3 +12,4 @@ public/install.sh
 public/manage.sh
 public/install.ps1
 public/setup.ps1
+public/release.json
