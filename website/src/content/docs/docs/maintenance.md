@@ -23,6 +23,8 @@ For a source build, keep the revision from `git rev-parse HEAD` with your backup
 
 ## Upgrade or roll back
 
+Sawyer versions after 0.3.1 include `sawyer update`. Run `sawyer --version` to check your copy. On 0.3.1 and earlier, do not run `sawyer update`. Use the installer commands.
+
 For a standalone install at `~/.local/bin/sawyer` or `%LOCALAPPDATA%\Sawyer\bin\sawyer.exe`, run `sawyer update --check` to check for a newer release.
 Run `sawyer update` to upgrade the executable in place.
 `sawyer update` adopts existing receiptless quick installs automatically.

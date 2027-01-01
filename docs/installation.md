@@ -75,6 +75,7 @@ If Windows blocks execution, stop. Do not disable SmartScreen or change policy.
 ## Updates, rollback, and removal
 
 Standalone installations support in-place updates directly from the CLI:
+Sawyer versions after 0.3.1 include `sawyer update`. Run `sawyer --version` to check your copy. On 0.3.1 and earlier, do not run `sawyer update`. Use the installer commands.
 
 ```sh
 sawyer update --check
