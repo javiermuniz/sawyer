@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/gitdir", "crates/ai", "crates/agent", "crates/tools", "crates/codemode", "crates/cli", "crates/subagents", "crates/skills", "crates/membench", "crates/codebench"]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.3.1"
 edition = "2021"
 license = "AGPL-3.0-only"
 authors = ["Sawyer Contributors"]
@@ -14,25 +14,25 @@ homepage = "https://sawyer.build"
 # Property-based tests (dev-dependency only).
 proptest = "1.12"
 # Internal workspace crates (path dependencies).
-sawyer-ai = { version = "0.3.0", path = "crates/ai" }
-sawyer-agent = { version = "0.3.0", path = "crates/agent" }
-sawyer-tools = { version = "0.3.0", path = "crates/tools" }
-sawyer-codemode = { version = "0.3.0", path = "crates/codemode" }
-sawyer-subagents = { version = "0.3.0", path = "crates/subagents" }
-sawyer-skills = { version = "0.3.0", path = "crates/skills" }
-sawyer-gitdir = { version = "0.3.0", path = "crates/gitdir" }
+sawyer-ai = { version = "0.3.1", path = "crates/ai" }
+sawyer-agent = { version = "0.3.1", path = "crates/agent" }
+sawyer-tools = { version = "0.3.1", path = "crates/tools" }
+sawyer-codemode = { version = "0.3.1", path = "crates/codemode" }
+sawyer-subagents = { version = "0.3.1", path = "crates/subagents" }
+sawyer-skills = { version = "0.3.1", path = "crates/skills" }
+sawyer-gitdir = { version = "0.3.1", path = "crates/gitdir" }
 
 # Shared agent runtime crates.
-sawyer-runtime = { version = "0.7.0", git = "https://github.com/javiermuniz/sawyer-runtime.git", rev = "e9e0044ff760ffd51c42aac73b3ec89586adcc71" }
-sawyer-runtime-host = { version = "0.7.0", git = "https://github.com/javiermuniz/sawyer-runtime.git", rev = "e9e0044ff760ffd51c42aac73b3ec89586adcc71" }
-sawyer-runtime-interfaces = { version = "0.7.0", git = "https://github.com/javiermuniz/sawyer-runtime.git", rev = "e9e0044ff760ffd51c42aac73b3ec89586adcc71" }
-sawyer-runtime-mcp = { version = "0.7.0", git = "https://github.com/javiermuniz/sawyer-runtime.git", rev = "e9e0044ff760ffd51c42aac73b3ec89586adcc71" }
-sawyer-runtime-messages = { version = "0.7.0", git = "https://github.com/javiermuniz/sawyer-runtime.git", rev = "e9e0044ff760ffd51c42aac73b3ec89586adcc71" }
-sawyer-runtime-providers = { version = "0.7.0", git = "https://github.com/javiermuniz/sawyer-runtime.git", rev = "e9e0044ff760ffd51c42aac73b3ec89586adcc71" }
-sawyer-runtime-session = { version = "0.7.0", git = "https://github.com/javiermuniz/sawyer-runtime.git", rev = "e9e0044ff760ffd51c42aac73b3ec89586adcc71" }
-sawyer-runtime-session-traces = { version = "0.7.0", git = "https://github.com/javiermuniz/sawyer-runtime.git", rev = "e9e0044ff760ffd51c42aac73b3ec89586adcc71" }
-sawyer-runtime-skills = { version = "0.7.0", git = "https://github.com/javiermuniz/sawyer-runtime.git", rev = "e9e0044ff760ffd51c42aac73b3ec89586adcc71" }
-sawyer-runtime-skills-fs = { version = "0.7.0", git = "https://github.com/javiermuniz/sawyer-runtime.git", rev = "e9e0044ff760ffd51c42aac73b3ec89586adcc71" }
+sawyer-runtime = { version = "0.7.1", git = "https://github.com/javiermuniz/sawyer-runtime.git", rev = "56604764bba391200d7c7a37f13cbd579becdfbb" }
+sawyer-runtime-host = { version = "0.7.1", git = "https://github.com/javiermuniz/sawyer-runtime.git", rev = "56604764bba391200d7c7a37f13cbd579becdfbb" }
+sawyer-runtime-interfaces = { version = "0.7.1", git = "https://github.com/javiermuniz/sawyer-runtime.git", rev = "56604764bba391200d7c7a37f13cbd579becdfbb" }
+sawyer-runtime-mcp = { version = "0.7.1", git = "https://github.com/javiermuniz/sawyer-runtime.git", rev = "56604764bba391200d7c7a37f13cbd579becdfbb" }
+sawyer-runtime-messages = { version = "0.7.1", git = "https://github.com/javiermuniz/sawyer-runtime.git", rev = "56604764bba391200d7c7a37f13cbd579becdfbb" }
+sawyer-runtime-providers = { version = "0.7.1", git = "https://github.com/javiermuniz/sawyer-runtime.git", rev = "56604764bba391200d7c7a37f13cbd579becdfbb" }
+sawyer-runtime-session = { version = "0.7.1", git = "https://github.com/javiermuniz/sawyer-runtime.git", rev = "56604764bba391200d7c7a37f13cbd579becdfbb" }
+sawyer-runtime-session-traces = { version = "0.7.1", git = "https://github.com/javiermuniz/sawyer-runtime.git", rev = "56604764bba391200d7c7a37f13cbd579becdfbb" }
+sawyer-runtime-skills = { version = "0.7.1", git = "https://github.com/javiermuniz/sawyer-runtime.git", rev = "56604764bba391200d7c7a37f13cbd579becdfbb" }
+sawyer-runtime-skills-fs = { version = "0.7.1", git = "https://github.com/javiermuniz/sawyer-runtime.git", rev = "56604764bba391200d7c7a37f13cbd579becdfbb" }
 
 # Common third-party deps. Declared here so member crates opt in with
 # `dep = { workspace = true }`. Cargo only fetches the ones a member actually
