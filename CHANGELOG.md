@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+- Updated Sawyer Runtime to [0.7.1](https://github.com/javiermuniz/sawyer-runtime/tree/v0.7.1). Excluded canonical background job observations from session transcripts so raw job output does not appear as a user message or split an assistant reply, and labeled them as `job` in tree views.
+
 ## 0.3.0
 
 - Updated Sawyer Runtime to [0.7.0](https://github.com/javiermuniz/sawyer-runtime/tree/v0.7.0). The runtime adds native async tool dispatch, durable background jobs, and deferred completion delivery.
