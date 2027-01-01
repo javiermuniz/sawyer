@@ -1,0 +1,32 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search existing discussions first. For reproducible bugs, open an issue with the bug template.
+        For vulnerabilities, use SECURITY.md. Do not post credentials, personal paths, session files, or private code.
+  - type: input
+    id: version
+    attributes:
+      label: Sawyer version
+      description: Output of `sawyer --version`.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: OS, architecture, and install method
+      placeholder: Ubuntu 24.04 x86_64, install.sh
+    validations:
+      required: true
+  - type: input
+    id: provider
+    attributes:
+      label: Model provider
+      description: ChatGPT plan, OpenRouter, API provider, or local endpoint. Write "none" if not relevant.
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      description: What you tried, what happened, and what you expected. Use synthetic examples.
+    validations:
+      required: true
