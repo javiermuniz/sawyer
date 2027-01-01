@@ -160,7 +160,7 @@ fn cargo_tracks(dest: &Path) -> bool {
     })
 }
 
-fn paths_match_unfollowed(a: &Path, b: &Path) -> bool {
+pub(crate) fn paths_match_unfollowed(a: &Path, b: &Path) -> bool {
     #[cfg(windows)]
     {
         a.to_string_lossy()

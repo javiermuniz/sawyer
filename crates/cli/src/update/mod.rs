@@ -208,13 +208,11 @@ pub(crate) async fn run_update_with(
     })
 }
 
-/// Remove the backup that an earlier Windows update recorded beside the executable.
+/// Remove the backup that an earlier Windows update recorded beside the standalone executable.
 #[cfg(windows)]
 pub(crate) fn cleanup_recorded_backup() {
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            swap::cleanup_recorded_backup(dir, &exe);
-        }
+    if let (Ok(exe), Ok(dest)) = (std::env::current_exe(), detect::standalone_destination()) {
+        swap::cleanup_recorded_backup_at_start(&exe, &dest);
     }
 }
 

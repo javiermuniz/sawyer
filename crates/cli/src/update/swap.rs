@@ -144,8 +144,17 @@ fn move_aside_swap(
     })
     .map_err(|err| format!("Could not encode backup record: {err}"))?;
     let staged_record = stage_dir.join(format!("backup-{}", uuid::Uuid::new_v4()));
-    fs::write(&staged_record, payload)
-        .and_then(|()| fs::File::open(&staged_record)?.sync_all())
+    // Sync through the writable handle: Windows refuses to flush a read-only handle.
+    // Close the handle before the rename.
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&staged_record)
+        .and_then(|mut file| {
+            use std::io::Write;
+            file.write_all(&payload)?;
+            file.sync_all()
+        })
         .and_then(|()| fs::rename(&staged_record, &record))
         .map_err(|err| format!("Could not record the backup name: {err}"))?;
 
@@ -174,12 +183,36 @@ fn move_aside_swap(
     Ok(())
 }
 
+/// Remove the recorded backup of an earlier Windows update when Sawyer starts.
+///
+/// Act only for the standalone executable itself. Another build in the same
+/// directory must not treat its own path as the live executable. Hold the install
+/// lock, because an update publishes the record before it moves the executable
+/// aside. If an installer or an update holds the lock, skip the cleanup.
+#[cfg(any(windows, test))]
+pub(crate) fn cleanup_recorded_backup_at_start(exe: &Path, standalone_dest: &Path) {
+    if !super::detect::paths_match_unfollowed(exe, standalone_dest) {
+        return;
+    }
+    let Some(dir) = standalone_dest.parent() else {
+        return;
+    };
+    if fs::symlink_metadata(dir.join(BACKUP_RECORD_NAME)).is_err() {
+        return;
+    }
+    let Ok(_lock) = InstallLock::acquire(dir) else {
+        return;
+    };
+    cleanup_recorded_backup(dir, standalone_dest);
+}
+
 /// Remove the one backup that an earlier Windows update recorded in `dir`.
+/// The caller must hold the install lock of `dir`.
 ///
 /// Delete only the file that the record names, and only when its SHA-256 matches
 /// and `dest` exists. Never delete by name pattern: a user can keep manual backups.
 #[cfg(any(windows, test))]
-pub(crate) fn cleanup_recorded_backup(dir: &Path, dest: &Path) {
+fn cleanup_recorded_backup(dir: &Path, dest: &Path) {
     let record_path = dir.join(BACKUP_RECORD_NAME);
     let Ok(meta) = fs::symlink_metadata(&record_path) else {
         return;
@@ -346,5 +379,53 @@ mod tests {
         // Without a record, a file with the backup name pattern stays.
         cleanup_recorded_backup(dir.path(), &dest);
         assert!(manual.exists());
+    }
+
+    /// State after an update: a live executable, its recorded backup, and the record.
+    fn recorded_backup(dir: &Path) -> (std::path::PathBuf, std::path::PathBuf, std::path::PathBuf) {
+        let dest = dir.join("sawyer.exe");
+        let backup = dir.join(".sawyer-old-1-abc.exe");
+        let record = dir.join(BACKUP_RECORD_NAME);
+        fs::write(&dest, b"new").unwrap();
+        fs::write(&backup, b"old").unwrap();
+        let body = serde_json::json!({ "backup": ".sawyer-old-1-abc.exe", "sha256": sha(&backup) });
+        fs::write(&record, body.to_string()).unwrap();
+        (dest, backup, record)
+    }
+
+    #[test]
+    fn start_cleanup_ignores_another_executable_in_the_same_directory() {
+        let dir = TempDir::new().unwrap();
+        let (dest, backup, record) = recorded_backup(dir.path());
+        // An interrupted swap left no `sawyer.exe`. A development build starts beside it.
+        fs::remove_file(&dest).unwrap();
+        let other = dir.path().join("sawyer-dev.exe");
+        fs::write(&other, b"dev").unwrap();
+
+        cleanup_recorded_backup_at_start(&other, &dest);
+
+        assert!(backup.exists() && record.exists());
+        assert!(!dir.path().join(crate::update::receipt::LOCK_NAME).exists());
+    }
+
+    #[test]
+    fn start_cleanup_waits_while_an_update_holds_the_lock() {
+        let dir = TempDir::new().unwrap();
+        let (dest, backup, record) = recorded_backup(dir.path());
+
+        // An update published its record and has not moved the executable aside yet.
+        let lock = InstallLock::acquire(dir.path()).unwrap();
+        fs::remove_file(&backup).unwrap();
+        cleanup_recorded_backup_at_start(&dest, &dest);
+        assert!(record.exists());
+        fs::write(&backup, b"old").unwrap();
+        cleanup_recorded_backup_at_start(&dest, &dest);
+        assert!(backup.exists() && record.exists());
+        drop(lock);
+
+        cleanup_recorded_backup_at_start(&dest, &dest);
+        assert!(!backup.exists() && !record.exists());
+        assert!(dest.exists());
+        assert!(!dir.path().join(crate::update::receipt::LOCK_NAME).exists());
     }
 }
