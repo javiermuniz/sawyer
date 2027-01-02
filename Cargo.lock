@@ -2440,7 +2440,7 @@ name = "sawyer-cli"
 version = "0.3.1"
 dependencies = [
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "clipboard-win",
  "dirs",
  "flate2",
@@ -2717,7 +2717,7 @@ version = "0.3.1"
 dependencies = [
  "async-stream",
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "dirs",
  "futures",
  "libc",

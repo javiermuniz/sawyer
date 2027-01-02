@@ -53,7 +53,7 @@ dirs = "7"
 tempfile = "3"
 regex = "1"
 same-file = "1"
-base64 = "0.22"
+base64 = "0.23"
 libc = "0.2"
 # YAML frontmatter parser for custom sub-agent definitions (`.sawyer/agents/*.md`).
 # Uses `serde_yaml_ng` because the original `serde_yaml` crate is archived.
